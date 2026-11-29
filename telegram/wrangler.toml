@@ -10,3 +10,12 @@ compatibility_date = "2025-11-01"
 [[kv_namespaces]]
 binding = "BOT_STATE"
 id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+# Atomic anti-spam state; existing BOT_STATE KV remains unchanged.
+[[durable_objects.bindings]]
+name = "SUBMISSION_GUARD"
+class_name = "SubmissionGuard"
+
+[[migrations]]
+tag = "submission-guard-v1"
+new_sqlite_classes = ["SubmissionGuard"]
