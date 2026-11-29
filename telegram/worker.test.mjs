@@ -385,18 +385,18 @@ test("per-chat write rate limit allows 8 reports per hour, then refuses", async 
   assert.match(sent.findLast(x=>x.name==="sendMessage").payload.text, /Too many reports/);
 });
 
-test("a single Telegram chat can submit at most three new codes per 24 hours", async () => {
+test("a single Telegram chat can submit at most seven new codes per 24 hours", async () => {
   const env=makeEnv();
   const {deps,calls,sent}=makeDeps();
-  for(let i=0;i<3;i++){
+  for(let i=0;i<7;i++){
     assert.equal((await handleWebhookRequest(
       webhook(callback(420+i,"t:submit:CODE1"+i)),env,deps)).status,200);
   }
-  assert.equal(calls.submit.length,3);
-  assert.equal((await handleWebhookRequest(webhook(callback(424,"t:submit:CODE14")),env,deps)).status,200);
-  assert.equal(calls.submit.length,3);
+  assert.equal(calls.submit.length,7);
+  assert.equal((await handleWebhookRequest(webhook(callback(427,"t:submit:CODE17")),env,deps)).status,200);
+  assert.equal(calls.submit.length,7);
   assert.match(sent.findLast(x=>x.name==="sendMessage").payload.text,/Too many submissions/);
-  assert.equal(JSON.parse(await env.BOT_STATE.get("rl:42")).length,3);
+  assert.equal(JSON.parse(await env.BOT_STATE.get("rl:42")).length,7);
 });
 
 test("same user cannot spam feedback on the same code more than once per day",async()=>{

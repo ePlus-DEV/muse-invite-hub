@@ -18,6 +18,8 @@ import { makeKvProfiles, syncTelegramLocale } from "./profiles.mjs";
 import { tr } from "./i18n.mjs";
 import { listRecentCodes, submitNewCode, submitFeedback, getCodeStatus, browseCodes } from "./github.mjs";
 import { writeDecision, WRITE_DAY_MS } from "./write-limit.mjs";
+import { guardedSubmission, atomicWriteAllowed } from "./submission-guard.mjs";
+export { SubmissionGuard } from "./submission-guard.mjs";
 
 const SITE = "https://muse.eplus.dev";
 const MAX_BODY = 32 * 1024;
@@ -35,7 +37,7 @@ async function constantTimeEqual(actual, expected) {
   return diff === 0;
 }
 
-export function createKvState(kv) {
+export function createKvState(kv, guard = null) {
   return {
     async has(updateId) {
       return (await kv.get("upd:" + updateId)) !== null;
@@ -59,7 +61,7 @@ export function createKvState(kv) {
     async allowWrite(chatId, updateId, kind, code) {
       // A retry must not consume a second slot, even after an upstream 503.
       const writeKey = Number.isSafeInteger(updateId) ? "write-attempt:" + updateId : null;
-      if (writeKey && (await kv.get(writeKey)) !== null) return true;
+      if (writeKey && (await kv.get(writeKey)) !== null) return !guard || await atomicWriteAllowed(guard, {chatId, updateId, kind, code});
       const key = "rl:" + chatId;
       const now = Date.now();
       // Fail closed if private rate-limit state is malformed or temporarily
@@ -87,6 +89,7 @@ export function createKvState(kv) {
       const ttl=WRITE_DAY_MS/1000;
       // Telegram webhook registration requests max_connections=1. KV is
       // eventually consistent (not a transaction); global cap is best-effort.
+      if(guard && !await atomicWriteAllowed(guard, {chatId, updateId, kind, code})) return false;
       if(global)await kv.put("rl:global:submit",JSON.stringify(global.history),{expirationTtl:ttl});
       await kv.put(key,JSON.stringify(personal.history),{expirationTtl:ttl});
       if(writeKey)await kv.put(writeKey,"1",{expirationTtl:DEDUP_TTL_SECONDS});
@@ -267,9 +270,13 @@ export async function handleWebhookRequest(request, env, deps = {}) {
   } catch {
     return respond(400, "");
   }
-  const state = createKvState(env.BOT_STATE);
+  // Production must have the distributed lock; injected services are for tests only.
+  if (!env.SUBMISSION_GUARD && !deps.services) return respond(503, "submission guard not configured");
+  const state = createKvState(env.BOT_STATE, env.SUBMISSION_GUARD);
   const profiles=makeKvProfiles(env.BOT_STATE);
-  const handle = createBotHandler({ token, githubToken, telegramApi: deps.telegramApi, services: deps.services });
+  const services = deps.services || { listRecentCodes, submitFeedback, getCodeStatus, browseCodes,
+    submitNewCode: (code, updateId, _token, username) => guardedSubmission(env.SUBMISSION_GUARD, {code, updateId, username}) };
+  const handle = createBotHandler({ token, githubToken, telegramApi: deps.telegramApi, services });
   try {
     if (await state.has(update.update_id)) return respond(200, "ok");
     await handle(update, state, profiles);

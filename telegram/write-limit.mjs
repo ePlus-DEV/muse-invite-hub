@@ -5,7 +5,7 @@ export const WRITE_DAY_MS = 24 * WRITE_HOUR_MS;
 export const WRITE_LIMITS = Object.freeze({
   chatHourly: 8,      // Submit + report combined
   chatDaily: 12,      // Throttle repeated reports over a day
-  newCodesDaily: 3,   // Per chat: independent new-code submissions
+  newCodesDaily: 7,   // Per chat: independent new-code submissions
   globalNewHourly: 20,
   globalNewDaily: 80
 });

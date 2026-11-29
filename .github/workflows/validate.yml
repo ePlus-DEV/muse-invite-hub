@@ -9,6 +9,10 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: validate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
   checks: read
@@ -46,11 +50,12 @@ jobs:
           node scripts/validate.mjs
           node --test scripts/catalog.test.mjs
       - name: Test optional Telegram bot and webhook
+        timeout-minutes: 5
         run: |
           for file in telegram/*.mjs; do node --check "$file"; done
-          node --test telegram/*.test.mjs
+          node --test --test-timeout=30000 telegram/*.test.mjs
           node --check scripts/notify-telegram-publish.mjs
-          node --test scripts/notify-telegram-publish.test.mjs
+          node --test --test-timeout=30000 scripts/notify-telegram-publish.test.mjs
       - name: Validate optional OCI Compose and ARM64 image build
         env:
           BOT_DOMAIN: bot.example.com

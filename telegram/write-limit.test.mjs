@@ -14,7 +14,8 @@ test("legacy KV timestamp arrays retain quota rather than resetting it",()=>{
   assert.throws(()=>recentWriteEvents("wrong",NOW),/Invalid private/);
 });
 
-test("three new codes per chat per day, including different codes and callbacks",()=>{
+test("seven new codes per chat per day, including different codes and callbacks",()=>{
+  assert.equal(WRITE_LIMITS.newCodesDaily,7);
   let records=[];
   for(let i=0;i<WRITE_LIMITS.newCodesDaily;i++){
     const decision=put(records,"submit",i);
