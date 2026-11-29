@@ -955,6 +955,33 @@ export function isRepeatedPendingInvite(issue,original,codes){
   return a.length>0&&a.length===b.length&&a.length===codes.length&&
     a.every(code=>b.includes(code)&&codes.includes(code));
 }
+// A burst of identical Issues may arrive before any proposal exists.
+export function earlierRepeatedInvite(issue,issues,codes){
+  return issues.filter(other=>Number.isSafeInteger(other?.number)&&other.number<issue.number&&
+    isRepeatedPendingInvite(issue,other,codes)).sort((a,b)=>a.number-b.number)[0]||null;
+}
+async function resolveRepeatBeforeProposal(issue,codes,token){
+  if(!isShareCodeIssue(issue)||!hasRequiredInviteConfirmations(issue.body))return null;
+  let original=null;
+  for(let page=1;page<=5;page++){
+    const batch=await api("GET","issues?state=open&sort=created&direction=asc&per_page=100&page="+page,token);
+    const match=earlierRepeatedInvite(issue,batch,codes);
+    if(match){original=match;break;}
+    if(batch.length<100)break;
+  }
+  if(!original)return null;
+  const [latest,root,comments]=await Promise.all([
+    api("GET","issues/"+issue.number,token),
+    api("GET","issues/"+original.number,token,undefined,true),
+    api("GET","issues/"+issue.number+"/comments?per_page=100",token)
+  ]);
+  if(!isRepeatedPendingInvite(latest,root,codes)||latest.body!==issue.body||
+     comments.length>=100||comments.some(c=>!["eplus-bot","github-actions[bot]"].includes(c.user?.login)))return null;
+  await comment(latest,token,"Duplicate invite submission — already tracked in #"+root.number+
+    ". Closing this identical repeat before creating a competing PR. The original remains open for normal processing; no attribution or quota was changed.");
+  await api("PATCH","issues/"+issue.number,token,{state:"closed",state_reason:"duplicate"});
+  return {outcome:"closed-duplicate",code:codes.join(", "),url:root.html_url};
+}
 async function resolvePendingRepeat(issue,pr,codes,token){
   const match=/^auto\/issue-([1-9][0-9]*)-invite$/.exec(pr.head?.ref||"");
   if(!match||!["eplus-bot","github-actions[bot]"].includes(pr.user?.login))return null;
@@ -987,6 +1014,10 @@ async function propose(issue,token) {
   const prs=await openBotPrs(token);
   const matching=prs.find(pr=>pr.head.ref===proposed.branch);
   if(matching)return {outcome:"already-open",url:matching.html_url,code:codesLabel};
+  if(proposed.kind==="invite"){
+    const repeated=await resolveRepeatBeforeProposal(issue,codes,token);
+    if(repeated)return repeated;
+  }
   for (const pr of prs.filter(pr=>pr.head.ref.startsWith("auto/"))) {
     const title=/^data: review (.+) (?:invite|count|feedback) \(issue #[1-9][0-9]*\)$/.exec(String(pr.title || ""));
     const listed=title ? title[1].split(", ") : [];
