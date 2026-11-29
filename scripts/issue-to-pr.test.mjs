@@ -1,7 +1,7 @@
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { planIssueChange, isRepeatedPendingInvite, resolvedInviteComment, readIssueFields, hasRequiredInviteConfirmations, inviteNeedsConfirmationReview, missingInviteConfirmationGuidance, isAutoPublishableNewSocialInvite, isAutoPublishableNewGithubInvite, isAutoPublishableNewTelegramInvite } from "./issue-to-pr.mjs";
+import { planIssueChange, earlierRepeatedInvite, isRepeatedPendingInvite, resolvedInviteComment, readIssueFields, hasRequiredInviteConfirmations, inviteNeedsConfirmationReview, missingInviteConfirmationGuidance, isAutoPublishableNewSocialInvite, isAutoPublishableNewGithubInvite, isAutoPublishableNewTelegramInvite } from "./issue-to-pr.mjs";
 import { validateCatalog } from "./validate.mjs";
 import { changedRecords } from "./catalog.mjs";
 
@@ -1024,6 +1024,9 @@ test("identical pending invite duplicates close without replacing attribution or
   const root=issue(774,"[Invite] ABC123",telegramBody(),"hoangsvit");
   const repeat={...root,number:775};
   assert.equal(isRepeatedPendingInvite(repeat,root,["ABC123"]),true);
+  assert.equal(earlierRepeatedInvite(repeat,[root],["ABC123"])?.number,root.number);
+  assert.equal(earlierRepeatedInvite(root,[repeat],["ABC123"]),null);
+  assert.equal(earlierRepeatedInvite(repeat,[{...root,body:telegramBody("ABC123","other_dev")}],["ABC123"]),null);
   assert.equal(isRepeatedPendingInvite({...repeat,body:telegramBody("ABC123","other_dev")},root,["ABC123"]),false);
   assert.equal(isRepeatedPendingInvite({...repeat,user:{login:"another-user"}},root,["ABC123"]),false);
   assert.equal(isRepeatedPendingInvite({...repeat,body:repeat.body.replace("_No response_","new evidence")},root,["ABC123"]),false);
