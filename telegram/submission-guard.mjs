@@ -1,9 +1,10 @@
 /* Durable Object guards Cloudflare submissions across isolates. No secrets or chat
  * IDs enter public issues; the existing GitHub catalog/consent checks still apply. */
 import { submitNewCode } from "./github.mjs";
+import { TELEGRAM_USERNAME } from "./bot.mjs";
 import { writeDecision, WRITE_DAY_MS } from "./write-limit.mjs";
 const CODE=/^[A-Z0-9]{6}$/;
-const USER=/^[A-Za-z0-9_]{5,32}$/;
+const USER=TELEGRAM_USERNAME;
 const COOLDOWN=60_000;
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{"content-type":"application/json"}});
 async function call(namespace,name,path,payload){
@@ -62,7 +63,12 @@ export class SubmissionGuard {
     }
     return json(result);
   }
-  async alarm(){
+  alarm(){
+    const work=this.tail.catch(()=>{}).then(()=>this.cleanup());
+    this.tail=work.catch(()=>{});
+    return work;
+  }
+  async cleanup(){
     const now=Date.now();
     const expired=[];
     for(const [key,value] of await this.storage.list()){
