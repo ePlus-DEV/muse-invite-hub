@@ -89,9 +89,9 @@ export function createKvState(kv, guard = null) {
       const ttl=WRITE_DAY_MS/1000;
       // Telegram webhook registration requests max_connections=1. KV is
       // eventually consistent (not a transaction); global cap is best-effort.
+      if(guard && !await atomicWriteAllowed(guard, {chatId, updateId, kind, code})) return false;
       if(global)await kv.put("rl:global:submit",JSON.stringify(global.history),{expirationTtl:ttl});
       await kv.put(key,JSON.stringify(personal.history),{expirationTtl:ttl});
-      if(guard && !await atomicWriteAllowed(guard, {chatId, updateId, kind, code})) return false;
       if(writeKey)await kv.put(writeKey,"1",{expirationTtl:DEDUP_TTL_SECONDS});
       return true;
     }
