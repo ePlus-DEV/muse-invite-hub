@@ -52,7 +52,7 @@
     if (!shareDialog && shareLinks.length && document.createElement && document.body) {
       const path = window.location.pathname || "";
       const prefix = path.includes("/codes/") ? "../../" :
-        path.includes("/countries/") ? "../" : "./";
+        /\/(countries|directory|random|contribute)\//.test(path) ? "../" : "./";
       const github = "https://github.com/ePlus-DEV/muse-invite-hub/issues/new?template=share-code.yml";
       const telegram = "https://t.me/muse_invite_hub_bot";
       const template = document.createElement("template");
@@ -74,7 +74,7 @@
           <span><strong>GitHub form</strong><span>Share your own public code or a public Threads, X or Facebook source. GitHub sign-in required.</span><em>Open form</em></span>
           <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
         </a>
-        <a class="contribute-option" data-contribute-feedback href="${prefix}#codes">
+        <a class="contribute-option" data-contribute-feedback href="${prefix}directory/">
           <i class="fa-regular fa-comment-dots" aria-hidden="true"></i>
           <span><strong>Give code feedback</strong><span>Choose a listed code; posting on its GitHub Issue requires sign-in, or use the Telegram bot.</span><em>Find a code</em></span>
           <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
