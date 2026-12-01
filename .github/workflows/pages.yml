@@ -2,23 +2,12 @@ name: Deploy website to GitHub Pages
 
 # Always publish production from trusted main. Unmerged PR files are treated
 # ONLY as static data. Their scripts are never executed in a privileged job.
+# Publish one latest-main batch per hour, including eligible PR previews.
+# Manual dispatch remains available for urgent production recovery.
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "50 * * * *"
   workflow_dispatch:
-    inputs:
-      immediate:
-        description: "Skip the five-minute deployment batching window (maintainer only)"
-        type: boolean
-        default: false
-  pull_request_target:
-    branches: [main]
-    # Open/synchronize/reopen PRs are published only after green validation via workflow_run.
-    # Keep closed to remove preview directories promptly.
-    types: [closed]
-  workflow_run:
-    workflows: ["Validate website and invite catalog"]
-    types: [completed]
 
 permissions:
   contents: read
@@ -29,48 +18,40 @@ permissions:
   pages: write
   id-token: write
 
-# Every invocation checks out the current main, not the event's historical
-# SHA. Coalesce pending builds instead of accumulating dozens of redundant
-# deploys. Never interrupt an active publish/acceptance pass; the trusted
-# auto-merge schedule recovers a missing deployment for the latest main.
+# Never interrupt an active publish/acceptance pass. Hourly reconciliation
+# recovers missing deployments and retries unfinished post-publication work.
 concurrency:
   group: muse-invite-hub-pages-publish
   cancel-in-progress: false
 
 jobs:
+  capacity:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.quota.outputs.ready }}
+    steps:
+      - name: Check production API capacity
+        id: quota
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          remaining="$(gh api rate_limit --jq '.resources.core.remaining')"
+          if [ "$remaining" -lt 750 ]; then
+            echo "::warning::Production deployment deferred: insufficient GitHub API capacity ($remaining remaining). Next hourly slot will retry."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
   deploy:
-    # A push already queues production. Only successful PR CI queues a
-    # preview refresh; avoid a second job for the same main push.
-    if: >-
-      github.event_name != 'workflow_run' ||
-      (
-        github.event.workflow_run.conclusion == 'success' &&
-        (
-          github.event.workflow_run.event == 'pull_request'
-        )
-      )
+    needs: capacity
+    if: needs.capacity.outputs.ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      # GitHub retains at most one pending job in this concurrency group.
-      # Wait before checkout so one batch can include multiple recent merges.
-      # Never cancel an active publication/acceptance pass.
-      - name: Collect deployment queue for five minutes
-        if: github.event_name != 'workflow_dispatch' || !inputs.immediate
-        run: sleep 300
-      - name: Check production API capacity
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          remaining="$(gh api rate_limit --jq '.resources.core.remaining')"
-          if [ "$remaining" -le 250 ]; then
-            echo "::error::Production deployment deferred: insufficient GitHub API capacity ($remaining remaining). Scheduled recovery will retry."
-            exit 1
-          fi
       - name: Checkout trusted production source
         uses: actions/checkout@v6
         with:
@@ -232,12 +213,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           DEPLOYED_SHA="$(git rev-parse HEAD)" node scripts/close-accepted-issues.mjs
-      - name: Recheck blocked duplicate Issues after canonical publication
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          node --check scripts/requeue-blocked-duplicates.mjs
-          DEPLOYED_SHA="$(git rev-parse HEAD)" node scripts/requeue-blocked-duplicates.mjs
+      # Overlapping/blocked duplicate Issues retry through the same hourly
+      # oldest-first Issue queue; do not dispatch an extra targeted run here.
       - name: Close verified owner count comment Issues only after live publication
         env:
           GH_TOKEN: ${{ github.token }}
