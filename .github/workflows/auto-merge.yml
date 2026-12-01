@@ -33,7 +33,9 @@ concurrency:
 
 jobs:
   merge:
-    if: github.event_name != 'issue_comment' || github.event.issue.pull_request != null
+    if: >
+      (github.event_name != 'issue_comment' || github.event.issue.pull_request != null) &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -105,9 +107,9 @@ jobs:
               }
             }
 
-            // PR events target that PR. Green CI and explicit/scheduled runs
-            // also reconcile other open candidates; a merge makes all other
-            // heads stale and must not strand them until the next schedule.
+            // PR events and green CI target only that PR/head. Full sweeps
+            // are reserved for explicit and scheduled reconciliation, or
+            // the next-pass dispatch after a successful merge.
             const eventPr = (event === "issue_comment" ||
                 event === "pull_request_review" ||
                 event === "pull_request_target")
@@ -127,6 +129,7 @@ jobs:
             });
             const candidates = open.filter(pr =>
               (!eventPr || pr.number === eventPr) &&
+              (!validatedHead || pr.head.sha === validatedHead) &&
               !pr.draft && pr.base.ref === "main" &&
               pr.head.repo?.full_name === fullName
             ).sort((a,b)=>Number(b.head.sha===validatedHead)-
@@ -254,12 +257,14 @@ jobs:
                     // the required validate check never reports and the PR
                     // stays blocked even when dispatched CI passes. A bot
                     // user push runs validation without manual approval.
+                    let botSynced = false;
                     try {
                       await updateBranchWithBotToken({
                         repository:fullName,pullNumber:number,
                         expectedHeadSha:pr.head.sha,
                         token:process.env.EPLUS_BOT_TOKEN
                       });
+                      botSynced = true;
                     } catch (botUpdateError) {
                       core.warning("PR #" + number +
                         " eplus-bot branch update unavailable: " +
@@ -271,6 +276,10 @@ jobs:
                     }
                     core.info("Updated verified bot PR #" + number +
                       " with the current main; waiting for new-head CI.");
+                    // A successful eplus-bot update already triggers pull_request CI.
+                    // Do not duplicate that CI with a dispatch, or sync every stale
+                    // branch in one sweep. The next successful merge wakes the gate.
+                    if (botSynced) break;
                     // The GITHUB_TOKEN branch update suppresses ordinary push triggers.
                     // Once GitHub applies it, dispatch CI with eplus-bot so
                     // its completion can wake this auto-merge workflow.
@@ -312,6 +321,7 @@ jobs:
                     core.warning("PR #" + number +
                       " could not update its stale branch: " + error.message);
                   }
+                  break;
                 } else {
                   core.info("PR #" + number + " is behind main by " +
                     compared.data.behind_by + " commits; manual reauthorization needed.");
