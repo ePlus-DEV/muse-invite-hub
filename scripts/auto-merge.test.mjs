@@ -700,7 +700,9 @@ test("API reserve and deployment coalescing retain a manual escape hatch",()=>{
   assert.doesNotMatch(pages,/node scripts\/requeue-blocked-duplicates\.mjs/);
   const issues=readFileSync(new URL("../.github/workflows/issue-to-pr.yml",import.meta.url),"utf8");
   assert.match(issues,/cron: "5 \* \* \* \*"/);
-  assert.doesNotMatch(issues,/^  issues:/m);
+  const issueTriggers=issues.split(/^permissions:/m)[0];
+  assert.doesNotMatch(issueTriggers,/^  issues:/m);
+  assert.match(issues,/^  issues: write$/m);
   assert.match(pages,/gh api rate_limit/);
   assert.doesNotMatch(pages,/github\.event\.workflow_run\.event == 'push'/);
 });
