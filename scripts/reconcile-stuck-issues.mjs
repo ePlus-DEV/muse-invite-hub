@@ -1,15 +1,7 @@
-/* Reconcile stuck Share Code Issues on a schedule.
- *
- * The Issue-to-PR workflow only fires when an Issue is opened, edited or
- * reopened (or dispatched manually). A single transient failure — a GitHub
- * API 502 (Issue #584), a parser bug that a later deploy fixed (#619,
- * #626), or a run that died before commenting at all (#674) — therefore
- * left the Issue open forever with no retry. This reconciler runs from the
- * same trusted workflow on a 30-minute schedule, finds open invite Issues
- * whose bot processing is provably stale, and re-runs the exact same
- * trusted automation for them. It never publishes anything itself:
- * runIssueAutomation owns every consent, duplicate and catalog check, and
- * its bot comment is edited in place, so a re-run is idempotent.
+/* Durable FIFO queue: open GitHub Issues are the source of truth. Every
+ * automatic wake-up drains the oldest eligible submissions first, irrespective
+ * of which Issue triggered it. Existing bot verdicts determine retry eligibility.
+ * All writes still go through the trusted, idempotent runIssueAutomation.
  */
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
@@ -27,22 +19,29 @@ const DAY = 24 * HOUR;
 // Pure decision: should this open Issue be reprocessed now, and why?
 // `comments` is the Issue's comment list (any author); only the latest
 // eplus-bot comment carrying the automation marker counts as "processed".
-export function stuckReason(issue, comments, now = Date.now()) {
-  if (!issue || issue.pull_request || issue.state !== "open") return null;
-  if (!Number.isSafeInteger(issue.number) || issue.number <= 0) return null;
+export function isQueueIssue(issue) {
+  if (!issue || issue.pull_request || issue.state !== "open") return false;
+  if (!Number.isSafeInteger(issue.number) || issue.number <= 0) return false;
   const title = String(issue.title || "");
-  if (!title.startsWith("[Invite]") && !isShareCodeIssue(issue)) return null;
+  return /^\[(?:Invite|Count update|Code feedback)\]/.test(title) ||
+    (title.startsWith("[Telegram submission]") &&
+      String(issue.body || "").includes("muse-telegram-submission:")) ||
+    isShareCodeIssue(issue);
+}
+
+export function stuckReason(issue, comments, now = Date.now(), wake = {}) {
+  if (!isQueueIssue(issue)) return null;
   const created = Date.parse(issue.created_at || "");
-  if (!Number.isFinite(created) || now - created > 30 * DAY) return null;
+  if (!Number.isFinite(created)) return null;
 
   const botComments = (comments || []).filter(entry =>
     entry?.user?.login === BOT_LOGIN &&
     String(entry?.body || "").includes(MARKER));
   const bot = botComments[botComments.length - 1];
   if (!bot) {
-    // The opening run should comment within seconds. An hour of silence
-    // means the run never started or died before it could report (#674).
-    return now - created >= HOUR ? "never-processed" : null;
+    // The open Issue is the queue entry; there is no separate opening run.
+    // Never drop an unprocessed submission because of its age.
+    return "never-processed";
   }
   const botAt = Date.parse(bot.updated_at || bot.created_at || "");
   if (!Number.isFinite(botAt)) return null;
@@ -50,7 +49,11 @@ export function stuckReason(issue, comments, now = Date.now()) {
   // Any later Issue activity (an edit fixing the form, a maintainer touch)
   // makes the bot's last verdict stale; re-checking is idempotent.
   const issueUpdated = Date.parse(issue.updated_at || "");
-  if (Number.isFinite(issueUpdated) && issueUpdated > botAt + 2 * MINUTE) {
+  const wakeAt = Date.parse(wake.updatedAt || "");
+  const explicitEdit = wake.number === issue.number &&
+    ["edited", "reopened"].includes(wake.action) &&
+    Number.isFinite(wakeAt) && wakeAt > botAt;
+  if (explicitEdit || (Number.isFinite(issueUpdated) && issueUpdated > botAt + 2 * MINUTE)) {
     return "edited-after-bot-reply";
   }
   if (TRANSIENT.test(body)) {
@@ -89,59 +92,102 @@ async function api(method, path, token) {
     },
     signal: AbortSignal.timeout(25000)
   });
+  const remaining = response.headers.get("x-ratelimit-remaining");
+  const reset = response.headers.get("x-ratelimit-reset");
+  if (response.status === 429 || (response.status === 403 && remaining === "0") ||
+      (response.ok && remaining !== null && Number(remaining) <= 100)) {
+    throw Error("GitHub queue rate limit reserve reached; reset=" + (reset || "unknown"));
+  }
   if (!response.ok) {
     throw Error("GitHub " + method + " " + path + " returned HTTP " + response.status);
   }
   return response.status === 204 ? null : response.json();
 }
 
+const oldestFirst = (a,b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.number - b.number;
+const apiBlocked = error => /rate limit|HTTP (?:401|403|429)\b/i.test(String(error?.message || error));
+
 export async function reconcileStuckIssues({
   token = process.env.GH_TOKEN, repository = process.env.GITHUB_REPOSITORY,
   now = Date.now(), maxPerRun = 10, run = runIssueAutomation,
-  listOpenIssues, listComments
+  listOpenIssues, listComments, wake = {
+    number: Number(process.env.QUEUE_WAKE_ISSUE),
+    action: process.env.QUEUE_WAKE_ACTION,
+    updatedAt: process.env.QUEUE_WAKE_UPDATED_AT
+  }
 } = {}) {
   if (repository !== REPO) throw Error("Unexpected repository; refusing write actions.");
   if (!token) throw Error("Missing GitHub Actions token.");
-  const fetchIssues = listOpenIssues || (async () => {
-    const all = [];
-    for (let page = 1; page <= 5; page++) {
+  if (!Number.isSafeInteger(maxPerRun) || maxPerRun < 1 || maxPerRun > 10) {
+    throw Error("Queue batch must contain 1–10 attempts.");
+  }
+  // Read the live oldest-first queue a page at a time. Stop once the batch
+  // is full, instead of fetching every Issue's comments on every wake-up.
+  async function* fetchIssues() {
+    for (let page = 1; ; page++) {
       const batch = await api("GET",
         "issues?state=open&sort=created&direction=asc&per_page=100&page=" + page, token);
-      all.push(...batch);
+      yield* batch.sort(oldestFirst);
       if (batch.length < 100) break;
     }
-    return all;
+  }
+  const fetchComments = listComments || (async number => {
+    const comments = [];
+    for (let page = 1; ; page++) {
+      const batch = await api("GET",
+        "issues/" + number + "/comments?per_page=100&page=" + page, token);
+      comments.push(...batch);
+      if (batch.length < 100) return comments;
+    }
   });
-  const fetchComments = listComments || (async number =>
-    api("GET", "issues/" + number + "/comments?per_page=100", token));
 
   const summary = { scanned: 0, reprocessed: 0, failed: 0, reasons: {} };
+  // Select the complete bounded batch before any writes: closing Issues
+  // while paging the live list would shift subsequent page offsets.
   const candidates = [];
-  for (const issue of await fetchIssues()) {
-    if (!issue || issue.pull_request) continue;
-    summary.scanned++;
-    let comments;
-    try {
-      comments = await fetchComments(issue.number);
-    } catch {
-      continue; // A single unreadable Issue must not block the whole sweep.
+  try {
+    const source = listOpenIssues
+      ? (await listOpenIssues()).filter(isQueueIssue).sort(oldestFirst)
+      : fetchIssues();
+    for await (const issue of source) {
+      if (!isQueueIssue(issue)) continue;
+      summary.scanned++;
+      let comments;
+      try {
+        comments = issue.comments === 0 ? [] : await fetchComments(issue.number);
+      } catch (error) {
+        if (apiBlocked(error)) throw error;
+        // Do not leapfrog an older Issue whose eligibility is unknown.
+        summary.deferred = "Could not read Issue #" + issue.number + ": " + error.message;
+        break;
+      }
+      const reason = stuckReason(issue, comments, now, wake);
+      if (reason) candidates.push({number:issue.number, reason});
+      if (candidates.length >= maxPerRun) break;
     }
-    const reason = stuckReason(issue, comments, now);
-    if (reason) candidates.push({ number: issue.number, reason });
+  } catch (error) {
+    if (!apiBlocked(error)) throw error;
+    summary.deferred = String(error.message);
+    console.warn("FIFO queue deferred: " + summary.deferred);
+    return summary;
   }
-  for (const candidate of candidates.slice(0, maxPerRun)) {
+  for (const candidate of candidates) {
     summary.reasons[candidate.reason] = (summary.reasons[candidate.reason] || 0) + 1;
-    console.log("Reprocessing stuck Issue #" + candidate.number +
+    console.log("Processing queued Issue #" + candidate.number +
       " (" + candidate.reason + ")");
     try {
       await run({ number: candidate.number, token, repository });
       summary.reprocessed++;
     } catch (error) {
       summary.failed++;
-      console.error("Issue #" + candidate.number + " reprocess failed: " + error.message);
+      console.error("Issue #" + candidate.number + " processing failed: " + error.message);
+      if (apiBlocked(error)) {
+        summary.deferred = String(error.message);
+        break;
+      }
     }
   }
-  console.log("Stuck Issue reconciliation: " + JSON.stringify(summary));
+  console.log("FIFO Issue queue: " + JSON.stringify(summary));
   return summary;
 }
 
