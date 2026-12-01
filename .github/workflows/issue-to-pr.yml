@@ -8,13 +8,12 @@ on:
   workflow_dispatch:
     inputs:
       issue_number:
-        description: "Issue number to reprocess (0 = reconcile all eligible stuck Issues)"
+        description: "Explicit maintainer retry (0 = drain oldest eligible Issues first)"
         required: false
         default: 0
         type: number
-  # Issues created by GITHUB_TOKEN automation do not fire `issues` events,
-  # and a single failed run used to strand an Issue forever. Reconcile
-  # provably stale open invite Issues on the same cadence as triage.
+  # GitHub Issues are the durable queue. Scheduled runs recover lost wake-ups
+  # and continue draining the oldest eligible submissions.
   schedule:
     - cron: "*/30 * * * *"
 
@@ -26,8 +25,8 @@ permissions:
 
 concurrency:
   # Issue-specific locks allowed two submissions of the same code to race.
-  # Serialize all proposal writers. GitHub may replace pending runs; the
-  # scheduled reconciler recovers Issues which never received a bot reply.
+  # Serialize all proposal writers. A pending run can be replaced, but its
+  # Issue remains in the durable oldest-first queue.
   group: muse-issue-proposal-writer
   cancel-in-progress: false
 
@@ -74,14 +73,17 @@ jobs:
             echo "::error::EPLUS_BOT_TOKEN must authenticate as eplus-bot"
             exit 1
           }
-      - name: Create or update Issue proposal as eplus-bot
-        if: github.event_name == 'issues' || (github.event_name == 'workflow_dispatch' && inputs.issue_number > 0)
+      - name: Explicit maintainer retry as eplus-bot
+        if: github.event_name == 'workflow_dispatch' && inputs.issue_number > 0
         env:
           GH_TOKEN: ${{ secrets.EPLUS_BOT_TOKEN }}
-          ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+          ISSUE_NUMBER: ${{ inputs.issue_number }}
         run: node scripts/issue-to-pr.mjs
-      - name: Reconcile stuck Issues as eplus-bot
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.issue_number == 0)
+      - name: Drain oldest eligible Issues as eplus-bot
+        if: github.event_name == 'issues' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.issue_number == 0)
         env:
           GH_TOKEN: ${{ secrets.EPLUS_BOT_TOKEN }}
+          QUEUE_WAKE_ISSUE: ${{ github.event.issue.number }}
+          QUEUE_WAKE_ACTION: ${{ github.event.action }}
+          QUEUE_WAKE_UPDATED_AT: ${{ github.event.issue.updated_at }}
         run: node scripts/reconcile-stuck-issues.mjs
