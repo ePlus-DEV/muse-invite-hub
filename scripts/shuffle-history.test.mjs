@@ -122,3 +122,9 @@ test("pending clipboard write cannot label a different reveal or replace history
   assert.equal(history.querySelectorAll(".shuffle-history-copy")[0],buttons[0]);
   assert.equal(buttons[0].children.at(-1).textContent," Copied");
 });
+
+test("random excludes any valid dated zero-remaining report even without a quota projection",()=>{
+  const exhausted={code:"FULL00",status:"unverified",reportedRemaining:0,usageReportedAt:"2026-12-01",featured:true};
+  const unknown={code:"OPEN01",status:"unverified"};
+  assert.deepEqual(eligibleShuffleCodes([exhausted,unknown],()=>null),[unknown]);
+});

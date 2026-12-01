@@ -91,8 +91,30 @@
     return dates.sort().at(-1) || "";
   }
 
+  // A policy default or incomplete report is never evidence of exhaustion.
+  function isReportedExhausted(item) {
+    if (!item || typeof item.usageReportedAt !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(item.usageReportedAt)) return false;
+    const date = new Date(item.usageReportedAt + "T00:00:00Z");
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0,10) !== item.usageReportedAt) return false;
+    if (item.reportedRemaining !== undefined) {
+      return item.reportedRemaining === 0 &&
+        item.reportedCapacity === undefined && item.reportedUses === undefined;
+    }
+    return Number.isSafeInteger(item.reportedCapacity) &&
+      item.reportedCapacity >= 1 && item.reportedCapacity <= MAX_INVITES_PER_CODE &&
+      item.reportedUses === item.reportedCapacity;
+  }
+
+  function matchesAvailability(item, filter) {
+    const exhausted = isReportedExhausted(item);
+    return filter === "all" || (filter === "exhausted" ? exhausted : !exhausted);
+  }
+
   function compareCodes(a, b, sort) {
-    if (Boolean(a.featured) !== Boolean(b.featured)) return a.featured ? -1 : 1;
+    const exhaustedA=isReportedExhausted(a), exhaustedB=isReportedExhausted(b);
+    if (exhaustedA !== exhaustedB) return exhaustedA ? 1 : -1;
+    if (!exhaustedA && Boolean(a.featured) !== Boolean(b.featured)) return a.featured ? -1 : 1;
     if (sort === "code") return a.code.localeCompare(b.code);
     const aDate = sort === "updated" ? activityDate(a) : a.addedAt || "";
     const bDate = sort === "updated" ? activityDate(b) : b.addedAt || "";
@@ -530,7 +552,7 @@
   function eligibleShuffleCodes(records, remainingOf) {
     return [...new Map(records.filter(item => {
       if (!item || !CODE_PATTERN.test(item.code || "") ||
-          item.status === "reported-not-working") return false;
+          (item.status === "reported-not-working" || isReportedExhausted(item))) return false;
       const quota = remainingOf(item);
       return !quota || quota.basis === "default" || quota.remaining > 0;
     }).map(item=>[item.code,item])).values()];
@@ -561,6 +583,6 @@
 
   return { SHUFFLE_STORAGE_KEY, MAX_SHUFFLE_HISTORY, parseShuffleHistory, appendShuffleHistory, eligibleShuffleCodes, selectShuffleCode,
     STORAGE_KEY, COPIED_STORAGE_KEY, MAX_SAVED, tokenPotential, parseSaved, parseCopied,
-    rememberCopiedCode, museInviteUrl, activityDate, compareCodes, quickFeedbackUrl,
+    rememberCopiedCode, museInviteUrl, activityDate, compareCodes, isReportedExhausted, matchesAvailability, quickFeedbackUrl,
     feedbackComment, ownerCountComment, prepareOwnerCountComment, issueNumberFor, openFeedbackDialog, enableTooltips };
 });

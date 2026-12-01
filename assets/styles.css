@@ -958,3 +958,24 @@ a.shuffle-history-code:hover{color:var(--blue);text-decoration:underline}
   .skel-landing-hero .skel-mascot-wrap{display:grid;height:110px;transform:none}
   .skel-landing-hero .skel-mascot{width:100%;height:auto;aspect-ratio:1;border-radius:24px}
 }
+
+/* Reported exhaustion is a dated snapshot, never a live redemption check. */
+.availability-filters{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin:12px 0 5px}
+.availability-filter{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--muted);font:inherit;font-size:12px;font-weight:700;padding:8px 12px;min-height:36px;cursor:pointer}
+.availability-filter[aria-pressed="true"]{background:var(--blue-soft);border-color:var(--blue-line);color:var(--blue)}
+.availability-filter span{background:var(--bg);color:var(--muted);border-radius:999px;padding:2px 6px}
+.availability-filter-note{font-size:11px;color:var(--muted);margin:0 0 12px;line-height:1.5}
+.code-card-exhausted .card-availability{color:var(--amber);font-weight:750}
+.detail-exhausted-notice{background:var(--amber-bg);border:1px solid var(--amber-line);color:var(--amber);border-radius:10px;padding:10px 12px;font-size:13px;margin:0 0 12px;line-height:1.5}
+
+.home-pinned-wrap{margin-bottom:22px}
+.home-pinned-wrap[hidden]{display:none!important}
+.home-pinned{display:flex;align-items:center;gap:14px;border:1px solid var(--blue-line);background:var(--blue-soft);border-radius:16px;padding:14px 18px;color:var(--ink)}
+.home-pinned:hover{border-color:var(--blue);box-shadow:var(--shadow-sm)}
+.home-pinned-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--surface);color:var(--blue);flex:none}
+.home-pinned-info{display:grid;gap:3px;min-width:0;flex:1}
+.home-pinned-label{color:var(--blue);font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.07em}
+.home-pinned-info strong{font-size:22px;font-weight:850;letter-spacing:.05em}
+.home-pinned-info small{color:var(--muted);font-size:12px;line-height:1.5}
+.home-pinned-action{font-size:12px;font-weight:750;color:var(--blue);white-space:nowrap}
+@media(max-width:480px){.home-pinned{padding:12px;gap:10px}.home-pinned-action{font-size:0}.home-pinned-action i{font-size:14px}}

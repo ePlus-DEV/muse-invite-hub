@@ -21,6 +21,8 @@
   const savedFilter = document.getElementById("saved-filter");
   const savedCount = document.getElementById("saved-count");
   let sourceFilter = "all";
+  let availabilityFilter = "not-exhausted";
+  const availabilityFilters = [...document.querySelectorAll(".availability-filter")];
   const resultCount = document.getElementById("result-count");
   const more = document.getElementById("directory-more");
   const moreButton = document.getElementById("load-more-codes");
@@ -184,6 +186,22 @@
   function setStat(id, value) {
     const target = document.getElementById(id);
     if (target) target.textContent = value;
+  }
+  function renderHomePin() {
+    const panel=document.getElementById("home-pinned-invite");
+    if (!panel) return;
+    const item=codes.find(entry=>entry.featured===true &&
+      entry.status!=="reported-not-working" &&
+      !features.isReportedExhausted(entry) &&
+      /^[A-Z0-9]{6}$/.test(entry.code));
+    panel.hidden=!item;
+    if (!item) return;
+    const quota=reportedRemaining(item);
+    const source=sourceInfo(item);
+    setStat("home-pinned-code",item.code);
+    setStat("home-pinned-status", (source.handle ? source.platform+" · @"+source.handle : source.platform) +
+      (quota && quota.basis!=="default" ? " · "+quota.remaining+" remaining (reported "+quota.date+", not live)" : " · Availability unconfirmed"));
+    document.getElementById("home-pinned-link").href=sitePrefix+"codes/"+encodeURIComponent(item.code)+"/";
   }
   function updateStats() {
     if (loadFailed) {
@@ -476,10 +494,12 @@
 
   function createCard(item) {
     const status = STATUS[item.status] || STATUS.unverified;
-    const featured = item.featured === true;
-    const ownerConfirmed = featured && item.ownerConfirmed === true;
+    const exhausted = features.isReportedExhausted(item);
+    const featured = item.featured === true && !exhausted;
+    const ownerConfirmed = item.ownerConfirmed === true;
     const card = el("article", featured ? "code-card code-card-featured" : "code-card");
     card.dataset.code = item.code;
+    if (exhausted) card.classList.add("code-card-exhausted");
     const head = el("div", "card-topline");
     const name = el("h3", "code-value");
     const codeLink = el("a", "code-link", item.code);
@@ -529,7 +549,7 @@
     const info = el("div", "card-facts");
     const remaining = reportedRemaining(item);
     const amount = el("p", "card-availability");
-    const availability = remaining
+    const availability = exhausted ? "0 remaining · Exhausted (reported)" : remaining
       ? remaining.remaining.toLocaleString("en-US") +
           (remaining.total === null ? "" : " / " + remaining.total.toLocaleString("en-US")) +
           (remaining.basis==="default"
@@ -663,6 +683,7 @@
     if (resetLimit) displayLimit = PAGE_SIZE;
     const q = searchInput.value.trim().toLowerCase();
     const visible = codes.filter(item =>
+      features.matchesAvailability(item, availabilityFilter) &&
       (sourceFilter === "all" ||
        (sourceFilter === "saved" ? savedCodes.has(item.code) :
         sourceInfo(item).key === sourceFilter)) &&
@@ -693,7 +714,7 @@
         codes.length === 0 ? "No invite codes have been published yet." :
         sourceFilter === "saved" && savedCodes.size === 0 ?
         "Use the bookmark icon on a code to save it on this device." :
-        "Try another search term or source filter. Saved codes stay only in this browser.";
+        "Try another search term, source or availability filter. Saved codes stay only in this browser.";
     }
   }
   async function initialize() {
@@ -754,12 +775,24 @@
       window.clearTimeout(requestTimeout);
     }
     updateStats();
+    setStat("exhausted-count", String(codes.filter(features.isReportedExhausted).length));
+    renderHomePin();
     syncSavedUi();
     if (grid) render();
     initShuffle();
     document.documentElement.classList.remove("is-page-loading");
   }
   searchInput?.addEventListener("input", () => render(true));
+  for (const button of availabilityFilters) {
+    button.addEventListener("click", () => {
+      availabilityFilter = button.dataset.availability;
+      for (const entry of availabilityFilters) {
+        entry.setAttribute("aria-pressed", String(entry === button));
+        entry.classList.toggle("is-active", entry === button);
+      }
+      if (grid) render(true);
+    });
+  }
   for (const button of sourceFilters) {
     button.addEventListener("click", () => {
       sourceFilter = button.dataset.source;

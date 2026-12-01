@@ -127,6 +127,12 @@
           </div>
         </details>
       </section>
+      <div class="availability-filters" role="group" aria-label="Filter by reported invite availability">
+        <button type="button" class="availability-filter is-active" data-availability="not-exhausted" aria-pressed="true">Not reported exhausted</button>
+        <button type="button" class="availability-filter" data-availability="all" aria-pressed="false">All codes</button>
+        <button type="button" class="availability-filter" data-availability="exhausted" aria-pressed="false"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> Exhausted <span id="exhausted-count">0</span></button>
+      </div>
+      <p class="availability-filter-note">Exhausted means a dated report of zero remaining invites. Other codes may still have unknown availability.</p>
       <div class="source-filters" role="group" aria-label="Filter invite codes by source or saved codes">
         <button type="button" class="source-filter is-active" data-source="all" aria-pressed="true">All sources</button>
         <button type="button" class="source-filter" data-source="github" aria-pressed="false"><i class="fa-brands fa-github" aria-hidden="true"></i> GitHub</button>
