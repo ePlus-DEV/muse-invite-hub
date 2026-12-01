@@ -288,6 +288,182 @@
       icon: "fa-brands fa-github"
     };
   }
+
+  // Reveal only after an explicit user gesture. The directory catalog is the
+  // sole source of real codes; rolling characters are decorative, not invites.
+  function initShuffle() {
+    const panel=document.getElementById("invite-shuffle");
+    if(!panel) return;
+    const byId=id=>document.getElementById(id);
+    const trigger=byId("shuffle-trigger"),state=byId("shuffle-state"),
+      hint=byId("shuffle-hint"),result=byId("shuffle-result"),
+      save=byId("shuffle-save"),copy=byId("shuffle-copy"),
+      historyList=byId("shuffle-history-list"),clear=byId("shuffle-clear"),
+      storageNote=byId("shuffle-storage-note");
+    const slots=[...byId("shuffle-slots").children];
+    let history=[],current=null,busy=false,storageAvailable=true;
+    const seen=new Set();
+    try {history=features.parseShuffleHistory(window.localStorage.getItem(features.SHUFFLE_STORAGE_KEY));}
+    catch {storageAvailable=false;storageNote.hidden=false;}
+    const contributor=item=>{
+      const source=sourceInfo(item);
+      return {source,name:source.handle?(source.group?"Group: ":"@")+source.handle:
+        source.url?"Source reference":"Community contributor"};
+    };
+    function persist() {
+      try {
+        window.localStorage.setItem(features.SHUFFLE_STORAGE_KEY,JSON.stringify(history));
+        storageAvailable=true;
+      } catch {storageAvailable=false;}
+      storageNote.hidden=storageAvailable;
+    }
+    function syncCopy(button,code) {
+      const copied=copiedCodes.has(code);
+      button.classList.toggle("shuffle-copied",copied);
+      button.replaceChildren(icon(copied?"fa-solid fa-check":"fa-regular fa-copy"),
+        document.createTextNode(copied?" Copied":" Copy code"));
+      button.setAttribute("aria-label",(copied?"Copy again ":"Copy invite code ")+code);
+    }
+    function syncCurrent(){
+      if(!current||busy)return;
+      updateSaveButton(save);
+      syncCopy(copy,current.code);
+    }
+    function renderHistory() {
+      byId("shuffle-history-count").textContent=String(history.length);
+      byId("shuffle-history-empty").hidden=history.length>0;
+      clear.disabled=!history.length;
+      historyList.replaceChildren();
+      for(const entry of history){
+        const item=codes.find(row=>row.code===entry.code);
+        const row=el("li","shuffle-history-row");
+        const info=el("div","shuffle-history-info");
+        const title=el(item?"a":"span","shuffle-history-code",entry.code);
+        if(item)title.href="./codes/"+encodeURIComponent(entry.code)+"/";
+        const when=el("time","shuffle-history-time");
+        when.dateTime=new Date(entry.at).toISOString();
+        when.textContent=new Date(entry.at).toLocaleString();
+        info.append(title,el("span","shuffle-history-source",item?
+          contributor(item).name+" · "+sourceInfo(item).platform:"No longer in the current directory"),when);
+        row.append(info);
+        if(item){
+          const btn=el("button","button button-outlined shuffle-history-copy");
+          btn.type="button";
+          syncCopy(btn,item.code);
+          btn.addEventListener("click",async()=>{
+            await copyCode(item.code,btn);
+            syncCopy(btn,item.code);
+            syncCurrent();
+          });
+          row.append(btn);
+        }
+        historyList.append(row);
+      }
+    }
+    function reveal(item) {
+      current=item;
+      seen.add(item.code);
+      // Store only the code and time, never tokens, private user IDs or profile data.
+      if(storageAvailable){
+        try {history=features.parseShuffleHistory(window.localStorage.getItem(features.SHUFFLE_STORAGE_KEY));}
+        catch {storageAvailable=false;}
+      }
+      history=features.appendShuffleHistory(history,item.code);
+      persist();
+      slots.forEach((slot,i)=>{slot.textContent=item.code[i];slot.classList.remove("is-rolling");});
+      const {source,name}=contributor(item);
+      const author=byId("shuffle-author");
+      if(source.url){
+        const link=el("a","shuffle-author-link",name);
+        link.href=source.url;link.target="_blank";link.rel="noopener noreferrer";
+        author.replaceChildren(link);
+      }else author.textContent=name;
+      byId("shuffle-avatar").replaceChildren(icon(source.icon));
+      byId("shuffle-source").textContent=source.platform+" · Community shared";
+      const status=STATUS[item.status]||STATUS.unverified;
+      const badge=byId("shuffle-status");
+      badge.className="status-badge status-"+item.status;
+      badge.textContent=status.label;
+      badge.title=status.description;
+      const quota=reportedRemaining(item);
+      byId("shuffle-quota").textContent=quota && quota.basis!=="default"
+        ? quota.remaining+" reported remaining · "+(quota.date||"Date unknown")+" · Not live"
+        : "Remaining invites not confirmed · Not live";
+      save.dataset.code=item.code;
+      byId("shuffle-detail").href="./codes/"+encodeURIComponent(item.code)+"/";
+      busy=false;
+      result.hidden=false;
+      trigger.disabled=false;
+      trigger.querySelector("span").textContent="Shuffle again";
+      state.textContent="Invitation revealed: "+item.code;
+      hint.textContent="Community shared. Redemption is not guaranteed.";
+      syncCurrent();
+      renderHistory();
+    }
+    trigger.addEventListener("click",()=>{
+      if(busy||loadFailed)return;
+      const item=features.selectShuffleCode(codes,{sourceOf:sourceInfo,remainingOf:reportedRemaining,
+        seen,previous:current?.code});
+      if(!item){
+        state.textContent="No eligible invitations available";
+        hint.textContent="Browse the directory or check back later.";
+        return;
+      }
+      busy=true;
+      trigger.disabled=true;
+      result.hidden=true;
+      trigger.querySelector("span").textContent="Revealing…";
+      state.textContent="Discovering your invitation";
+      hint.textContent="Selecting a community-shared code…";
+      if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){reveal(item);return;}
+      const chars="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+      const timers=slots.map((slot,i)=>{
+        slot.classList.add("is-rolling");
+        const interval=window.setInterval(()=>{
+          slot.textContent=chars[Math.floor(Math.random()*chars.length)];
+        },65);
+        window.setTimeout(()=>{
+          window.clearInterval(interval);
+          slot.textContent=item.code[i];
+          slot.classList.remove("is-rolling");
+          if(i===slots.length-1)reveal(item);
+        },650+i*180);
+        return interval;
+      });
+    });
+    copy.addEventListener("click",async()=>{
+      if(!current||busy)return;
+      const value=current.code;
+      await copyCode(value,copy);
+      if(current?.code===value)syncCurrent();
+      renderHistory();
+    });
+    save.addEventListener("click",()=>{
+      if(!current||busy)return;
+      toggleSaved(current.code);syncCurrent();
+    });
+    clear.addEventListener("click",()=>{
+      history=[];persist();renderHistory();
+      announcer.textContent="Shuffle history cleared on this device.";
+    });
+    window.addEventListener("storage",event=>{
+      if(event.key===features.SHUFFLE_STORAGE_KEY||event.key===null){
+        history=features.parseShuffleHistory(event.key===null?null:event.newValue);
+        renderHistory();
+      }
+      if([features.STORAGE_KEY,features.COPIED_STORAGE_KEY,null].includes(event.key)){
+        syncCurrent();renderHistory();
+      }
+    });
+    renderHistory();
+    const available=features.selectShuffleCode(codes,{sourceOf:sourceInfo,remainingOf:reportedRemaining});
+    trigger.disabled=loadFailed||!available;
+    if(trigger.disabled){
+      state.textContent=loadFailed?"Invitations could not load":"No eligible invitations available";
+      hint.textContent=loadFailed?"Refresh the page to try again.":"Browse all codes below.";
+    }
+  }
+
   function createCard(item) {
     const status = STATUS[item.status] || STATUS.unverified;
     const featured = item.featured === true;
@@ -568,6 +744,7 @@
     updateStats();
     syncSavedUi();
     render();
+    initShuffle();
     document.documentElement.classList.remove("is-page-loading");
   }
   searchInput.addEventListener("input", () => render(true));
