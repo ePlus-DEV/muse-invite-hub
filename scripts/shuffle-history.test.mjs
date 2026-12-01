@@ -54,3 +54,69 @@ test("homepage starts hidden, selects only in the click handler and respects red
   assert.match(html,/id="code-grid"/);
   assert.match(html,/id="saved-filter"/);
 });
+
+
+test("pending clipboard write cannot label a different reveal or replace history buttons",async()=>{
+  const app=readFileSync(new URL("../assets/app.js",import.meta.url),"utf8");
+  const copySource=app.slice(app.indexOf("  async function copyCode("),app.indexOf("  function socialSource("));
+  const shuffleSource=app.slice(app.indexOf("  function initShuffle()"),app.indexOf("  function createCard(item)"));
+  const {runInNewContext}=await import("node:vm");
+  const helpers=require("../assets/directory-features.js");
+  function node(tag="div",className="",value=""){
+    const events=new Map();
+    return {tagName:tag,className,dataset:{},children:[],hidden:false,textContent:value,
+      classList:{toggle(){},add(){},remove(){}},
+      setAttribute(){},addEventListener(type,fn){events.set(type,fn);},
+      click(){return events.get("click")?.();},
+      replaceChildren(...children){this.children=children;},
+      append(...children){this.children.push(...children);},
+      querySelector(){return this.children[0];},
+      querySelectorAll(selector){
+        const find=parent=>parent.children.flatMap(child=>[
+          ...(child.className?.split(" ").includes(selector.slice(1))?[child]:[]),
+          ...(child.children?find(child):[])]);
+        return find(this);
+      },
+      closest(){return null;},isConnected:true};
+  }
+  const ids=new Map(),byId=id=>{
+    if(!ids.has(id))ids.set(id,node());
+    return ids.get(id);
+  };
+  byId("shuffle-trigger").append(node("span"));
+  byId("shuffle-slots").append(...Array.from({length:6},()=>node("span")));
+  const docEvents=new Map(),storage=new Map(),pending=[];
+  const document={
+    getElementById:byId,createTextNode:textContent=>({textContent}),
+    addEventListener(name,fn){docEvents.set(name,fn);},
+    dispatchEvent(event){docEvents.get(event.type)?.(event);}
+  };
+  const records=[code("ABC123","alice"),code("XYZ123","bob")];
+  const window={isSecureContext:true,localStorage:{
+    getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)
+  },matchMedia:()=>({matches:true}),addEventListener(){},setTimeout(){}};
+  const navigator={clipboard:{writeText:value=>new Promise(resolve=>pending.push({value,resolve}))}};
+  const sourceInfo=item=>({key:"github",platform:"GitHub",handle:item.submittedBy,icon:"github"});
+  const ctx={document,window,navigator,features:{...helpers,selectShuffleCode:(items,opts)=>helpers.selectShuffleCode(items,{...opts,random:()=>0})},
+    codes:records,sourceInfo,reportedRemaining:()=>null,loadFailed:false,copiedCodes:new Set(),
+    syncCopiedCards(){},updateSaveButton(){},toggleSaved(){},announcer:node(),
+    el:node,icon:name=>node("i",name),Event:class{constructor(type){this.type=type;}},
+    STATUS:{unverified:{label:"Unverified",description:"Community shared"}}};
+  runInNewContext(copySource+shuffleSource+"\ninitShuffle();",ctx);
+  const trigger=byId("shuffle-trigger"),copy=byId("shuffle-copy"),history=byId("shuffle-history-list");
+  trigger.click();
+  const first=copy.click();
+  assert.equal(pending[0].value,"ABC123");
+  trigger.click();
+  assert.equal(byId("shuffle-state").textContent,"Invitation revealed: XYZ123");
+  const buttons=history.querySelectorAll(".shuffle-history-copy");
+  pending[0].resolve();await first;
+  assert.equal(copy.children.at(-1).textContent," Copy code");
+  assert.deepEqual(history.querySelectorAll(".shuffle-history-copy"),buttons);
+  const historyCopy=buttons[0].click();
+  assert.equal(pending[1].value,"XYZ123");
+  pending[1].resolve();await historyCopy;
+  assert.equal(copy.children.at(-1).textContent," Copied");
+  assert.equal(history.querySelectorAll(".shuffle-history-copy")[0],buttons[0]);
+  assert.equal(buttons[0].children.at(-1).textContent," Copied");
+});
