@@ -7,7 +7,7 @@ This guide helps readers and AI agents find public information. It is not a live
 ## Website
 
 - [Muse Invite Hub](https://muse.eplus.dev/): Search, copy, and browse public community-shared invite codes.
-- [Owner-confirmed invite DPNIHH](https://muse.eplus.dev/codes/DPNIHH/): Site-owner-confirmed code; redemption remains unverified, and any remaining count is a dated report.
+- [Owner-confirmed invite DPNIHH](https://muse.eplus.dev/codes/DPNIHH/): Site-owner-confirmed code, reported exhausted on 1 December 2026; not a live Muse balance. Browse other codes for invitations.
 - [Muse official website](https://muse.ai/): Refer to Muse for current code redemption instructions, eligibility and terms.
 
 ## Contribute and provide feedback

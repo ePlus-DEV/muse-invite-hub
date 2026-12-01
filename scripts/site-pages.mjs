@@ -92,10 +92,11 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     item.status === "reported-working" ? "Reported working (community)" :
     item.status === "reported-not-working" ? "Reported not working" : "Unverified";
   const quota = reportedSlots(item);
+  const exhausted = quota && quota.basis !== "default" && quota.remaining === 0;
   const usage = quota
     ? '<strong class="detail-slots-number">' + escapeHtml(quota.remaining) +
       ' / ' + escapeHtml(quota.capacity) + '</strong><span class="detail-slots-caption">' +
-      (quota.basis==="default"
+      (exhausted ? 'Exhausted (reported) · Not live' : quota.basis==="default"
         ? 'Default 30-slot estimate · No owner report · Not live'
         : quota.basis==="reported-remaining"
           ? 'Remaining reported · 30 max, total unconfirmed · Not live'
@@ -199,6 +200,7 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     '            <button class="detail-save" id="detail-save" type="button" aria-pressed="false" aria-label="Save Muse invite code ' + escapeHtml(item.code) + '" hidden><i class="fa-regular fa-bookmark" aria-hidden="true"></i><span class="detail-save-label sr-only">Save code</span></button></div>' +
     '          <div class="detail-code-display"><p class="detail-code-text" id="detail-code">' + escapeHtml(item.code) + '</p>' +
     '            <button class="detail-copy-inline" type="button" aria-label="Copy invite code ' + escapeHtml(item.code) + '" title="Copy invite code"><i class="fa-regular fa-copy" aria-hidden="true"></i></button></div>' +
+    (exhausted ? '<p class="detail-exhausted-notice"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> Exhausted: zero invites remained in the report dated ' + escapeHtml(quota.date) + '. This is not a live Muse balance. Browse the directory for another code.</p>' : '') +
     '          <div class="detail-action-row"><a class="button button-primary detail-open-invite" href="https://muse.ai/invite/' + encodeURIComponent(item.code) + '" target="_blank" rel="noopener noreferrer" aria-label="Open Muse invite link for code ' + escapeHtml(item.code) + '">Open invite <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>' +
     '            <button class="button button-outlined" type="button" id="detail-copy"><i class="fa-regular fa-copy" aria-hidden="true"></i> <span class="detail-copy-label">Copy invite code</span></button></div>' +
     '          <div class="detail-stats" aria-label="Invite quota information">' +
