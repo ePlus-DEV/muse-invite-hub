@@ -15,7 +15,10 @@ const REPO = process.env.GITHUB_REPOSITORY;
 const ORIGIN = "https://muse.eplus.dev";
 const TOKEN = process.env.GH_TOKEN;
 const MAX_PREVIEWS = 40;
-if (REPO !== "ePlus-DEV/muse-invite-hub" || !TOKEN) {
+const readonly = process.env.MUSE_READONLY_BUILD === "1";
+const offline = process.env.MUSE_OFFLINE_BUILD === "1";
+if (offline && !readonly) throw Error("Offline build is only allowed for read-only validation");
+if (REPO !== "ePlus-DEV/muse-invite-hub" || (!offline && !TOKEN)) {
   throw Error("Build must run in the trusted Muse Invite Hub workflow with a read-only API token");
 }
 const output = resolve("_site");
@@ -82,9 +85,13 @@ const codeWithIssueRefs = code.map(item => ({
   ...(Number.isSafeInteger(seededMap[item.code]) && seededMap[item.code] > 0
     ? {feedbackIssueNumber:seededMap[item.code]} : {})
 }));
-const readonly = process.env.MUSE_READONLY_BUILD === "1";
-const issueMap = await syncCodeIssueMap(codeWithIssueRefs, listAllRepositoryIssues, createCanonicalIssue,
-  {allowMissing:readonly});
+// PR CI checks local artifacts, not live canonical mappings. Only the trusted
+// online production build verifies and creates canonical GitHub Issues.
+const issueMap = offline
+  ? Object.fromEntries(codeWithIssueRefs.filter(item => Number.isSafeInteger(item.feedbackIssueNumber) && item.feedbackIssueNumber > 0)
+      .map(item => [item.code, item.feedbackIssueNumber]))
+  : await syncCodeIssueMap(codeWithIssueRefs, listAllRepositoryIssues, createCanonicalIssue,
+      {allowMissing:readonly});
 if (!readonly && !validIssueMap(issueMap, code)) {
   throw Error("Canonical Issue mapping does not cover every published code");
 }
@@ -147,7 +154,7 @@ const state = {
   origin: ORIGIN,
   previews: []
 };
-for (const pr of (await listOpenPRs()).slice(0, MAX_PREVIEWS)) {
+for (const pr of (offline ? [] : await listOpenPRs()).slice(0, MAX_PREVIEWS)) {
   const head = pr.head.sha;
   const record = { number: pr.number, head_sha: head, status: "pending" };
   state.previews.push(record);
