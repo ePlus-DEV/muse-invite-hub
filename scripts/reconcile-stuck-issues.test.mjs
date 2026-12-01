@@ -39,9 +39,9 @@ test("never-processed Issue older than an hour is stuck (#674 shape)", () => {
   assert.equal(stuckReason(inviteIssue(), [], NOW), "never-processed");
 });
 
-test("fresh Issue without a bot comment is left alone", () => {
+test("fresh Issue without a bot comment is immediately eligible", () => {
   const issue = inviteIssue({ created_at: iso(NOW - 5 * 60000), updated_at: iso(NOW - 5 * 60000) });
-  assert.equal(stuckReason(issue, [], NOW), null);
+  assert.equal(stuckReason(issue, [], NOW), "never-processed");
 });
 
 test("transient GitHub 502 bot error is retried (#584 shape)", () => {
@@ -97,7 +97,7 @@ test("closed, PR and non-invite entries are ignored", () => {
   assert.equal(stuckReason(inviteIssue({ state: "closed" }), [], NOW), null);
   assert.equal(stuckReason(inviteIssue({ pull_request: { url: "x" } }), [], NOW), null);
   assert.equal(stuckReason(inviteIssue({ title: "Something else", body: "hello" }), [], NOW), null);
-  assert.equal(stuckReason(inviteIssue({ created_at: iso(NOW - 40 * DAY) }), [], NOW), null);
+  assert.equal(stuckReason(inviteIssue({ created_at: iso(NOW - 40 * DAY) }), [], NOW), "never-processed");
 });
 
 test("comments from other users do not count as processing", () => {
@@ -135,4 +135,57 @@ test("overlapping proposal and pending publication retry after an hour", () => {
     issue.updated_at=iso(NOW-HOUR/2);
     assert.equal(stuckReason(issue,[botComment(message,NOW-HOUR/2)],NOW),null);
   }
+});
+
+
+test("FIFO orders by creation time regardless of wake event or API array order", async () => {
+  const ran=[], reads=[];
+  const issues=[
+    inviteIssue({number:1000,created_at:iso(NOW-1000),comments:0}),
+    inviteIssue({number:901,created_at:iso(NOW-DAY),comments:0}),
+    inviteIssue({number:899,created_at:iso(NOW-40*DAY),comments:0}),
+    inviteIssue({number:900,created_at:iso(NOW-DAY),comments:0})
+  ];
+  await reconcileStuckIssues({
+    repository:"ePlus-DEV/muse-invite-hub", token:"test", now:NOW,maxPerRun:3,
+    wake:{number:1000,action:"opened",updatedAt:iso(NOW)},
+    listOpenIssues:async()=>issues,listComments:async n=>{reads.push(n);return [];},
+    run:async ({number})=>{ran.push(number);}
+  });
+  assert.deepEqual(ran,[899,900,901]);
+  assert.deepEqual(reads,[]);
+});
+
+test("queue skips completed proposals and includes supported non-invite forms",async()=>{
+  const ran=[];
+  await reconcileStuckIssues({
+    repository:"ePlus-DEV/muse-invite-hub",token:"test",now:NOW,
+    listOpenIssues:async()=>[
+      inviteIssue({number:1,title:"[Code] canonical",body:"canonical"}),
+      inviteIssue({number:2,comments:1}),
+      inviteIssue({number:3,title:"[Count update] ABC123",comments:0}),
+      inviteIssue({number:4,title:"[Code feedback] ABC123",comments:0}),
+      inviteIssue({number:5,title:"[Telegram submission] ABC123",body:"<!-- muse-telegram-submission:ABC123 -->",comments:0})
+    ],
+    listComments:async()=>[botComment("Created PR #902 for **ABC123**.",NOW-DAY)],
+    run:async({number})=>{ran.push(number);}
+  });
+  assert.deepEqual(ran,[3,4,5]);
+});
+
+test("queue stops at API rate limit rather than retrying younger Issues",async()=>{
+  const ran=[];
+  const summary=await reconcileStuckIssues({
+    repository:"ePlus-DEV/muse-invite-hub",token:"test",now:NOW,
+    listOpenIssues:async()=>[inviteIssue({number:1,comments:0}),inviteIssue({number:2,comments:0})],
+    run:async({number})=>{ran.push(number);throw Error("GitHub GET issues returned HTTP 403: rate limit exceeded");}
+  });
+  assert.deepEqual(ran,[1]);
+  assert.match(summary.deferred,/rate limit/);
+});
+
+test("edited Issue wake-up can retry a recent verdict without jumping the queue",()=>{
+  const issue=inviteIssue({number:1,updated_at:iso(NOW)});
+  const comments=[botComment("No automatic Draft PR was created",NOW-1000)];
+  assert.equal(stuckReason(issue,comments,NOW,{number:1,action:"edited",updatedAt:iso(NOW)}),"edited-after-bot-reply");
 });
