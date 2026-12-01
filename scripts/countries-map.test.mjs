@@ -116,6 +116,9 @@ test("all three page types navigate to map and sitemap contains it exactly once"
   const urls = [...generateSitemap([{code:"DPNIHH"}]).matchAll(/<loc>([^<]+)<\/loc>/g)].map(x => x[1]);
   assert.deepEqual(urls, [
     "https://muse.eplus.dev/",
+    "https://muse.eplus.dev/random/",
+    "https://muse.eplus.dev/directory/",
+    "https://muse.eplus.dev/contribute/",
     "https://muse.eplus.dev/countries/",
     "https://muse.eplus.dev/codes/DPNIHH/"
   ]);

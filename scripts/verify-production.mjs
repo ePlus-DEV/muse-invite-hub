@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 const ORIGIN = "https://muse.eplus.dev";
 const CODE = "DPNIHH";
 const PATHS = [
-  "/", "/countries/", "/countries/index.html", "/codes/" + CODE + "/", "/codes/" + CODE + "/index.html",
+  "/", "/random/", "/random/index.html", "/directory/", "/directory/index.html", "/contribute/", "/contribute/index.html", "/countries/", "/countries/index.html", "/codes/" + CODE + "/", "/codes/" + CODE + "/index.html",
   "/assets/styles.css", "/assets/detail.js", "/assets/countries.js", "/assets/countries.css",
   "/data/world-countries.json", "/assets/social-preview.png", "/llms.txt",
   "/sitemap.xml", "/404.html"
@@ -33,6 +33,19 @@ export async function probeProduction({ origin = ORIGIN, get = fetch, nonce = "c
     results.set(path, body);
   }
   const homepage = results.get("/");
+  for (const route of ["random","directory","contribute"]) {
+    for (const path of ["/"+route+"/","/"+route+"/index.html"]) {
+      const page=results.get(path);
+      if(!page.includes('name="muse-page" content="'+route+'"') ||
+         !page.includes('rel="canonical" href="'+root+'/'+route+'/"') ||
+         !page.includes('../assets/styles.css') || page.includes('content="noindex')) {
+        throw Error(path+": incorrect nested production document");
+      }
+    }
+    if(!results.get("/sitemap.xml").includes("<loc>"+root+"/"+route+"/</loc>")) {
+      throw Error("/sitemap.xml: missing "+route);
+    }
+  }
   const country = results.get("/countries/");
   const countryDirect = results.get("/countries/index.html");
   const countryJS = results.get("/assets/countries.js");

@@ -96,6 +96,9 @@ jobs:
           node scripts/build-pages.mjs
           test -s _site/index.html
           test -s _site/countries/index.html
+          test -s _site/random/index.html
+          test -s _site/directory/index.html
+          test -s _site/contribute/index.html
           test -s _site/data/world-countries.json
           test -s _site/404.html
           test -s _site/llms.txt

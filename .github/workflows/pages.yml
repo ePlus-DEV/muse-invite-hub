@@ -115,6 +115,9 @@ jobs:
         run: |
           test -s _site/index.html
           test -s _site/countries/index.html
+          test -s _site/random/index.html
+          test -s _site/directory/index.html
+          test -s _site/contribute/index.html
           test -s _site/assets/countries.js
           test -s _site/assets/countries.css
           test -s _site/data/world-countries.json
@@ -140,6 +143,9 @@ jobs:
           }
           const expectedUrls = [
             'https://muse.eplus.dev/',
+            'https://muse.eplus.dev/random/',
+            'https://muse.eplus.dev/directory/',
+            'https://muse.eplus.dev/contribute/',
             'https://muse.eplus.dev/countries/',
             ...entries.map(({code}) => 'https://muse.eplus.dev/codes/' + code + '/')
           ];
@@ -177,6 +183,15 @@ jobs:
             const metadata = JSON.parse(fs.readFileSync(path+'preview-meta.json','utf8'));
             if (metadata.detail_pages !== (preview.detail_pages ?? 0)) {
               throw Error('Mismatched deep-preview count #'+preview.number);
+            }
+            for (const route of preview.static_routes || []) {
+              if (!["random","directory","contribute"].includes(route)) throw Error("Unexpected preview route");
+              const page = fs.readFileSync(path+route+'/index.html','utf8');
+              if (!page.includes('noindex,nofollow,noarchive') ||
+                  !page.includes('<base href="/pr-preview/pr-'+preview.number+'/'+route+'/">') ||
+                  !page.includes('muse-preview-head" content="'+preview.head_sha+'"')) {
+                throw Error("Incomplete nested preview "+route+" #"+preview.number);
+              }
             }
             if (fs.existsSync(path+'countries/index.html')) {
               const country = fs.readFileSync(path+'countries/index.html','utf8');
