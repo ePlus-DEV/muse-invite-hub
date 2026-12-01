@@ -328,3 +328,31 @@ export async function awaitMergeability(pr, get, wait = ms=>new Promise(r=>setTi
   }
   return pr;
 }
+
+
+// GitHub Issue and PR numbers share a monotonically increasing repository
+// sequence. A delayed proposal must retain its original Issue's place in
+// the queue. The source callback accepts only trusted automation provenance.
+export function orderMergeQueue(prs, repository, sourceIssueNumber) {
+  if (!Array.isArray(prs) || typeof sourceIssueNumber !== "function") throw Error("Invalid merge queue");
+  const rank = pr => sourceIssueNumber(pr,repository) ?? pr.number;
+  return prs.filter(pr => pr?.state === "open" && !pr.draft &&
+    pr.base?.ref === "main" && pr.head?.repo?.full_name === repository &&
+    Number.isSafeInteger(pr.number) && pr.number > 0)
+    .sort((a,b)=>rank(a)-rank(b) || a.number-b.number);
+}
+
+// A pending current-head validation should finish before a younger eligible
+// PR advances. Failed/approval-required runs are not an indefinite FIFO lock.
+export function hasPendingMergeValidation(headSha, runs=[]) {
+  const active = new Set(["queued","in_progress","pending","requested","waiting"]);
+  return runs.some(run => run?.head_sha === headSha &&
+    run.name === "Validate website and invite catalog" &&
+    ["pull_request","workflow_dispatch"].includes(run.event) &&
+    active.has(run.status));
+}
+
+export function hasMergeApiReserve(remaining, reserve=250) {
+  return remaining != null && Number.isFinite(Number(remaining)) &&
+    Number(remaining) > reserve;
+}
