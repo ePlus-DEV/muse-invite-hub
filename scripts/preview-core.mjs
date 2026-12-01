@@ -7,7 +7,7 @@ import { withDisplayQuota } from "./invite-quota-policy.mjs";
 
 export const PREVIEW_PREFIX = "pr-preview";
 export const REQUIRED_FILES = ["index.html", "assets/app.js", "assets/styles.css", "data/invites.json"];
-const ALLOWED = /^(?:countries\/index\.html|index\.html|llms\.txt|assets\/[a-zA-Z0-9_./-]+\.(?:js|css|svg|png|jpg|jpeg|webp|avif|mp4)|data\/[a-zA-Z0-9_./-]+\.json)$/;
+const ALLOWED = /^(?:(?:countries|random|directory|contribute)\/index\.html|index\.html|llms\.txt|assets\/[a-zA-Z0-9_./-]+\.(?:js|css|svg|png|jpg|jpeg|webp|avif|mp4)|data\/[a-zA-Z0-9_./-]+\.json)$/;
 
 export function isSafeSiteFile(path) {
   return typeof path === "string" && path.length < 200 && !path.includes("..") &&
@@ -15,7 +15,7 @@ export function isSafeSiteFile(path) {
 }
 
 export function cleanPreviewHtml(html, { number, sha, origin, hosted = true, pagePath = "" }) {
-  if (pagePath !== "" && pagePath !== "countries/") throw Error("Unsafe preview page path");
+  if (!["","countries/","random/","directory/","contribute/"].includes(pagePath)) throw Error("Unsafe preview page path");
   if (!Number.isSafeInteger(number) || number < 1) throw Error("Invalid PR number");
   if (!/^[0-9a-f]{40}$/.test(sha)) throw Error("Invalid PR head SHA");
   if (!html.includes("<head>") || !html.includes("</head>") || !html.includes("<body>")) {
@@ -58,10 +58,10 @@ export function buildPreview({ files, readFile, dest, number, sha, mergeSha = nu
     }
     const output = join(dest, path);
     mkdirSync(dirname(output), { recursive: true });
-    if (path === "index.html" || path === "countries/index.html") {
+    if (path.endsWith("index.html") && !path.startsWith("assets/")) {
       const html = cleanPreviewHtml(buffer.toString("utf8"), {
         number, sha, origin, hosted,
-        pagePath: path === "countries/index.html" ? "countries/" : ""
+        pagePath: path.slice(0,-"index.html".length)
       });
       writeFileSync(output, html);
     } else {
@@ -96,7 +96,8 @@ export function buildPreview({ files, readFile, dest, number, sha, mergeSha = nu
     merge_sha: mergeSha,
     generated_at: new Date().toISOString(),
     noindex: true,
-    detail_pages: detailPages
+    detail_pages: detailPages,
+    static_routes: ["random","directory","contribute"].filter(route=>paths.includes(route+"/index.html"))
   };
   writeFileSync(join(dest, "preview-meta.json"), JSON.stringify(metadata, null, 2) + "\n");
   return metadata;
