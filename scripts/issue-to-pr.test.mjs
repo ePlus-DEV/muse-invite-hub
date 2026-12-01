@@ -1,7 +1,7 @@
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { planIssueChange, earlierRepeatedInvite, isRepeatedPendingInvite, resolvedInviteComment, readIssueFields, hasRequiredInviteConfirmations, inviteNeedsConfirmationReview, missingInviteConfirmationGuidance, isAutoPublishableNewSocialInvite, isAutoPublishableNewGithubInvite, isAutoPublishableNewTelegramInvite } from "./issue-to-pr.mjs";
+import { wasIssueReopened, planIssueChange, earlierRepeatedInvite, isRepeatedPendingInvite, resolvedInviteComment, readIssueFields, hasRequiredInviteConfirmations, inviteNeedsConfirmationReview, missingInviteConfirmationGuidance, isAutoPublishableNewSocialInvite, isAutoPublishableNewGithubInvite, isAutoPublishableNewTelegramInvite } from "./issue-to-pr.mjs";
 import { validateCatalog } from "./validate.mjs";
 import { changedRecords } from "./catalog.mjs";
 
@@ -1049,4 +1049,17 @@ test("Issue #829 and flexible Facebook references create review-only proposals",
     assert.deepEqual(validateCatalog(proposal.data),[]);
     assert.equal(isAutoPublishableNewSocialInvite(report,proposal),false,url);
   }
+});
+
+test("canonical issue reopened after publication remains available for feedback review (#922)", async () => {
+  const requests = [];
+  const request = async (method, path) => {
+    requests.push(path);
+    return requests.length === 1
+      ? Array.from({length: 100}, () => ({event: "labeled"}))
+      : [{event: "reopened"}];
+  };
+  assert.equal(await wasIssueReopened(922, "test", request), true);
+  assert.deepEqual(requests, ["issues/922/events?per_page=100&page=1", "issues/922/events?per_page=100&page=2"]);
+  assert.equal(await wasIssueReopened(922, "test", async () => [{event: "labeled"}]), false);
 });
