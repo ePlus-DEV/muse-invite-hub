@@ -70,7 +70,7 @@ export function validateCatalog(data) {
     if (!statuses.has(item.status)) errors.push(at + ": invalid community status.");
     if (item.featured !== undefined && typeof item.featured !== "boolean") errors.push(at + ": featured must be a boolean.");
     if (item.ownerConfirmed !== undefined && typeof item.ownerConfirmed !== "boolean") errors.push(at + ": ownerConfirmed must be a boolean.");
-    if (item.ownerConfirmed === true && (item.featured !== true || item.submittedBy !== "hoangsvit")) errors.push(at + ": only the featured ePlus.DEV owner code may be ownerConfirmed.");
+    if (item.ownerConfirmed === true && (item.submittedBy !== "hoangsvit")) errors.push(at + ": only an ePlus.DEV owner code may be ownerConfirmed.");
     if (item.featured === true) {
       featuredCount += 1;
       if (item.status !== "unverified" && item.status !== "reported-working") errors.push(at + ": do not feature a code reported not working.");
@@ -126,8 +126,8 @@ export function validateCatalog(data) {
           if (item.submittedBy !== undefined || item.submittedById !== undefined) {
             errors.push(at + ": social sourceUrl must not reuse a GitHub owner identity.");
           }
-          if (item.featured === true || item.ownerConfirmed === true) {
-            errors.push(at + ": social-source codes cannot claim featured owner status.");
+          if (item.ownerConfirmed === true) {
+            errors.push(at + ": social-source codes cannot claim owner confirmation.");
           }
         }
         if (url.hostname.toLowerCase() === "github.com") {
