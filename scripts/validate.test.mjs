@@ -102,9 +102,9 @@ test("featured must be boolean and cannot be reported not working", () => {
 test("featured code can have confirmed owner without claiming Muse redemption", () => {
   assert.deepEqual(validateCatalog([{ ...sample(), submittedBy: "hoangsvit", featured: true, ownerConfirmed: true, status: "unverified" }]), []);
 });
-test("non-owner or nonfeatured codes cannot claim owner confirmation", () => {
-  assert.ok(validateCatalog([{ ...sample(), featured: true, ownerConfirmed: true }]).some(e => e.includes("only the featured")));
-  assert.ok(validateCatalog([{ ...sample(), submittedBy: "hoangsvit", ownerConfirmed: true }]).some(e => e.includes("only the featured")));
+test("ownership and editorial featuring are independent", () => {
+  assert.ok(validateCatalog([{ ...sample(), featured: true, ownerConfirmed: true }]).some(e => e.includes("only an ePlus.DEV")));
+  assert.deepEqual(validateCatalog([{ ...sample(), submittedBy: "hoangsvit", ownerConfirmed: true }]), []);
   assert.ok(validateCatalog([{ ...sample(), ownerConfirmed: "true" }]).some(e => e.includes("must be a boolean")));
 });
 
@@ -253,4 +253,12 @@ test("multi-code records may share one Issue only with matching source and safe 
     assert.equal(parsePublicSource(url).reviewOnly,true);
   }
   for(const url of ["https://facebook.com.evil.test/share/p/example","https://facebook.com@evil.test/share/p/example","http://facebook.com/share/p/example","https://facebook.com/l.php?u=https://evil.test","https://facebook.com/share/p/example?access_token=secret"]) assert.equal(parsePublicSource(url),null,url);
+});
+
+test("editorial pinning a public Telegram source does not claim ownership", () => {
+  const entry = {...sample(), sourceUrl:"https://t.me/hoang_it", featured:true};
+  delete entry.submittedBy;
+  delete entry.submittedById;
+  assert.deepEqual(validateCatalog([entry]), []);
+  assert.ok(validateCatalog([{...entry,ownerConfirmed:true}]).length>0);
 });
