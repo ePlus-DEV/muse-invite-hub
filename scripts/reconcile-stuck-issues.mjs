@@ -109,7 +109,7 @@ const apiBlocked = error => /rate limit|HTTP (?:401|403|429)\b/i.test(String(err
 
 export async function reconcileStuckIssues({
   token = process.env.GH_TOKEN, repository = process.env.GITHUB_REPOSITORY,
-  now = Date.now(), maxPerRun = 10, run = runIssueAutomation,
+  now = Date.now(), maxPerRun = 5, run = runIssueAutomation,
   listOpenIssues, listComments, wake = {
     number: Number(process.env.QUEUE_WAKE_ISSUE),
     action: process.env.QUEUE_WAKE_ACTION,

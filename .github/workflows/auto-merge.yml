@@ -5,18 +5,11 @@ name: Conditional PR auto-merge
 # after trusted record/Issue comparison and green CI. Documentation-only
 # maintainer PRs also use safe default auto-merge.
 # Existing-code, attribution changes, quotas and other PRs still require human approval.
+# Automatic workers have two fixed slots per hour. Events/CI/reviews only
+# update durable GitHub state; no self-dispatch loop. Maintainers can dispatch.
 on:
-  pull_request_target:
-    types: [ready_for_review, reopened, synchronize, labeled, unlabeled]
-  pull_request_review:
-    types: [submitted, dismissed]
-  issue_comment:
-    types: [created, edited]
-  workflow_run:
-    workflows: ["Validate website and invite catalog"]
-    types: [completed]
   schedule:
-    - cron: "10-59/20 * * * *"
+    - cron: "15,35 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -33,9 +26,6 @@ concurrency:
 
 jobs:
   merge:
-    if: >
-      (github.event_name != 'issue_comment' || github.event.issue.pull_request != null) &&
-      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -57,7 +47,8 @@ jobs:
               verifyNewTelegramInvitePR,
               ciHasPassed, getMaintainerAuthorization, qualifiesForDefaultAutoMerge,
               needsEplusBotReview, dispatchBotValidation, updateBranchWithBotToken, isTransientMergeError,
-              confirmedMergeAfterError, shouldDispatchPagesRecovery, awaitMergeability } = await import(
+              confirmedMergeAfterError, awaitMergeability,
+              orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/auto-merge.mjs"
             );
             const { readCatalog } = await import(
@@ -77,6 +68,32 @@ jobs:
               cwd:process.env.GITHUB_WORKSPACE,encoding:"utf8"
             }).trim();
             const fullName = owner + "/" + repo;
+            // Reserve installation capacity for production/acceptance work.
+            const quota = (await github.rest.rateLimit.get()).data.resources.core;
+            if (!hasMergeApiReserve(quota.remaining,1000)) {
+              core.warning("Merge queue deferred: API remaining=" + quota.remaining + ", reset=" + quota.reset);
+              return;
+            }
+            let remaining = quota.remaining, requests = 0;
+            const deferred = "Merge queue API budget exhausted";
+            const isRateLimit = error => error?.status === 429 ||
+              (error?.status === 403 &&
+               (error.response?.headers?.["x-ratelimit-remaining"] === "0" ||
+                /rate limit/i.test(String(error.message || ""))));
+            github.hook.wrap("request", async (request, options) => {
+              if (requests >= 300 || !hasMergeApiReserve(remaining,1000)) throw Error(deferred);
+              requests++;
+              try {
+                const response = await request(options);
+                const value = response.headers?.["x-ratelimit-remaining"];
+                if (value != null && Number.isFinite(Number(value))) remaining = Math.min(remaining,Number(value));
+                return response;
+              } catch (error) {
+                if (isRateLimit(error)) {remaining = 0; throw Error(deferred);}
+                throw error;
+              }
+            });
+            try {
             // Never use trusted-main validation against an outdated snapshot.
             const liveMain=(await github.rest.git.getRef({
               owner,repo,ref:"heads/main"
@@ -85,57 +102,18 @@ jobs:
               core.info("main moved after checkout; a later run will re-evaluate safely.");
               return;
             }
-            const event = context.eventName;
-            // GitHub's GITHUB_TOKEN-initiated merges suppress push events.
-            // On schedule, recover a Pages dispatch lost to an HTTP 502 or
-            // action failure, without resubmitting a successful deployment.
-            if (event === "schedule") {
-              try {
-                const pagesRuns = await github.rest.actions.listWorkflowRuns({
-                  owner,repo,workflow_id:"pages.yml",
-                  head_sha:checkedOutMain,per_page:30
-                });
-                if (shouldDispatchPagesRecovery(pagesRuns.data.workflow_runs)) {
-                  await github.rest.actions.createWorkflowDispatch({
-                    owner,repo,workflow_id:"pages.yml",ref:"main"
-                  });
-                  core.info("Recovery: dispatched Pages for main " + checkedOutMain +
-                    " because no successful or active deploy exists at this SHA.");
-                }
-              } catch (error) {
-                core.warning("Scheduled Pages recovery failed: " + error.message);
-              }
-            }
-
-            // PR events and green CI target only that PR/head. Full sweeps
-            // are reserved for explicit and scheduled reconciliation, or
-            // the next-pass dispatch after a successful merge.
-            const eventPr = (event === "issue_comment" ||
-                event === "pull_request_review" ||
-                event === "pull_request_target")
-              ? (context.payload.issue?.number || context.payload.pull_request?.number)
-              : null;
-            const validatedHead = event === "workflow_run" &&
-              context.payload.workflow_run?.conclusion === "success"
-              ? context.payload.workflow_run.head_sha : null;
-
-            if (event === "workflow_run" && !validatedHead) {
-              core.info("Skipping unsuccessful CI run.");
-              return;
-            }
-
+            // The hourly Pages worker publishes the latest main and retries
+            // reconciliation. No per-merge deployment dispatch is needed.
             const open = await github.paginate(github.rest.pulls.list, {
               owner,repo,state:"open",per_page:100
             });
-            const candidates = open.filter(pr =>
-              (!eventPr || pr.number === eventPr) &&
-              (!validatedHead || pr.head.sha === validatedHead) &&
-              !pr.draft && pr.base.ref === "main" &&
-              pr.head.repo?.full_name === fullName
-            ).sort((a,b)=>Number(b.head.sha===validatedHead)-
-              Number(a.head.sha===validatedHead) || a.number-b.number);
+            const candidates = orderMergeQueue(open,fullName,automatedSourceIssueNumber);
 
             for (const candidate of candidates) {
+              if (!hasMergeApiReserve(remaining,1000) || requests >= 300) {
+                core.warning("Merge queue deferred: API reserve reached.");
+                break;
+              }
               const number = candidate.number;
               const [fetched, comments, reviews, files] = await Promise.all([
                 github.rest.pulls.get({owner,repo,pull_number:number}),
@@ -278,7 +256,7 @@ jobs:
                       " with the current main; waiting for new-head CI.");
                     // A successful eplus-bot update already triggers pull_request CI.
                     // Do not duplicate that CI with a dispatch, or sync every stale
-                    // branch in one sweep. The next successful merge wakes the gate.
+                    // branch in one sweep. The next scheduled slot rechecks CI.
                     if (botSynced) break;
                     // The GITHUB_TOKEN branch update suppresses ordinary push triggers.
                     // Once GitHub applies it, dispatch CI with eplus-bot so
@@ -301,7 +279,7 @@ jobs:
                           token:process.env.EPLUS_BOT_TOKEN
                         });
                         core.info("eplus-bot dispatched fresh validation for PR #" +
-                          number + "; workflow_run will recheck after CI.");
+                          number + "; next scheduled slot will recheck after CI.");
                       } catch (dispatchError) {
                         // Preserve the existing read-only CI fallback even when
                         // eplus-bot is unavailable; scheduled reconciliation
@@ -332,6 +310,10 @@ jobs:
                 owner,repo,workflow_id:"validate.yml",head_sha:pr.head.sha,per_page:100
               });
               if (!ciHasPassed({headSha:pr.head.sha,runs:validations.data.workflow_runs})) {
+                if (hasPendingMergeValidation(pr.head.sha,validations.data.workflow_runs)) {
+                  core.info("FIFO: waiting for current-head CI on older eligible PR #" + number);
+                  break;
+                }
                 core.info("PR #" + number + " lacks current-head passing CI.");
                 continue;
               }
@@ -405,8 +387,8 @@ jobs:
                       " (HTTP "+reviewResponse.status+").");
                   }
                   core.info("@eplus-bot APPROVED PR #"+number+
-                    " at "+decision.sha+". Review event will trigger merge gate.");
-                  continue;
+                    " at "+decision.sha+". Next scheduled slot will recheck.");
+                  break;
                 }
               }
               if (!decision.eligible) {
@@ -500,28 +482,12 @@ jobs:
                 core.warning("PR #" + number + " merge was not accepted.");
                 continue;
               }
-              // A merge authored by GITHUB_TOKEN does not trigger the usual
-              // push-triggered Pages workflow. Dispatch trusted Pages explicitly.
-              try {
-                await github.rest.actions.createWorkflowDispatch({
-                  owner,repo,workflow_id:"pages.yml",ref:"main"
-                });
-                core.info("ePlus Bot: merged PR #" + number +
-                  " and dispatched trusted production deployment.");
-              } catch (error) {
-                // The merge is real; do not report a failed merge or lose
-                // recovery when GitHub's dispatch endpoint is unavailable.
-                core.warning("PR #" + number + " was merged, but Pages dispatch " +
-                  "failed: " + error.message + ". The scheduled reconciler will retry.");
-              }
-              // Main moved. Start a fresh trusted pass instead of leaving all
-              // remaining PRs stale until the next scheduled run.
-              try {
-                await github.rest.actions.createWorkflowDispatch({
-                  owner,repo,workflow_id:"auto-merge.yml",ref:"main"
-                });
-              } catch (error) {
-                core.warning("Next merge pass dispatch failed; schedule will recover: "+error.message);
-              }
+              core.info("Merged PR #" + number + "; hourly Pages queue will publish latest main.");
               break;
+            }
+            } catch (error) {
+              if (error.message !== deferred && !isRateLimit(error)) throw error;
+              core.warning("Merge queue paused until a later scheduled slot; API quota or request budget reached.");
+            } finally {
+              core.info("Merge queue API requests in this pass: " + requests);
             }

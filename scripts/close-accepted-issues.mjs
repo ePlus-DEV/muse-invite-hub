@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { loadDeployedAncestry } from "./deployed-ancestry.mjs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { planTelegramIssue } from "./issue-to-pr.mjs";
@@ -90,6 +91,16 @@ function githubApi(request, token) {
   };
 }
 
+export async function listOpenIssueNumbers(api) {
+  const numbers=new Set();
+  for(let page=1;;page++){
+    const batch=await api("GET","issues?state=open&per_page=100&page="+page);
+    if(!Array.isArray(batch)) throw Error("Invalid open Issue list");
+    for(const item of batch) if(!item.pull_request && Number.isSafeInteger(item.number)) numbers.add(item.number);
+    if(batch.length<100) return numbers;
+  }
+}
+
 async function issueCommentFlags(api, issueNumber) {
   let accepted = false, feedbackReopened = false;
   for (let page = 1; page <= 10; page++) {
@@ -123,7 +134,7 @@ async function liveDetailReady(request, code) {
 }
 
 export async function closeAcceptedIssues({
-  token, deployedSha, repository=REPO, request=fetch, catalog
+  token, deployedSha, repository=REPO, request=fetch, catalog, containsMerge, openIssueNumbers
 } = {}) {
   if (repository !== REPO || !token || !SHA.test(deployedSha || "")) {
     throw Error("Expected trusted repo, GitHub token and exact deployed main SHA.");
@@ -144,6 +155,12 @@ export async function closeAcceptedIssues({
       seen.add(candidate.issueNumber);
       const {issueNumber,kind,code,prNumber,mergeSha} = candidate;
       const codes=candidate.codes || [code];
+      // Skip closed historical GitHub issues without an individual API call.
+      // Retain the closed Telegram acceptance-comment backfill.
+      if (openIssueNumbers && !openIssueNumbers.has(issueNumber) && !candidate.telegram) {
+        summary.skipped++; continue;
+      }
+      if (containsMerge && !await containsMerge(mergeSha,deployedSha)) {summary.pending++;continue;}
       let issue;
       try {
         issue = await api("GET","issues/" + issueNumber);
@@ -228,8 +245,10 @@ export async function closeAcceptedIssues({
       }
       // The deployed main commit must contain the PR merge, even for quota or
       // feedback updates where the code's detail page existed before this PR.
-      const comparison = await api("GET","compare/" + mergeSha + "..." + deployedSha);
-      if (!["identical","ahead"].includes(comparison.status)) { summary.pending++; continue; }
+      if (!containsMerge) {
+        const comparison = await api("GET","compare/" + mergeSha + "..." + deployedSha);
+        if (!["identical","ahead"].includes(comparison.status)) { summary.pending++; continue; }
+      }
       let allLive=true;
       for (const value of codes) {
         if (!await liveDetailReady(request, value)) { allLive=false; break; }
@@ -267,7 +286,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await closeAcceptedIssues({
       token:process.env.GH_TOKEN,
       deployedSha:process.env.DEPLOYED_SHA,
-      repository:process.env.GITHUB_REPOSITORY
+      repository:process.env.GITHUB_REPOSITORY,
+      containsMerge:loadDeployedAncestry(process.env.DEPLOYED_ANCESTRY_FILE,process.env.DEPLOYED_SHA),
+      openIssueNumbers:await listOpenIssueNumbers(githubApi(fetch,process.env.GH_TOKEN))
     });
   } catch (error) {
     console.error("::error::Could not notify/close accepted contributions: " + error.message);
