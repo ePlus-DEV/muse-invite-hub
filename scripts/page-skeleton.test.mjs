@@ -17,12 +17,14 @@ test("home skeleton is immediately present in static HTML, matching the shared r
   const skeleton = renderPageSkeleton("home");
   assert.ok(home.includes(skeleton), "Homepage skeleton should not wait for app.js to fetch data");
   assert.equal((home.match(/id="page-skeleton"/g) || []).length, 1);
-  for (const section of ["skel-site-header", "skel-hero", "skel-shuffle-panel", "skel-shuffle-slots", "skel-stats",
-    "skel-toolbar", "skel-market", "skel-filters", "skel-grid", "skel-help",
-    "skel-site-footer"]) {
+  for (const section of ["skel-site-header", "skel-hero", "skel-mascot", "landing-choice-grid", "skel-stats", "skel-site-footer"]) {
     assert.ok(skeleton.includes(section), "Missing homepage skeleton section " + section);
   }
-  assert.equal((skeleton.match(/class="skel-card"/g) || []).length, 12);
+  assert.equal((skeleton.match(/class="skel-card"/g) || []).length, 0);
+  assert.ok(read("random/index.html").includes(renderPageSkeleton("random")));
+  assert.ok(read("directory/index.html").includes(renderPageSkeleton("directory")));
+  assert.match(renderPageSkeleton("random"), /skel-shuffle-slots/);
+  assert.equal((renderPageSkeleton("directory").match(/class="skel-card"/g)||[]).length,12);
   assert.match(skeleton, /hidden role="status" aria-label="Loading Muse Invite Hub page"/);
   assert.match(skeleton, /aria-hidden="true"/);
 });

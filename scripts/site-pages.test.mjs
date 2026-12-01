@@ -121,7 +121,7 @@ test("detail visual restructure keeps SEO metadata, readable links and structure
   assert.ok(graph.some(e=>e["@type"]==="WebPage" && e.url==="https://muse.eplus.dev/codes/DPNIHH/"));
   assert.ok(graph.some(e=>e["@type"]==="BreadcrumbList" &&
     e.itemListElement.length===3));
-  assert.match(html, /href="\.\.\/\.\.\/#codes"/);
+  assert.match(html, /href="\.\.\/\.\.\/directory\/"/);
   assert.match(html, /href="https:\/\/muse.ai\/invite\/DPNIHH"/);
   assert.match(html, /<h2 id="how-to-redeem">How to use this code<\/h2>/);
   assert.match(html, /<h2>Code details<\/h2>/);

@@ -15,7 +15,7 @@ const detail=renderDetailPage({
 const shareUrl="https://github.com/ePlus-DEV/muse-invite-hub/issues/new?template=share-code.yml";
 
 test("all site page layouts retain current design and render the same native share dialog",()=>{
-  const variants=[[home,"./"],[country,"../"],[detail,"../../"]];
+  const variants=[[home,"./"],[country,"../"],[detail,"../../"],...["random","directory","contribute"].map(route=>[read(route+"/index.html"),"../"])];
   for (const [html,prefix] of variants) {
     assert.equal((html.match(/id="contribute"/g)||[]).length,1);
     assert.ok(html.includes(renderContributionDialog(prefix)));
@@ -26,8 +26,9 @@ test("all site page layouts retain current design and render the same native sha
     assert.match(html, /data-contribute-close aria-label="Close contribution choices"/);
   }
   assert.match(home,/<section class="overview container"/);
-  assert.match(home,/<section class="hero container hero-shuffle"/);
-  assert.match(home,/id="invite-shuffle"/);
+  assert.match(home,/<section class="hero container landing-hero"/);
+  assert.match(read("random/index.html"),/id="invite-shuffle"/);
+  assert.doesNotMatch(home,/id="invite-shuffle"/);
   assert.match(detail,/class="detail-code-panel detail-hero-unified"/);
   assert.match(detail,/class="detail-stats" aria-label="Invite quota information"/);
   assert.match(country, /class="country-disclaimer"/);
@@ -47,7 +48,7 @@ test("Telegram contribution opens the configured bot directly, never a share pic
   assert.match(html, /href="https:\/\/t\.me\/muse_invite_hub_bot"/);
   assert.match(html, /Open Telegram/);
   assert.doesNotMatch(html, /TELEGRAM_BOT_GUIDE\.md|t\.me\/share\/url/);
-  assert.match(html,/href="\.\.\/\.\.\/#codes"/);
+  assert.match(html,/href="\.\.\/\.\.\/directory/"/);
   assert.match(html,/src="\.\.\/\.\.\/assets\/contribute-qr\.svg"/);
   assert.throws(()=>renderContributionDialog("../../../"),/Unexpected page path/);
 });
@@ -102,7 +103,7 @@ test("preview detail uses only safe static modal and relative assets, no old pag
   const detailPreview=simulate({legacy:true,path:"/pr-preview/pr-239/codes/DPNIHH/"});
   assert.equal(detailPreview.appended,1);
   assert.match(detailPreview.html(),/src="\.\.\/\.\.\/assets\/contribute-qr\.svg"/);
-  assert.match(detailPreview.html(),/href="\.\.\/\.\.\/#codes"/);
+  assert.match(detailPreview.html(),/href="\.\.\/\.\.\/directory/"/);
   assert.match(detailPreview.html(), /https:\/\/t\.me\/muse_invite_hub_bot/);
   detailPreview.links[0].handlers.click({preventDefault(){}});
   assert.equal(detailPreview.dialog.open,true);

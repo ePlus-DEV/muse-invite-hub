@@ -38,7 +38,7 @@ test("history stores only completed code and timestamp records, separate from co
 });
 test("homepage starts hidden, selects only in the click handler and respects reduced motion",()=>{
   const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
-  const html=read("index.html"),app=read("assets/app.js"),css=read("assets/styles.css");
+  const html=read("random/index.html"),app=read("assets/app.js"),css=read("assets/styles.css");
   assert.equal((html.match(/class="shuffle-slot">\?<\/span>/g)||[]).length,6);
   assert.match(html,/id="shuffle-trigger" disabled/);
   assert.match(html,/id="shuffle-result" hidden/);
@@ -51,8 +51,10 @@ test("homepage starts hidden, selects only in the click handler and respects red
   assert.match(section,/history=\[\];persist\(\);renderHistory\(\)/);
   assert.doesNotMatch(section,/fetch\(|innerHTML/);
   assert.match(css,/\.shuffle-slots,\.skel-shuffle-slots\{display:grid;grid-template-columns:repeat\(6,minmax\(0,1fr\)\)/);
-  assert.match(html,/id="code-grid"/);
-  assert.match(html,/id="saved-filter"/);
+  assert.doesNotMatch(html,/id="code-grid"/);
+  assert.doesNotMatch(read("index.html"),/id="code-grid"|id="invite-shuffle"/);
+  assert.match(read("directory/index.html"),/id="code-grid"/);
+  assert.match(read("directory/index.html"),/id="saved-filter"/);
 });
 
 
@@ -97,7 +99,7 @@ test("pending clipboard write cannot label a different reveal or replace history
   },matchMedia:()=>({matches:true}),addEventListener(){},setTimeout(){}};
   const navigator={clipboard:{writeText:value=>new Promise(resolve=>pending.push({value,resolve}))}};
   const sourceInfo=item=>({key:"github",platform:"GitHub",handle:item.submittedBy,icon:"github"});
-  const ctx={document,window,navigator,features:{...helpers,selectShuffleCode:(items,opts)=>helpers.selectShuffleCode(items,{...opts,random:()=>0})},
+  const ctx={document,window,navigator,sitePrefix:"../",features:{...helpers,selectShuffleCode:(items,opts)=>helpers.selectShuffleCode(items,{...opts,random:()=>0})},
     codes:records,sourceInfo,reportedRemaining:()=>null,loadFailed:false,copiedCodes:new Set(),
     syncCopiedCards(){},updateSaveButton(){},toggleSaved(){},announcer:node(),
     el:node,icon:name=>node("i",name),Event:class{constructor(type){this.type=type;}},
