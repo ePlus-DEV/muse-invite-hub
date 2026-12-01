@@ -72,7 +72,7 @@ export function readCatalog(root = process.cwd()) {
 
 // GitHub Contents reads are pinned to one immutable commit SHA. Limiting
 // concurrency avoids excess secondary API rate limits on large catalogs.
-export async function fetchGitHubCatalog(get,sha) {
+export async function fetchGitHubCatalog(get,sha,blobCache = new Map()) {
   if (!SHA.test(sha)) throw Error("Exact commit SHA required for catalog read");
   const seed = await get("contents/data/invites.json?ref=" + sha);
   if (seed?.encoding !== "base64") throw Error("Unexpected legacy catalog encoding");
@@ -88,9 +88,14 @@ export async function fetchGitHubCatalog(get,sha) {
         if (item.type !== "file" || !RECORD_PATH.test(item.path) ||
             !SHA.test(item.sha || "") || !Number.isSafeInteger(item.size) ||
             item.size > 16000) throw Error("Invalid remote invite record " + item.path);
-        const blob=await get("git/blobs/" + item.sha);
-        if (blob?.encoding !== "base64") throw Error("Invalid GitHub blob " + item.path);
-        buffers.set(item.path,Buffer.from(blob.content.replace(/\s/g,""),"base64"));
+        let bytes = blobCache.get(item.sha);
+        if (!bytes) {
+          const blob = await get("git/blobs/" + item.sha);
+          if (blob?.encoding !== "base64") throw Error("Invalid GitHub blob " + item.path);
+          bytes = Buffer.from(blob.content.replace(/\s/g, ""), "base64");
+          blobCache.set(item.sha, bytes);
+        }
+        buffers.set(item.path, bytes);
       }));
     }
   }
