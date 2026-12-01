@@ -49,6 +49,42 @@ export async function dispatchBotValidation({
   }
 }
 
+// A branch update pushed with the workflow's GITHUB_TOKEN is authored by
+// github-actions[bot], and GitHub parks the pull_request validation run it
+// triggers in "Action required" (awaiting a maintainer) — the required
+// validate check then never reports, mergeable_state stays "blocked", and
+// even a passing bot-dispatched validation cannot unblock the PR. Updating
+// the branch with the eplus-bot token makes the synchronization an ordinary
+// user push, so its validation run executes without manual approval. This
+// mirrors dispatchBotValidation and is only for the trusted repo.
+export async function updateBranchWithBotToken({
+  repository="ePlus-DEV/muse-invite-hub", pullNumber, expectedHeadSha, token, request=fetch
+}) {
+  if (repository!=="ePlus-DEV/muse-invite-hub" ||
+      !Number.isInteger(pullNumber) || pullNumber < 1 ||
+      !/^[0-9a-f]{40}$/.test(expectedHeadSha||"") || !token) {
+    throw Error("Bot branch update needs the trusted repo, PR number, head SHA and bot token.");
+  }
+  const headers={
+    Authorization:"Bearer "+token,
+    Accept:"application/vnd.github+json",
+    "X-GitHub-Api-Version":"2022-11-28"
+  };
+  const identity=await request("https://api.github.com/user",{headers});
+  if(!identity.ok || (await identity.json()).login!=="eplus-bot") {
+    throw Error("Branch update requires an authenticated eplus-bot token.");
+  }
+  const response=await request(
+    "https://api.github.com/repos/"+repository+"/pulls/"+pullNumber+"/update-branch",{
+      method:"PUT",
+      headers:{...headers,"Content-Type":"application/json"},
+      body:JSON.stringify({expected_head_sha:expectedHeadSha})
+    });
+  if(response.status!==202) {
+    throw Error("eplus-bot branch update returned HTTP "+response.status);
+  }
+}
+
 // A transient GitHub merge error can arrive after GitHub committed the squash.
 // Never retry the merge blindly; re-read the exact PR/head first.
 export function isTransientMergeError(status) {
