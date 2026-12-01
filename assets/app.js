@@ -114,6 +114,7 @@
       persisted = false;
     }
     syncSavedUi();
+    document.dispatchEvent(new Event("muse:saved-codes-changed"));
     if (sourceFilter === "saved") {
       render(true);
       savedFilter.focus();
@@ -233,6 +234,7 @@
       if (stored) copiedCodes = new Set(stored);
       else copiedCodes.add(value);
       syncCopiedCards();
+      document.dispatchEvent(new Event("muse:copied-codes-changed"));
       button.replaceChildren(icon("fa-solid fa-check"), document.createTextNode(" Copied!"));
       announcer.textContent = "Copied " + value + " on this device. This does not confirm Muse redemption.";
     } catch {
@@ -402,7 +404,9 @@
     }
     trigger.addEventListener("click",()=>{
       if(busy||loadFailed)return;
-      const item=features.selectShuffleCode(codes,{sourceOf:sourceInfo,remainingOf:reportedRemaining,
+      const pool=features.eligibleShuffleCodes(codes,reportedRemaining);
+      if(pool.length && pool.every(item=>seen.has(item.code)))seen.clear();
+      const item=features.selectShuffleCode(pool,{sourceOf:sourceInfo,remainingOf:reportedRemaining,
         seen,previous:current?.code});
       if(!item){
         state.textContent="No eligible invitations available";
@@ -417,7 +421,7 @@
       hint.textContent="Selecting a community-shared code…";
       if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){reveal(item);return;}
       const chars="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-      const timers=slots.map((slot,i)=>{
+      slots.forEach((slot,i)=>{
         slot.classList.add("is-rolling");
         const interval=window.setInterval(()=>{
           slot.textContent=chars[Math.floor(Math.random()*chars.length)];
@@ -428,7 +432,6 @@
           slot.classList.remove("is-rolling");
           if(i===slots.length-1)reveal(item);
         },650+i*180);
-        return interval;
       });
     });
     copy.addEventListener("click",async()=>{
@@ -455,9 +458,10 @@
         syncCurrent();renderHistory();
       }
     });
+    document.addEventListener("muse:copied-codes-changed",()=>{syncCurrent();renderHistory();});
+    document.addEventListener("muse:saved-codes-changed",syncCurrent);
     renderHistory();
-    const available=features.selectShuffleCode(codes,{sourceOf:sourceInfo,remainingOf:reportedRemaining});
-    trigger.disabled=loadFailed||!available;
+    trigger.disabled=loadFailed||!features.eligibleShuffleCodes(codes,reportedRemaining).length;
     if(trigger.disabled){
       state.textContent=loadFailed?"Invitations could not load":"No eligible invitations available";
       hint.textContent=loadFailed?"Refresh the page to try again.":"Browse all codes below.";
