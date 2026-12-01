@@ -7,7 +7,7 @@ import {
   AUTO_MERGE_MAINTAINER, AUTO_MERGE_BLOCK_LABEL,
   getMaintainerAuthorization, ciHasPassed, autoMergeDecision,
   qualifiesForDefaultAutoMerge, AUTO_MERGE_DEFAULT_AUTHOR, AUTO_MERGE_MAX_DOC_FILES, verifyNewGithubInvitePR, verifyNewSocialInvitePR, verifyNewTelegramInvitePR, needsEplusBotReview,
-  isTransientMergeError, confirmedMergeAfterError, shouldDispatchPagesRecovery, dispatchBotValidation, updateBranchWithBotToken, awaitMergeability
+  isTransientMergeError, confirmedMergeAfterError, shouldDispatchPagesRecovery, dispatchBotValidation, updateBranchWithBotToken, awaitMergeability, orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve
 } from "./auto-merge.mjs";
 
 const HEAD="a".repeat(40);
@@ -655,10 +655,44 @@ test("unknown GitHub mergeability is polled, real conflicts remain blocked",asyn
 });
 
 
-test("CI completion targets only the validated head and bot sync avoids duplicate dispatch",()=>{
+test("CI completion wakes FIFO queue and bot sync avoids duplicate dispatch",()=>{
   const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
-  assert.match(workflow,/!validatedHead \|\| pr\.head\.sha === validatedHead/);
+  assert.match(workflow,/orderMergeQueue\(open,fullName,automatedSourceIssueNumber\)/);
+  assert.doesNotMatch(workflow,/!validatedHead \|\| pr\.head\.sha === validatedHead/);
   assert.match(workflow,/github\.event\.workflow_run\.conclusion == 'success'/);
   assert.match(workflow,/botSynced = true/);
   assert.match(workflow,/if \(botSynced\) break;/);
+});
+
+
+test("merge queue uses original Issue order rather than PR creation or CI event order",()=>{
+  const repo="ePlus-DEV/muse-invite-hub";
+  const entry=(number,source,extra={})=>({
+    number,source,state:"open",draft:false,base:{ref:"main"},
+    head:{repo:{full_name:repo}},...extra
+  });
+  const input=[entry(100,80),entry(101,20),entry(70,null),entry(99,10,{draft:true}),
+    entry(98,5,{head:{repo:{full_name:"external/fork"}}}),entry(102,20)];
+  assert.deepEqual(orderMergeQueue(input,repo,p=>p.source).map(p=>p.number),[101,102,70,100]);
+  assert.deepEqual(input.map(p=>p.number),[100,101,70,99,98,102]);
+});
+
+test("only active CI for the exact head can hold an older eligible queue entry",()=>{
+  const active={head_sha:HEAD,name:"Validate website and invite catalog",event:"pull_request",status:"in_progress"};
+  assert.equal(hasPendingMergeValidation(HEAD,[active]),true);
+  assert.equal(hasPendingMergeValidation(HEAD,[{...active,head_sha:"b".repeat(40)}]),false);
+  assert.equal(hasPendingMergeValidation(HEAD,[{...active,status:"completed",conclusion:"failure"}]),false);
+  assert.equal(hasPendingMergeValidation(HEAD,[{...active,status:"completed",conclusion:"action_required"}]),false);
+});
+
+test("API reserve and deployment coalescing retain a manual escape hatch",()=>{
+  assert.equal(hasMergeApiReserve(251),true);
+  for(const value of [250,0,null,undefined,"invalid"]) assert.equal(hasMergeApiReserve(value),false);
+  const pages=readFileSync(new URL("../.github/workflows/pages.yml",import.meta.url),"utf8");
+  assert.match(pages,/run: sleep 300/);
+  assert.match(pages,/!inputs\.immediate/);
+  assert.match(pages,/cancel-in-progress: false/);
+  assert.ok(pages.indexOf("Collect deployment queue")<pages.indexOf("Checkout trusted production source"));
+  assert.match(pages,/gh api rate_limit/);
+  assert.doesNotMatch(pages,/github\.event\.workflow_run\.event == 'push'/);
 });
