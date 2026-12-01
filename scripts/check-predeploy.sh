@@ -25,3 +25,5 @@ node --check scripts/post-preview-status.mjs
 node --check scripts/close-accepted-issues.mjs
 node --test scripts/close-accepted-issues.test.mjs scripts/close-published-comment-counts.test.mjs
 node --check scripts/close-published-comment-counts.mjs
+
+node --test scripts/shuffle-history.test.mjs
