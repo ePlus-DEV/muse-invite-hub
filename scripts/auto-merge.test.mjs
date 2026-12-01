@@ -7,7 +7,7 @@ import {
   AUTO_MERGE_MAINTAINER, AUTO_MERGE_BLOCK_LABEL,
   getMaintainerAuthorization, ciHasPassed, autoMergeDecision,
   qualifiesForDefaultAutoMerge, AUTO_MERGE_DEFAULT_AUTHOR, AUTO_MERGE_MAX_DOC_FILES, verifyNewGithubInvitePR, verifyNewSocialInvitePR, verifyNewTelegramInvitePR, needsEplusBotReview,
-  isTransientMergeError, confirmedMergeAfterError, shouldDispatchPagesRecovery, dispatchBotValidation, awaitMergeability
+  isTransientMergeError, confirmedMergeAfterError, shouldDispatchPagesRecovery, dispatchBotValidation, updateBranchWithBotToken, awaitMergeability
 } from "./auto-merge.mjs";
 
 const HEAD="a".repeat(40);
@@ -470,6 +470,51 @@ test("eplus-bot CI dispatch wakes the trusted merge gate after branch synchroniz
     branch:"auto/issue-265-invite",token:"FAKE_TOKEN",request:failure
   }),/HTTP 503/);
   assert.equal(attempts,2);
+});
+
+test("eplus-bot branch update keeps validation out of Action required",async()=>{
+  const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
+  assert.match(workflow,/await updateBranchWithBotToken\(/);
+  assert.match(workflow,/falling back to GITHUB_TOKEN/);
+
+  const calls=[];
+  const request=async(url,opts)=>{
+    calls.push({url,opts});
+    if(url==="https://api.github.com/user")return {
+      ok:true,json:async()=>({login:"eplus-bot"})
+    };
+    return {status:202};
+  };
+  await updateBranchWithBotToken({
+    pullNumber:942,expectedHeadSha:HEAD,token:"FAKE_TOKEN",request
+  });
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].opts.headers.Authorization,"Bearer FAKE_TOKEN");
+  assert.equal(calls[1].url,"https://api.github.com/repos/ePlus-DEV/muse-invite-hub/pulls/942/update-branch");
+  assert.equal(calls[1].opts.method,"PUT");
+  assert.deepEqual(JSON.parse(calls[1].opts.body),{expected_head_sha:HEAD});
+
+  for(const bad of [
+    {pullNumber:0,expectedHeadSha:HEAD,token:"FAKE_TOKEN"},
+    {pullNumber:942,expectedHeadSha:"abc",token:"FAKE_TOKEN"},
+    {pullNumber:942,expectedHeadSha:HEAD,token:""},
+    {repository:"someone/else",pullNumber:942,expectedHeadSha:HEAD,token:"FAKE_TOKEN"}
+  ]){
+    await assert.rejects(updateBranchWithBotToken({...bad,request}),/trusted repo/);
+  }
+  assert.equal(calls.length,2,"invalid inputs never contact GitHub");
+
+  const wrongBot=async()=>({ok:true,json:async()=>({login:"not-the-bot"})});
+  await assert.rejects(updateBranchWithBotToken({
+    pullNumber:942,expectedHeadSha:HEAD,token:"FAKE_TOKEN",request:wrongBot
+  }),/authenticated eplus-bot/);
+  const failure=async(url)=>{
+    if(url.endsWith("/user"))return {ok:true,json:async()=>({login:"eplus-bot"})};
+    return {status:422};
+  };
+  await assert.rejects(updateBranchWithBotToken({
+    pullNumber:942,expectedHeadSha:HEAD,token:"FAKE_TOKEN",request:failure
+  }),/HTTP 422/);
 });
 
 test("strict social new-code PR verifier keeps attribution unverified but permits publication",()=>{
