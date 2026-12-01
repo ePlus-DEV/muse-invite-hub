@@ -104,29 +104,6 @@ jobs:
           import fs from 'node:fs';
           const manifest = JSON.parse(fs.readFileSync('_site/pr-preview/manifest.json','utf8'));
           if(!Array.isArray(manifest.previews) || manifest.previews.length !== 0) throw Error('Offline validation must not enumerate live PRs');
-          for(const pr of manifest.previews.filter(pr=>pr.status==='ready')){
-            const dir = '_site/pr-preview/pr-'+pr.number+'/';
-            const html = fs.readFileSync(dir+'index.html','utf8');
-            if(!html.includes('name="robots" content="noindex,nofollow,noarchive"')) throw Error('Missing noindex on '+pr.number);
-            if(!fs.existsSync(dir+'assets/app.js') || !fs.existsSync(dir+'assets/styles.css') || !fs.existsSync(dir+'data/invites.json')) throw Error('Missing base assets on '+pr.number);
-            const meta = JSON.parse(fs.readFileSync(dir+'preview-meta.json','utf8'));
-            if(meta.head_sha !== pr.head_sha) throw Error('Wrong preview head '+pr.number);
-            if(meta.detail_pages !== (pr.detail_pages ?? 0)) throw Error('Wrong detail page count on '+pr.number);
-            if(fs.existsSync(dir+'countries/index.html')){
-              const countryPage = fs.readFileSync(dir+'countries/index.html','utf8');
-              if(!countryPage.includes('noindex,nofollow,noarchive') ||
-                 !countryPage.includes('<base href="/pr-preview/pr-'+pr.number+'/countries/">') ||
-                 !fs.existsSync(dir+'assets/countries.js') || !fs.existsSync(dir+'data/world-countries.json')) {
-                throw Error('Incomplete countries preview #'+pr.number);
-              }
-            }
-            if(meta.detail_pages > 0){
-              const list = JSON.parse(fs.readFileSync(dir+'data/invites.json','utf8'));
-              const selected = list.find(item=>item.featured===true) || list[0];
-              const detail = dir+'codes/'+selected.code+'/index.html';
-              if(meta.detail_pages !== list.length || !fs.existsSync(dir+'assets/detail.js') || !fs.existsSync(detail) || !fs.readFileSync(detail,'utf8').includes('noindex,nofollow,noarchive')) throw Error('Missing verified nested detail page on '+pr.number);
-            }
-          }
           console.log('Offline production bundle dry-run passed; the current PR preview is built separately.');
           NODE
       - name: Build downloadable PR preview
