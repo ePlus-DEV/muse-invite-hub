@@ -54,7 +54,7 @@ jobs:
             const { autoMergeDecision, verifyNewGithubInvitePR, verifyNewSocialInvitePR,
               verifyNewTelegramInvitePR,
               ciHasPassed, getMaintainerAuthorization, qualifiesForDefaultAutoMerge,
-              needsEplusBotReview, dispatchBotValidation, isTransientMergeError,
+              needsEplusBotReview, dispatchBotValidation, updateBranchWithBotToken, isTransientMergeError,
               confirmedMergeAfterError, shouldDispatchPagesRecovery, awaitMergeability } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/auto-merge.mjs"
             );
@@ -248,9 +248,27 @@ jobs:
                   // updated without a human. Never force-push or silently
                   // invalidate authorizations for other types of PR.
                   try {
-                    await github.rest.pulls.updateBranch({
-                      owner,repo,pull_number:number,expected_head_sha:pr.head.sha
-                    });
+                    // Update with the eplus-bot token, not GITHUB_TOKEN:
+                    // a github-actions[bot] branch update leaves the
+                    // pull_request validation run in "Action required", so
+                    // the required validate check never reports and the PR
+                    // stays blocked even when dispatched CI passes. A bot
+                    // user push runs validation without manual approval.
+                    try {
+                      await updateBranchWithBotToken({
+                        repository:fullName,pullNumber:number,
+                        expectedHeadSha:pr.head.sha,
+                        token:process.env.EPLUS_BOT_TOKEN
+                      });
+                    } catch (botUpdateError) {
+                      core.warning("PR #" + number +
+                        " eplus-bot branch update unavailable: " +
+                        botUpdateError.message +
+                        "; falling back to GITHUB_TOKEN.");
+                      await github.rest.pulls.updateBranch({
+                        owner,repo,pull_number:number,expected_head_sha:pr.head.sha
+                      });
+                    }
                     core.info("Updated verified bot PR #" + number +
                       " with the current main; waiting for new-head CI.");
                     // The GITHUB_TOKEN branch update suppresses ordinary push triggers.
