@@ -77,7 +77,7 @@ test("quota update badge displays recorded revisions, not click counts", () => {
   assert.match(app,/const tracked = Number\.isSafeInteger\(item\.quotaUpdateCount\)/);
   assert.match(app,/const baseline = Number\.isSafeInteger\(quotaUpdateBaselines\[item\.code\]\)/);
   assert.match(app,/const updates = tracked \+ baseline/);
-  assert.match(app,/fetch\("\.\/data\/quota-update-baseline\.json"/);
+  assert.match(app,/fetch\(sitePrefix \+ "data\/quota-update-baseline\.json"/);
   assert.match(app,/Number\.isSafeInteger\(updates\) && updates > 0/);
   assert.match(app,/updates > 99 \? "99\+" : String\(updates\)/);
   assert.match(app,/counter\.setAttribute\("aria-hidden", "true"\)/);
@@ -89,7 +89,7 @@ test("quota update badge displays recorded revisions, not click counts", () => {
 
 test("feedback report counts render only from the trusted published GitHub snapshot", () => {
   const css=read("assets/styles.css");
-  assert.match(app,/fetch\("\.\/data\/feedback-counts\.json"/);
+  assert.match(app,/fetch\(sitePrefix \+ "data\/feedback-counts\.json"/);
   assert.match(app,/const summary = feedbackCounts\?\.\[item\.code\]/);
   assert.match(app,/Number\.isSafeInteger\(total\) && total >= 0/);
   assert.match(app,/counter\.setAttribute\("aria-hidden", "true"\)/);
