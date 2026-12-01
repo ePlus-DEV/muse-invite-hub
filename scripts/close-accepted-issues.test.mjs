@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { parseDeployedAncestry } from "./deployed-ancestry.mjs";
 import {
   acceptedCandidate, acceptanceComment, closeAcceptedIssues
 } from "./close-accepted-issues.mjs";
@@ -388,4 +389,31 @@ test("transient comment lookup HTTP 502 is retried before a single acceptance wr
   assert.equal(attempts,2);
   assert.equal(result.closed,1);
   assert.equal(m.events.filter(e=>e==="POST issues/90/comments").length,1);
+});
+
+
+test("trusted deployed ancestry eliminates compare requests and fails closed",async()=>{
+  const containsMerge=parseDeployedAncestry(deployed+"\n"+merged+"\n",deployed);
+  assert.equal(containsMerge(merged,deployed),true);
+  assert.equal(containsMerge("c".repeat(40),deployed),false);
+  assert.throws(()=>parseDeployedAncestry(merged+"\n"+deployed,deployed),/Invalid deployed ancestry/);
+  assert.throws(()=>containsMerge(merged,merged),/does not match/);
+  const m=mock();
+  const result=await closeAcceptedIssues({request:m.request,token:"test-token",deployedSha:deployed,
+    catalog:[{code}],containsMerge,openIssueNumbers:new Set([90])});
+  assert.equal(result.closed,1);
+  assert.ok(!m.events.some(e=>e.startsWith("GET compare/")));
+  const missing=mock();
+  const pending=await closeAcceptedIssues({request:missing.request,token:"test-token",deployedSha:deployed,
+    catalog:[{code}],containsMerge:parseDeployedAncestry(deployed,deployed)});
+  assert.equal(pending.pending,1);
+  assert.ok(!missing.events.some(e=>/^(POST|PATCH) /.test(e)));
+});
+
+test("open Issue inventory avoids reading historical closed GitHub contributions",async()=>{
+  const m=mock();
+  const result=await closeAcceptedIssues({request:m.request,token:"test-token",deployedSha:deployed,
+    catalog:[{code}],openIssueNumbers:new Set()});
+  assert.equal(result.skipped,1);
+  assert.ok(!m.events.includes("GET issues/90"));
 });

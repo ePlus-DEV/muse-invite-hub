@@ -3,6 +3,8 @@
  * Never close a canonical Issue for an unreviewed or newer community report.
  */
 import { readFileSync } from "node:fs";
+import { loadDeployedAncestry } from "./deployed-ancestry.mjs";
+import { listOpenIssueNumbers } from "./close-accepted-issues.mjs";
 import { MAX_INVITES_PER_CODE, validReportedQuota } from "./invite-quota-policy.mjs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
@@ -219,7 +221,7 @@ async function liveQuotaReady(request,record) {
 }
 
 export async function closePublishedCommentCounts({
-  token, deployedSha, repository=REPO, request=fetch, catalog, mapping
+  token, deployedSha, repository=REPO, request=fetch, catalog, mapping, containsMerge, openIssueNumbers
 }={}) {
   if(repository!==REPO || !token || !SHA.test(deployedSha||"")) {
     throw Error("Trusted repository, token and exact deployed SHA required.");
@@ -239,6 +241,8 @@ export async function closePublishedCommentCounts({
       if(!candidate || seen.has(candidate.issueNumber)) continue;
       // Do not discard a newer PR when an older updated PR has a stale count.
       const {issueNumber,commentId,code,prNumber,mergeSha}=candidate;
+      if(openIssueNumbers && !openIssueNumbers.has(issueNumber)) {summary.skipped++;seen.add(issueNumber);continue;}
+      if(containsMerge && !await containsMerge(mergeSha,deployedSha)) {summary.pending++;continue;}
       const item=records.find(row=>row.code===code);
       if(!canonicalOwnerCountIssue(item,roots,code,issueNumber)) {
         summary.pending++; continue;
@@ -295,8 +299,10 @@ export async function closePublishedCommentCounts({
       if(files.length!==1 || files[0].filename!==path || files[0].status==="removed") {
         summary.pending++;continue;
       }
-      const comparison=await api("GET","compare/"+mergeSha+"..."+deployedSha);
-      if(!["identical","ahead"].includes(comparison.status)) {summary.pending++;continue;}
+      if(!containsMerge) {
+        const comparison=await api("GET","compare/"+mergeSha+"..."+deployedSha);
+        if(!["identical","ahead"].includes(comparison.status)) {summary.pending++;continue;}
+      }
       const committed=await api("GET","contents/"+path+"?ref="+mergeSha);
       if(committed.encoding!=="base64") {summary.pending++;continue;}
       let mergedRecord;
@@ -336,7 +342,9 @@ if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url))
   try {
     await closePublishedCommentCounts({
       token:process.env.GH_TOKEN,deployedSha:process.env.DEPLOYED_SHA,
-      repository:process.env.GITHUB_REPOSITORY
+      repository:process.env.GITHUB_REPOSITORY,
+      containsMerge:loadDeployedAncestry(process.env.DEPLOYED_ANCESTRY_FILE,process.env.DEPLOYED_SHA),
+      openIssueNumbers:await listOpenIssueNumbers(apiRequest(fetch,process.env.GH_TOKEN))
     });
   } catch(error) {
     console.error("::error::Could not close published owner-count comments: "+error.message);
