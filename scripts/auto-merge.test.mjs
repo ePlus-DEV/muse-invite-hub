@@ -662,6 +662,8 @@ test("CI completion wakes FIFO queue and bot sync avoids duplicate dispatch",()=
   assert.doesNotMatch(workflow,/workflow_run:/);
   assert.doesNotMatch(workflow,/workflow_id:"auto-merge\.yml"/);
   assert.doesNotMatch(workflow,/workflow_id:"pages\.yml"/);
+  assert.match(workflow,/if: needs\.merge\.outputs\.merged == 'true'/);
+  assert.match(workflow,/uses: \.\/\.github\/workflows\/pages\.yml/);
   assert.match(workflow,/requests >= 300/);
   assert.match(workflow,/botSynced = true/);
   assert.match(workflow,/if \(botSynced\) break;/);
@@ -712,5 +714,6 @@ test("API reserve and deployment coalescing retain a manual escape hatch",()=>{
   assert.doesNotMatch(issueTriggers,/^  issues:/m);
   assert.match(issues,/^  issues: write$/m);
   assert.match(pages,/gh api rate_limit/);
-  assert.doesNotMatch(pages,/github\.event\.workflow_run\.event == 'push'/);
+  assert.match(pages,/github\.event\.workflow_run\.event == 'push' && github\.event\.workflow_run\.head_branch == 'main'/);
+  assert.match(pages,/workflow_call:/);
 });

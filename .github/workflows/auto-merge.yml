@@ -27,6 +27,8 @@ concurrency:
 jobs:
   merge:
     runs-on: ubuntu-latest
+    outputs:
+      merged: ${{ steps.gate.outputs.merged }}
     timeout-minutes: 10
     steps:
       - name: Checkout trusted main only
@@ -37,6 +39,7 @@ jobs:
       # Only trusted-main code handles the bot credential; never execute a PR checkout.
       # The existing @eplus-bot identity is used solely for a real SHA-bound review.
       - name: ePlus Bot - validate, approve and merge eligible PRs
+        id: gate
         uses: actions/github-script@v8
         env:
           EPLUS_BOT_TOKEN: ${{ secrets.EPLUS_BOT_TOKEN }}
@@ -102,8 +105,7 @@ jobs:
               core.info("main moved after checkout; a later run will re-evaluate safely.");
               return;
             }
-            // The hourly Pages worker publishes the latest main and retries
-            // reconciliation. No per-merge deployment dispatch is needed.
+            // Publish after a confirmed merge; hourly reconciliation remains available.
             const open = await github.paginate(github.rest.pulls.list, {
               owner,repo,state:"open",per_page:100
             });
@@ -482,7 +484,8 @@ jobs:
                 core.warning("PR #" + number + " merge was not accepted.");
                 continue;
               }
-              core.info("Merged PR #" + number + "; hourly Pages queue will publish latest main.");
+              core.setOutput("merged", "true");
+              core.info("Merged PR #" + number + "; publishing main.");
               break;
             }
             } catch (error) {
@@ -491,3 +494,17 @@ jobs:
             } finally {
               core.info("Merge queue API requests in this pass: " + requests);
             }
+
+  publish:
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+      pull-requests: write
+      issues: write
+      pages: write
+      id-token: write
+    needs: merge
+    if: needs.merge.outputs.merged == 'true'
+    uses: ./.github/workflows/pages.yml
+    secrets: inherit
