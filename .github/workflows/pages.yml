@@ -76,7 +76,13 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: 0
+      - name: Capture trusted production ancestry before preview fetches
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse --is-shallow-repository)" = false
+          git rev-list HEAD > "$RUNNER_TEMP/muse-deployed-ancestry.txt"
+          echo "DEPLOYED_ANCESTRY_FILE=$RUNNER_TEMP/muse-deployed-ancestry.txt" >> "$GITHUB_ENV"
       - name: Use Node.js 24
         uses: actions/setup-node@v7
         with:
@@ -215,6 +221,7 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v5
       - name: Verify live production detail, assets and sitemap after deployment
+        id: live_verify
         run: node scripts/verify-production.mjs
       - name: Post preview links only after live asset checks
         env:
@@ -240,15 +247,21 @@ jobs:
         id: telegram_notify
         # A Telegram/Worker outage must not turn an already-live Pages release red.
         continue-on-error: true
-        if: ${{ vars.TELEGRAM_NOTIFY_URL != '' }}
+        if: ${{ !cancelled() && steps.live_verify.outcome == 'success' && vars.TELEGRAM_NOTIFY_URL != '' }}
         env:
           TELEGRAM_NOTIFY_URL: ${{ vars.TELEGRAM_NOTIFY_URL }}
           TELEGRAM_NOTIFY_SECRET: ${{ secrets.TELEGRAM_NOTIFY_SECRET }}
         run: |
           DEPLOYED_SHA="$(git rev-parse HEAD)" node scripts/notify-telegram-publish.mjs
       - name: Report Telegram notification failure separately from Pages deploy
-        if: ${{ steps.telegram_notify.outcome == 'failure' }}
+        if: ${{ !cancelled() && steps.telegram_notify.outcome == 'failure' }}
         run: |
           echo "::warning title=Telegram notifications pending::Pages is deployed, but Telegram delivery failed after retries. Check the Worker logs and rerun when fixed."
           echo "### Telegram notifications pending" >> "$GITHUB_STEP_SUMMARY"
           echo "GitHub Pages deployment succeeded; Telegram notification reconciliation failed. Review the Worker logs and retry the workflow after fixing the upstream service. Previously sent notifications are deduplicated in private bot state." >> "$GITHUB_STEP_SUMMARY"
+      - name: Report post-publication reconciliation failure
+        if: ${{ failure() && steps.live_verify.outcome == 'success' }}
+        run: |
+          echo "::warning title=Post-publication reconciliation pending::Website deployment and live verification succeeded; a later reconciliation step failed."
+          echo "### Production is live; reconciliation pending" >> "$GITHUB_STEP_SUMMARY"
+          echo "The site passed live verification. Inspect the failed post-publication step and retry reconciliation; do not close any unverified Issue." >> "$GITHUB_STEP_SUMMARY"
