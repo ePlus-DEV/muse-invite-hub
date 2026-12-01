@@ -527,16 +527,19 @@
   function appendShuffleHistory(history, code, at=Date.now()) {
     return parseShuffleHistory(JSON.stringify([{code,at},...history]));
   }
-  function selectShuffleCode(records, {sourceOf, remainingOf, seen=new Set(),
-    previous=null, random=Math.random}={}) {
-    // Choose a contributor uniformly, then one of their eligible codes.
-    // Unknown/group sources are not treated as identified people.
-    const eligible = [...new Map(records.filter(item => {
+  function eligibleShuffleCodes(records, remainingOf) {
+    return [...new Map(records.filter(item => {
       if (!item || !CODE_PATTERN.test(item.code || "") ||
           item.status === "reported-not-working") return false;
       const quota = remainingOf(item);
       return !quota || quota.basis === "default" || quota.remaining > 0;
     }).map(item=>[item.code,item])).values()];
+  }
+  function selectShuffleCode(records, {sourceOf, remainingOf, seen=new Set(),
+    previous=null, random=Math.random}={}) {
+    // Choose a contributor uniformly from the remaining eligible pool,
+    // then one of their codes. Unknown sources never imply ownership.
+    const eligible=eligibleShuffleCodes(records,remainingOf);
     if (!eligible.length) return null;
     let pool = eligible.filter(item=>!seen.has(item.code));
     if (!pool.length) pool = eligible;
@@ -556,7 +559,7 @@
     return pick(pick([...groups.values()]));
   }
 
-  return { SHUFFLE_STORAGE_KEY, MAX_SHUFFLE_HISTORY, parseShuffleHistory, appendShuffleHistory, selectShuffleCode,
+  return { SHUFFLE_STORAGE_KEY, MAX_SHUFFLE_HISTORY, parseShuffleHistory, appendShuffleHistory, eligibleShuffleCodes, selectShuffleCode,
     STORAGE_KEY, COPIED_STORAGE_KEY, MAX_SAVED, tokenPotential, parseSaved, parseCopied,
     rememberCopiedCode, museInviteUrl, activityDate, compareCodes, quickFeedbackUrl,
     feedbackComment, ownerCountComment, prepareOwnerCountComment, issueNumberFor, openFeedbackDialog, enableTooltips };
