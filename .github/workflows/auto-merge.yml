@@ -34,8 +34,12 @@ concurrency:
 jobs:
   merge:
     if: >
-      (github.event_name != 'issue_comment' || github.event.issue.pull_request != null) &&
-      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+      (github.event_name != 'issue_comment' ||
+       (github.event.issue.pull_request != null && github.event.comment.user.login == 'hoangsvit' &&
+        startsWith(github.event.comment.body, '/automerge'))) &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'workflow_dispatch')))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -57,7 +61,8 @@ jobs:
               verifyNewTelegramInvitePR,
               ciHasPassed, getMaintainerAuthorization, qualifiesForDefaultAutoMerge,
               needsEplusBotReview, dispatchBotValidation, updateBranchWithBotToken, isTransientMergeError,
-              confirmedMergeAfterError, shouldDispatchPagesRecovery, awaitMergeability } = await import(
+              confirmedMergeAfterError, shouldDispatchPagesRecovery, awaitMergeability,
+              orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/auto-merge.mjs"
             );
             const { readCatalog } = await import(
@@ -77,6 +82,17 @@ jobs:
               cwd:process.env.GITHUB_WORKSPACE,encoding:"utf8"
             }).trim();
             const fullName = owner + "/" + repo;
+            // Reserve installation capacity for production/acceptance work.
+            const quota = (await github.rest.rateLimit.get()).data.resources.core;
+            if (!hasMergeApiReserve(quota.remaining)) {
+              core.warning("Merge queue deferred: API remaining=" + quota.remaining + ", reset=" + quota.reset);
+              return;
+            }
+            let remaining = quota.remaining;
+            github.hook.after("request", response => {
+              const value = response.headers?.["x-ratelimit-remaining"];
+              if (value != null && Number.isFinite(Number(value))) remaining = Math.min(remaining,Number(value));
+            });
             // Never use trusted-main validation against an outdated snapshot.
             const liveMain=(await github.rest.git.getRef({
               owner,repo,ref:"heads/main"
@@ -107,35 +123,18 @@ jobs:
               }
             }
 
-            // PR events and green CI target only that PR/head. Full sweeps
-            // are reserved for explicit and scheduled reconciliation, or
-            // the next-pass dispatch after a successful merge.
-            const eventPr = (event === "issue_comment" ||
-                event === "pull_request_review" ||
-                event === "pull_request_target")
-              ? (context.payload.issue?.number || context.payload.pull_request?.number)
-              : null;
-            const validatedHead = event === "workflow_run" &&
-              context.payload.workflow_run?.conclusion === "success"
-              ? context.payload.workflow_run.head_sha : null;
-
-            if (event === "workflow_run" && !validatedHead) {
-              core.info("Skipping unsuccessful CI run.");
-              return;
-            }
-
+            // Every relevant event is a wake-up, not a priority override.
+            // GitHub may replace pending runs; open PRs remain durable queue entries.
             const open = await github.paginate(github.rest.pulls.list, {
               owner,repo,state:"open",per_page:100
             });
-            const candidates = open.filter(pr =>
-              (!eventPr || pr.number === eventPr) &&
-              (!validatedHead || pr.head.sha === validatedHead) &&
-              !pr.draft && pr.base.ref === "main" &&
-              pr.head.repo?.full_name === fullName
-            ).sort((a,b)=>Number(b.head.sha===validatedHead)-
-              Number(a.head.sha===validatedHead) || a.number-b.number);
+            const candidates = orderMergeQueue(open,fullName,automatedSourceIssueNumber);
 
             for (const candidate of candidates) {
+              if (!hasMergeApiReserve(remaining)) {
+                core.warning("Merge queue deferred: API reserve reached.");
+                break;
+              }
               const number = candidate.number;
               const [fetched, comments, reviews, files] = await Promise.all([
                 github.rest.pulls.get({owner,repo,pull_number:number}),
@@ -332,6 +331,10 @@ jobs:
                 owner,repo,workflow_id:"validate.yml",head_sha:pr.head.sha,per_page:100
               });
               if (!ciHasPassed({headSha:pr.head.sha,runs:validations.data.workflow_runs})) {
+                if (hasPendingMergeValidation(pr.head.sha,validations.data.workflow_runs)) {
+                  core.info("FIFO: waiting for current-head CI on older eligible PR #" + number);
+                  break;
+                }
                 core.info("PR #" + number + " lacks current-head passing CI.");
                 continue;
               }
@@ -406,7 +409,7 @@ jobs:
                   }
                   core.info("@eplus-bot APPROVED PR #"+number+
                     " at "+decision.sha+". Review event will trigger merge gate.");
-                  continue;
+                  break;
                 }
               }
               if (!decision.eligible) {
