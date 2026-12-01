@@ -420,11 +420,11 @@ test("actual eplus-bot credential and exact-head review are wired safely",()=>{
 });
 
 
-test("eplus-bot CI dispatch wakes the trusted merge gate after branch synchronization",async()=>{
+test("eplus-bot CI dispatch prepares validation for the next hourly merge slot",async()=>{
   const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
   assert.match(workflow,/await dispatchBotValidation\(/);
-  assert.match(workflow,/workflow_run:/);
-  assert.match(workflow,/cron: "10-59\/20 \* \* \* \*"/);
+  assert.doesNotMatch(workflow,/workflow_run:/);
+  assert.match(workflow,/cron: "15,35 \* \* \* \*"/);
   assert.match(workflow,/workflow_id:"validate\.yml"/,
     "retain a safe GITHUB_TOKEN fallback for validation");
 
@@ -659,7 +659,10 @@ test("CI completion wakes FIFO queue and bot sync avoids duplicate dispatch",()=
   const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
   assert.match(workflow,/orderMergeQueue\(open,fullName,automatedSourceIssueNumber\)/);
   assert.doesNotMatch(workflow,/!validatedHead \|\| pr\.head\.sha === validatedHead/);
-  assert.match(workflow,/github\.event\.workflow_run\.conclusion == 'success'/);
+  assert.doesNotMatch(workflow,/workflow_run:/);
+  assert.doesNotMatch(workflow,/workflow_id:"auto-merge\.yml"/);
+  assert.doesNotMatch(workflow,/workflow_id:"pages\.yml"/);
+  assert.match(workflow,/requests >= 300/);
   assert.match(workflow,/botSynced = true/);
   assert.match(workflow,/if \(botSynced\) break;/);
 });
@@ -689,10 +692,15 @@ test("API reserve and deployment coalescing retain a manual escape hatch",()=>{
   assert.equal(hasMergeApiReserve(251),true);
   for(const value of [250,0,null,undefined,"invalid"]) assert.equal(hasMergeApiReserve(value),false);
   const pages=readFileSync(new URL("../.github/workflows/pages.yml",import.meta.url),"utf8");
-  assert.match(pages,/run: sleep 300/);
-  assert.match(pages,/!inputs\.immediate/);
+  assert.match(pages,/cron: "50 \* \* \* \*"/);
+  assert.match(pages,/workflow_dispatch:/);
+  assert.doesNotMatch(pages,/workflow_run:|pull_request_target:|^  push:/m);
   assert.match(pages,/cancel-in-progress: false/);
-  assert.ok(pages.indexOf("Collect deployment queue")<pages.indexOf("Checkout trusted production source"));
+  assert.ok(pages.indexOf("Check production API capacity")<pages.indexOf("Checkout trusted production source"));
+  assert.doesNotMatch(pages,/node scripts\/requeue-blocked-duplicates\.mjs/);
+  const issues=readFileSync(new URL("../.github/workflows/issue-to-pr.yml",import.meta.url),"utf8");
+  assert.match(issues,/cron: "5 \* \* \* \*"/);
+  assert.doesNotMatch(issues,/^  issues:/m);
   assert.match(pages,/gh api rate_limit/);
   assert.doesNotMatch(pages,/github\.event\.workflow_run\.event == 'push'/);
 });
