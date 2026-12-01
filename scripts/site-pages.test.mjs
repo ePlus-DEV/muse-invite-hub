@@ -441,3 +441,11 @@ test("Facebook share links render a source reference without inventing an author
   assert.match(mixed,/Facebook · Source reference/);
   assert.doesNotMatch(mixed,/Facebook · @community/);
 });
+
+test("reported exhausted details retain canonical URL and distinguish owner from availability", () => {
+  const html=renderDetailPage({...owner(),featured:false,reportedCapacity:30,reportedUses:30,usageReportedAt:"2026-12-01"});
+  assert.match(html,/Verified Owner/);
+  assert.match(html,/Exhausted: zero invites remained/);
+  assert.match(html,/rel="canonical" href="https:\/\/muse\.eplus\.dev\/codes\/DPNIHH\/"/);
+  assert.match(generateSitemap([{...owner(),featured:false}]),/codes\/DPNIHH\//);
+});

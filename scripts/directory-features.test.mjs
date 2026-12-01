@@ -496,3 +496,26 @@ test("browser feedback and local bookmarks reject bad-length or hyphenated Muse 
   }
   assert.equal(features.issueNumberFor({ABC123:14},"ABC123"),14);
 });
+
+test("exhaustion requires an explicit valid dated zero report and never the default", () => {
+  const full = {code:"TEST01",reportedCapacity:30,reportedUses:30,usageReportedAt:"2026-12-01",featured:true};
+  const remaining = {code:"TEST02",reportedRemaining:0,usageReportedAt:"2026-12-01"};
+  const unknown = {code:"TEST03",featured:true};
+  for (const item of [full,remaining]) {
+    assert.equal(features.isReportedExhausted(item),true);
+    assert.equal(features.matchesAvailability(item,"not-exhausted"),false);
+    assert.equal(features.matchesAvailability(item,"exhausted"),true);
+    assert.equal(features.matchesAvailability(item,"all"),true);
+  }
+  for (const item of [unknown,{...full,usageReportedAt:undefined},{...remaining,usageReportedAt:"2026-02-30"},{...remaining,reportedUses:0},{...full,reportedUses:29}]) {
+    assert.equal(features.isReportedExhausted(item),false);
+    assert.equal(features.matchesAvailability(item,"not-exhausted"),true);
+  }
+  assert.ok(features.compareCodes(full,unknown,"newest")>0);
+  assert.ok(features.compareCodes(unknown,full,"code")<0);
+});
+test("directory exposes separate exhaustion filter without replacing source filters", () => {
+  assert.match(home,/data-availability="not-exhausted" aria-pressed="true"/);
+  assert.match(home,/data-availability="exhausted"/);
+  assert.match(app,/features.matchesAvailability\(item, availabilityFilter\)/);
+});
