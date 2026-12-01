@@ -37,10 +37,10 @@ function copyTrusted(path) {
     copyFileSync(full, to);
   }
 }
-for (const file of ["index.html", "404.html", ".nojekyll", "CNAME", "robots.txt", "sitemap.xml", "llms.txt", "assets", "data", "countries"]) {
+for (const file of ["index.html", "404.html", ".nojekyll", "CNAME", "robots.txt", "sitemap.xml", "llms.txt", "assets", "data", "countries", "random", "directory", "contribute"]) {
   if (existsSync(file)) copyTrusted(file);
 }
-for (const required of ["index.html", "404.html", "llms.txt", "assets/app.js", "assets/site-ui.js", "assets/styles.css", "assets/countries.js", "assets/countries.css", "data/world-countries.json", "countries/index.html", "data/invites.json"]) {
+for (const required of ["index.html", "404.html", "llms.txt", "assets/app.js", "assets/site-ui.js", "assets/styles.css", "assets/countries.js", "assets/countries.css", "data/world-countries.json", "countries/index.html", "random/index.html", "directory/index.html", "contribute/index.html", "data/invites.json"]) {
   if (!existsSync(join(output, required))) throw Error("Production output missing " + required);
 }
 const code = readCatalog();
@@ -190,6 +190,7 @@ for (const pr of (offline ? [] : await listOpenPRs()).slice(0, MAX_PREVIEWS)) {
     if (existsSync(feedbackPath)) copyFileSync(feedbackPath,
       join(dest,"data","feedback-counts.json"));
     record.detail_pages = built.detail_pages;
+    record.static_routes = built.static_routes;
     stampSiteAssets(dest); // Hash each preview against its own PR asset bytes.
     // Parse JavaScript but never execute scripts from the untrusted PR ref.
     const syntax = spawnSync(process.execPath, ["--check", join(dest, "assets/app.js")],
