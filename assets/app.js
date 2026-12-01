@@ -9,12 +9,13 @@
     "unverified": { label: "Unverified", description: "Shared by the community; no confirmed redemption feedback." },
     "reported-not-working": { label: "Reported not working", description: "A community member reported a redemption problem." }
   };
+  const sitePrefix = document.querySelector('meta[name="muse-page"]') ? "../" : "./";
   const grid = document.getElementById("code-grid");
   const searchInput = document.getElementById("code-search");
   const sortTrigger = document.getElementById("sort-trigger");
   const sortMenu = document.getElementById("sort-menu");
   const sortCurrent = document.getElementById("sort-current");
-  const sortOptions = [...sortMenu.querySelectorAll(".sort-option")];
+  const sortOptions = [...(sortMenu?.querySelectorAll(".sort-option") || [])];
   let sortValue = "newest";
   const sourceFilters = [...document.querySelectorAll(".source-filter, .saved-filter")];
   const savedFilter = document.getElementById("saved-filter");
@@ -81,7 +82,7 @@
       document.createTextNode(label));
   }
   function syncCopiedCards() {
-    grid.querySelectorAll(".code-card").forEach(updateCopiedCard);
+    grid?.querySelectorAll(".code-card").forEach(updateCopiedCard);
   }
 
   function updateSaveButton(button) {
@@ -97,8 +98,8 @@
     button.replaceChildren(icon(saved ? "fa-solid fa-bookmark" : "fa-regular fa-bookmark"));
   }
   function syncSavedUi() {
-    savedCount.textContent = String(codes.filter(item => savedCodes.has(item.code)).length);
-    grid.querySelectorAll(".card-save").forEach(updateSaveButton);
+    if (savedCount) savedCount.textContent = String(codes.filter(item => savedCodes.has(item.code)).length);
+    grid?.querySelectorAll(".card-save").forEach(updateSaveButton);
   }
   function toggleSaved(code) {
     if (savedCodes.has(code)) savedCodes.delete(code);
@@ -345,7 +346,7 @@
         const row=el("li","shuffle-history-row");
         const info=el("div","shuffle-history-info");
         const title=el(item?"a":"span","shuffle-history-code",entry.code);
-        if(item)title.href="./codes/"+encodeURIComponent(entry.code)+"/";
+        if(item)title.href=sitePrefix + "codes/"+encodeURIComponent(entry.code)+"/";
         const when=el("time","shuffle-history-time");
         when.dateTime=new Date(entry.at).toISOString();
         when.textContent=new Date(entry.at).toLocaleString();
@@ -397,7 +398,7 @@
         ? quota.remaining+" reported remaining · "+(quota.date||"Date unknown")+" · Not live"
         : "Remaining invites not confirmed · Not live";
       save.dataset.code=item.code;
-      byId("shuffle-detail").href="./codes/"+encodeURIComponent(item.code)+"/";
+      byId("shuffle-detail").href=sitePrefix + "codes/"+encodeURIComponent(item.code)+"/";
       busy=false;
       result.hidden=false;
       trigger.disabled=false;
@@ -482,7 +483,7 @@
     const head = el("div", "card-topline");
     const name = el("h3", "code-value");
     const codeLink = el("a", "code-link", item.code);
-    codeLink.href = "./codes/" + encodeURIComponent(item.code) + "/";
+    codeLink.href = sitePrefix + "codes/" + encodeURIComponent(item.code) + "/";
     codeLink.setAttribute("aria-label", "Details for Muse invite code " + item.code);
     name.append(codeLink);
     const badge = el("span", "status-badge " +
@@ -574,7 +575,7 @@
     const details = el("a", "card-utility-link card-detail-link");
     details.dataset.tooltip = "See the source, report date and details for this code.";
     details.setAttribute("aria-label", "View details for Muse invite code " + item.code);
-    details.href = "./codes/" + encodeURIComponent(item.code) + "/";
+    details.href = sitePrefix + "codes/" + encodeURIComponent(item.code) + "/";
     details.append(icon("fa-solid fa-circle-info"));
     const report = el("a", "card-utility-link card-feedback-link");
     report.setAttribute("aria-label", "Give feedback on Muse invite code " + item.code);
@@ -699,14 +700,15 @@
     const controller = new AbortController();
     const requestTimeout = window.setTimeout(() => controller.abort(), 7500);
     try {
-      const response = await fetch("./data/invites.json", { cache: "no-store", signal: controller.signal });
+      const response = await fetch(sitePrefix + "data/invites.json", { cache: "no-store", signal: controller.signal });
       if (!response.ok) throw Error("HTTP " + response.status);
       const list = await response.json();
       if (!Array.isArray(list)) throw Error("Invite catalog must be an array");
       codes = list.filter(item => item && typeof item.code === "string" &&
         typeof item.addedAt === "string" && Object.hasOwn(STATUS, item.status));
+      if (grid) {
       try {
-        const mapResponse = await fetch("./data/code-issues.json",
+        const mapResponse = await fetch(sitePrefix + "data/code-issues.json",
           { cache: "no-store", signal: controller.signal });
         if (!mapResponse.ok) throw Error("Issue map HTTP " + mapResponse.status);
         const received = await mapResponse.json();
@@ -718,7 +720,7 @@
         console.warn("Canonical issue links unavailable:", error);
       }
       try {
-        const baselineResponse = await fetch("./data/quota-update-baseline.json",
+        const baselineResponse = await fetch(sitePrefix + "data/quota-update-baseline.json",
           {cache:"no-store",signal:controller.signal});
         if (!baselineResponse.ok) throw Error("Quota history unavailable");
         const baseline = await baselineResponse.json();
@@ -730,7 +732,7 @@
         quotaUpdateBaselines = {};
       }
       try {
-        const feedbackResponse = await fetch("./data/feedback-counts.json",
+        const feedbackResponse = await fetch(sitePrefix + "data/feedback-counts.json",
           {cache:"no-store",signal:controller.signal});
         if (!feedbackResponse.ok) throw Error("Feedback totals unavailable");
         const snapshot = await feedbackResponse.json();
@@ -743,6 +745,7 @@
         // Missing/incomplete GitHub snapshots must not be rendered as fake zero votes.
         feedbackCounts = null;
       }
+      }
     } catch (error) {
       console.error("Could not load invite directory:", error);
       loadFailed = true;
@@ -752,11 +755,11 @@
     }
     updateStats();
     syncSavedUi();
-    render();
+    if (grid) render();
     initShuffle();
     document.documentElement.classList.remove("is-page-loading");
   }
-  searchInput.addEventListener("input", () => render(true));
+  searchInput?.addEventListener("input", () => render(true));
   for (const button of sourceFilters) {
     button.addEventListener("click", () => {
       sourceFilter = button.dataset.source;
@@ -789,17 +792,17 @@
     sortTrigger.setAttribute("aria-expanded", "true");
     sortOptions[Math.max(0, index)].focus();
   }
-  sortTrigger.addEventListener("click", () => {
+  sortTrigger?.addEventListener("click", () => {
     if (sortMenu.hidden) openSortMenu();
     else closeSortMenu(true);
   });
-  sortTrigger.addEventListener("keydown", event => {
+  sortTrigger?.addEventListener("keydown", event => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       openSortMenu(event.key === "ArrowDown" ? 0 : sortOptions.length - 1);
     }
   });
-  sortMenu.addEventListener("click", event => {
+  sortMenu?.addEventListener("click", event => {
     const option = event.target.closest(".sort-option");
     if (!option || !sortMenu.contains(option)) return;
     sortValue = option.dataset.sort;
@@ -814,7 +817,7 @@
     features.enableTooltips()?.hide();
     render(true);
   });
-  sortMenu.addEventListener("keydown", event => {
+  sortMenu?.addEventListener("keydown", event => {
     const index = sortOptions.indexOf(document.activeElement);
     let next = index;
     if (event.key === "ArrowDown") next = (index + 1) % sortOptions.length;
@@ -833,9 +836,9 @@
     sortOptions[next].focus();
   });
   document.addEventListener("pointerdown", event => {
-    if (!sortTrigger.parentElement.contains(event.target)) closeSortMenu();
+    if (sortTrigger && !sortTrigger.parentElement.contains(event.target)) closeSortMenu();
   });
-  moreButton.addEventListener("click", () => {
+  moreButton?.addEventListener("click", () => {
     const previousCount = grid.children.length;
     displayLimit += PAGE_SIZE;
     render();
@@ -847,12 +850,12 @@
     announcer.textContent = "Loaded more invite codes.";
   });
   document.addEventListener("keydown", event => {
-    if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey &&
+    if (searchInput && event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey &&
       !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
       event.preventDefault();
       searchInput.focus();
     }
-    if (event.key === "Escape" && document.activeElement === searchInput) searchInput.blur();
+    if (searchInput && event.key === "Escape" && document.activeElement === searchInput) searchInput.blur();
   });
   initialize();
 })();
