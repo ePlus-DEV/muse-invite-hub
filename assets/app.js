@@ -220,7 +220,7 @@
     input.remove();
     return copied;
   }
-  async function copyCode(value, button) {
+  async function copyCode(value, button, { managedLabel = false } = {}) {
     try {
       if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText(value);
@@ -235,10 +235,10 @@
       else copiedCodes.add(value);
       syncCopiedCards();
       document.dispatchEvent(new Event("muse:copied-codes-changed"));
-      button.replaceChildren(icon("fa-solid fa-check"), document.createTextNode(" Copied!"));
+      if (!managedLabel) button.replaceChildren(icon("fa-solid fa-check"), document.createTextNode(" Copied!"));
       announcer.textContent = "Copied " + value + " on this device. This does not confirm Muse redemption.";
     } catch {
-      button.replaceChildren(icon("fa-solid fa-xmark"), document.createTextNode(" Copy failed"));
+      if (!managedLabel) button.replaceChildren(icon("fa-solid fa-xmark"), document.createTextNode(" Copy failed"));
       announcer.textContent = "Unable to copy automatically. Open details to select the code.";
     }
     window.setTimeout(() => {
@@ -331,6 +331,10 @@
       updateSaveButton(save);
       syncCopy(copy,current.code);
     }
+    function syncHistoryCopyButtons() {
+      historyList.querySelectorAll(".shuffle-history-copy").forEach(button =>
+        syncCopy(button,button.dataset.code));
+    }
     function renderHistory() {
       byId("shuffle-history-count").textContent=String(history.length);
       byId("shuffle-history-empty").hidden=history.length>0;
@@ -351,10 +355,11 @@
         if(item){
           const btn=el("button","button button-outlined shuffle-history-copy");
           btn.type="button";
+          btn.dataset.code=item.code;
           syncCopy(btn,item.code);
           btn.addEventListener("click",async()=>{
-            await copyCode(item.code,btn);
-            syncCopy(btn,item.code);
+            await copyCode(item.code,btn,{managedLabel:true});
+            syncHistoryCopyButtons();
             syncCurrent();
           });
           row.append(btn);
@@ -437,9 +442,9 @@
     copy.addEventListener("click",async()=>{
       if(!current||busy)return;
       const value=current.code;
-      await copyCode(value,copy);
-      if(current?.code===value)syncCurrent();
-      renderHistory();
+      await copyCode(value,copy,{managedLabel:true});
+      syncCurrent();
+      syncHistoryCopyButtons();
     });
     save.addEventListener("click",()=>{
       if(!current||busy)return;
@@ -455,10 +460,10 @@
         renderHistory();
       }
       if([features.STORAGE_KEY,features.COPIED_STORAGE_KEY,null].includes(event.key)){
-        syncCurrent();renderHistory();
+        syncCurrent();syncHistoryCopyButtons();
       }
     });
-    document.addEventListener("muse:copied-codes-changed",()=>{syncCurrent();renderHistory();});
+    document.addEventListener("muse:copied-codes-changed",()=>{syncCurrent();syncHistoryCopyButtons();});
     document.addEventListener("muse:saved-codes-changed",syncCurrent);
     renderHistory();
     trigger.disabled=loadFailed||!features.eligibleShuffleCodes(codes,reportedRemaining).length;
