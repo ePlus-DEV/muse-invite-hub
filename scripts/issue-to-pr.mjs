@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { validateCatalog } from "./validate.mjs";
 import { MAX_INVITES_PER_CODE } from "./invite-quota-policy.mjs";
-import { fetchGitHubCatalog, changedRecord, changedRecords } from "./catalog.mjs";
+import { readCommittedCatalog, fetchGitHubCatalog, changedRecord, changedRecords } from "./catalog.mjs";
 import { parsePublicSource, listedPlatform, LISTING_PLATFORMS } from "./source-platform.mjs";
 import { isShareCodeIssue, issueCodes, originalIssueNumber, parseInviteCodes, withCanonicalIssueRefs } from "./code-issue-map.mjs";
 
@@ -860,12 +860,15 @@ async function comment(issue,token,body) {
     await api("POST","issues/"+issue.number+"/comments",token,{body:text});
   }
 }
-// The FIFO worker handles several issues within one Node process. Only immutable
-// blob bytes are reused; each proposal still reads its own pinned directory.
 const catalogBlobCache = new Map();
-async function getCatalog(token,sha){
-  return fetchGitHubCatalog((path,allow404=false)=>
-    api("GET",path,token,undefined,allow404),sha,catalogBlobCache);
+const catalogSnapshots = new Map();
+async function getCatalog(token, sha) {
+  if (!catalogSnapshots.has(sha)) {
+    const catalog = readCommittedCatalog(sha) ?? await fetchGitHubCatalog(
+      (path, allow404 = false) => api("GET", path, token, undefined, allow404), sha, catalogBlobCache);
+    catalogSnapshots.set(sha, catalog);
+  }
+  return structuredClone(catalogSnapshots.get(sha));
 }
 async function openBotPrs(token){
   const result=await api("GET","pulls?state=open&per_page=100",token);

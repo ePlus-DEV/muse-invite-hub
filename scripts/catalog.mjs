@@ -2,6 +2,7 @@
  * A trusted build assembles a single data/invites.json for browsers.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 export const RECORD_DIR = "data/invite-records";
@@ -68,6 +69,28 @@ export function readCatalog(root = process.cwd()) {
     : [];
   return assembleCatalog(["data/invites.json", ...records],
     path => readFileSync(join(root,path)));
+}
+
+// Read committed objects only. A local edit or untracked file cannot enter a proposal.
+export function readCommittedCatalog(sha) {
+  if (!SHA.test(sha)) throw Error("Exact commit SHA required for catalog read");
+  if (spawnSync("git", ["cat-file", "-e", sha + "^{commit}"]).status !== 0) return null;
+  const listing = execFileSync("git", [
+    "ls-tree", "-r", "-z", "-l", sha, "--", "data/invites.json", RECORD_DIR
+  ], {encoding: "utf8"});
+  const blobs = new Map();
+  for (const row of listing.split("\0").filter(Boolean)) {
+    const match = /^100644 blob ([a-f0-9]{40}) +([0-9]+)\t([^\t\n]+)$/.exec(row);
+    if (!match) throw Error("Unexpected catalog tree entry");
+    const [, blob, size, path] = match;
+    if (path !== "data/invites.json" && (!RECORD_PATH.test(path) || Number(size) > 16000)) {
+      throw Error("Invalid committed invite record " + path);
+    }
+    blobs.set(path, blob);
+  }
+  if (blobs.size > 1000) throw Error("Invite record directory exceeds supported size");
+  return assembleCatalog([...blobs.keys()], path =>
+    execFileSync("git", ["cat-file", "blob", blobs.get(path)], {maxBuffer: 16 * 1024 * 1024}));
 }
 
 // GitHub Contents reads are pinned to one immutable commit SHA. Limiting
