@@ -2,17 +2,15 @@ name: Deploy website to GitHub Pages
 
 # Always publish production from trusted main. Unmerged PR files are treated
 # ONLY as static data. Their scripts are never executed in a privileged job.
+# Publish one latest-main batch per hour, including eligible PR previews.
+# Successful maintainer-authored PR validation can request an earlier live preview.
+# Bot PRs remain hourly; manual dispatch is available for urgent recovery.
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "50 * * * *"
   workflow_dispatch:
-  pull_request_target:
-    branches: [main]
-    # Open/synchronize/reopen PRs are published only after green validation via workflow_run.
-    # Keep closed to remove preview directories promptly.
-    types: [closed]
   workflow_run:
-    workflows: ["Validate website and invite catalog"]
+    workflows: [Validate website and invite catalog]
     types: [completed]
 
 permissions:
@@ -24,27 +22,55 @@ permissions:
   pages: write
   id-token: write
 
-# Every invocation checks out the current main, not the event's historical
-# SHA. Coalesce pending builds instead of accumulating dozens of redundant
-# deploys. Never interrupt an active publish/acceptance pass; the trusted
-# auto-merge schedule recovers a missing deployment for the latest main.
+# Never interrupt an active publish/acceptance pass. Hourly reconciliation
+# recovers missing deployments and retries unfinished post-publication work.
 concurrency:
   group: muse-invite-hub-pages-publish
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    # A successful push validation can recover a post-merge publish that was
-    # displaced by preview cleanup or another concurrent event.
+  capacity:
     if: >-
       github.event_name != 'workflow_run' ||
-      (
-        github.event.workflow_run.conclusion == 'success' &&
-        (
-          github.event.workflow_run.event == 'pull_request' ||
-          github.event.workflow_run.event == 'push'
-        )
-      )
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.actor.login == 'hoangsvit' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.quota.outputs.ready }}
+    steps:
+      - name: Check production API capacity
+        id: quota
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          VALIDATED_HEAD: ${{ github.event.workflow_run.head_sha }}
+          VALIDATED_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          remaining="$(gh api rate_limit --jq '.resources.core.remaining')"
+          if [ "$remaining" -lt 750 ]; then
+            echo "::warning::Production deployment deferred: insufficient GitHub API capacity ($remaining remaining). Next hourly slot will retry."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            if [ "$EVENT_NAME" = workflow_run ]; then
+              # Confirm the exact validated head belongs to an open maintainer PR,
+              # not a bot Issue branch, a fork, or a superseded CI run.
+              case "$VALIDATED_BRANCH" in auto/*|main|'')
+                echo "ready=false" >> "$GITHUB_OUTPUT"
+                exit 0;; esac
+              matches="$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f base=main -f head="${GITHUB_REPOSITORY_OWNER}:${VALIDATED_BRANCH}" -F per_page=100 | jq --arg sha "$VALIDATED_HEAD" --arg repo "$GITHUB_REPOSITORY" '[.[] | select(.user.login == "hoangsvit" and .head.sha == $sha and .head.repo.full_name == $repo)] | length')"
+              if [ "$matches" -ne 1 ]; then
+                echo "ready=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+  deploy:
+    needs: capacity
+    if: needs.capacity.outputs.ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
@@ -56,7 +82,13 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: 0
+      - name: Capture trusted production ancestry before preview fetches
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse --is-shallow-repository)" = false
+          git rev-list HEAD > "$RUNNER_TEMP/muse-deployed-ancestry.txt"
+          echo "DEPLOYED_ANCESTRY_FILE=$RUNNER_TEMP/muse-deployed-ancestry.txt" >> "$GITHUB_ENV"
       - name: Use Node.js 24
         uses: actions/setup-node@v7
         with:
@@ -195,6 +227,7 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v5
       - name: Verify live production detail, assets and sitemap after deployment
+        id: live_verify
         run: node scripts/verify-production.mjs
       - name: Post preview links only after live asset checks
         env:
@@ -205,12 +238,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           DEPLOYED_SHA="$(git rev-parse HEAD)" node scripts/close-accepted-issues.mjs
-      - name: Recheck blocked duplicate Issues after canonical publication
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          node --check scripts/requeue-blocked-duplicates.mjs
-          DEPLOYED_SHA="$(git rev-parse HEAD)" node scripts/requeue-blocked-duplicates.mjs
+      # Overlapping/blocked duplicate Issues retry through the same hourly
+      # oldest-first Issue queue; do not dispatch an extra targeted run here.
       - name: Close verified owner count comment Issues only after live publication
         env:
           GH_TOKEN: ${{ github.token }}
@@ -220,15 +249,21 @@ jobs:
         id: telegram_notify
         # A Telegram/Worker outage must not turn an already-live Pages release red.
         continue-on-error: true
-        if: ${{ vars.TELEGRAM_NOTIFY_URL != '' }}
+        if: ${{ !cancelled() && steps.live_verify.outcome == 'success' && vars.TELEGRAM_NOTIFY_URL != '' }}
         env:
           TELEGRAM_NOTIFY_URL: ${{ vars.TELEGRAM_NOTIFY_URL }}
           TELEGRAM_NOTIFY_SECRET: ${{ secrets.TELEGRAM_NOTIFY_SECRET }}
         run: |
           DEPLOYED_SHA="$(git rev-parse HEAD)" node scripts/notify-telegram-publish.mjs
       - name: Report Telegram notification failure separately from Pages deploy
-        if: ${{ steps.telegram_notify.outcome == 'failure' }}
+        if: ${{ !cancelled() && steps.telegram_notify.outcome == 'failure' }}
         run: |
           echo "::warning title=Telegram notifications pending::Pages is deployed, but Telegram delivery failed after retries. Check the Worker logs and rerun when fixed."
           echo "### Telegram notifications pending" >> "$GITHUB_STEP_SUMMARY"
           echo "GitHub Pages deployment succeeded; Telegram notification reconciliation failed. Review the Worker logs and retry the workflow after fixing the upstream service. Previously sent notifications are deduplicated in private bot state." >> "$GITHUB_STEP_SUMMARY"
+      - name: Report post-publication reconciliation failure
+        if: ${{ failure() && steps.live_verify.outcome == 'success' }}
+        run: |
+          echo "::warning title=Post-publication reconciliation pending::Website deployment and live verification succeeded; a later reconciliation step failed."
+          echo "### Production is live; reconciliation pending" >> "$GITHUB_STEP_SUMMARY"
+          echo "The site passed live verification. Inspect the failed post-publication step and retry reconciliation; do not close any unverified Issue." >> "$GITHUB_STEP_SUMMARY"
