@@ -17,7 +17,7 @@ test("home skeleton is immediately present in static HTML, matching the shared r
   const skeleton = renderPageSkeleton("home");
   assert.ok(home.includes(skeleton), "Homepage skeleton should not wait for app.js to fetch data");
   assert.equal((home.match(/id="page-skeleton"/g) || []).length, 1);
-  for (const section of ["skel-site-header", "skel-hero", "skel-mascot", "skel-stats",
+  for (const section of ["skel-site-header", "skel-hero", "skel-shuffle-panel", "skel-shuffle-slots", "skel-stats",
     "skel-toolbar", "skel-market", "skel-filters", "skel-grid", "skel-help",
     "skel-site-footer"]) {
     assert.ok(skeleton.includes(section), "Missing homepage skeleton section " + section);
