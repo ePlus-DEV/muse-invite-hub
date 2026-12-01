@@ -6,6 +6,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      immediate:
+        description: "Skip the five-minute deployment batching window (maintainer only)"
+        type: boolean
+        default: false
   pull_request_target:
     branches: [main]
     # Open/synchronize/reopen PRs are published only after green validation via workflow_run.
@@ -34,15 +39,14 @@ concurrency:
 
 jobs:
   deploy:
-    # A successful push validation can recover a post-merge publish that was
-    # displaced by preview cleanup or another concurrent event.
+    # A push already queues production. Only successful PR CI queues a
+    # preview refresh; avoid a second job for the same main push.
     if: >-
       github.event_name != 'workflow_run' ||
       (
         github.event.workflow_run.conclusion == 'success' &&
         (
-          github.event.workflow_run.event == 'pull_request' ||
-          github.event.workflow_run.event == 'push'
+          github.event.workflow_run.event == 'pull_request'
         )
       )
     runs-on: ubuntu-latest
@@ -51,6 +55,22 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # GitHub retains at most one pending job in this concurrency group.
+      # Wait before checkout so one batch can include multiple recent merges.
+      # Never cancel an active publication/acceptance pass.
+      - name: Collect deployment queue for five minutes
+        if: github.event_name != 'workflow_dispatch' || !inputs.immediate
+        run: sleep 300
+      - name: Check production API capacity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          remaining="$(gh api rate_limit --jq '.resources.core.remaining')"
+          if [ "$remaining" -le 250 ]; then
+            echo "::error::Production deployment deferred: insufficient GitHub API capacity ($remaining remaining). Scheduled recovery will retry."
+            exit 1
+          fi
       - name: Checkout trusted production source
         uses: actions/checkout@v6
         with:
