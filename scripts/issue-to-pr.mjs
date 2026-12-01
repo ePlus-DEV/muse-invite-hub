@@ -860,9 +860,12 @@ async function comment(issue,token,body) {
     await api("POST","issues/"+issue.number+"/comments",token,{body:text});
   }
 }
+// The FIFO worker handles several issues within one Node process. Only immutable
+// blob bytes are reused; each proposal still reads its own pinned directory.
+const catalogBlobCache = new Map();
 async function getCatalog(token,sha){
   return fetchGitHubCatalog((path,allow404=false)=>
-    api("GET",path,token,undefined,allow404),sha);
+    api("GET",path,token,undefined,allow404),sha,catalogBlobCache);
 }
 async function openBotPrs(token){
   const result=await api("GET","pulls?state=open&per_page=100",token);
