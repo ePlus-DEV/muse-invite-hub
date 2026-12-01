@@ -510,7 +510,54 @@
     }
   }
 
-  return { STORAGE_KEY, COPIED_STORAGE_KEY, MAX_SAVED, tokenPotential, parseSaved, parseCopied,
+
+  // Shuffle history is deliberately independent of bookmarks and clipboard history.
+  const SHUFFLE_STORAGE_KEY = "muse-invite-hub:shuffle-history:v1";
+  const MAX_SHUFFLE_HISTORY = 50;
+  function parseShuffleHistory(raw) {
+    try {
+      const entries = JSON.parse(raw);
+      if (!Array.isArray(entries)) return [];
+      return entries.filter(entry => entry && typeof entry.code === "string" &&
+        CODE_PATTERN.test(entry.code) && Number.isSafeInteger(entry.at) &&
+        entry.at > 0 && entry.at <= 8640000000000000)
+        .map(({code,at}) => ({code,at})).sort((a,b)=>b.at-a.at).slice(0,MAX_SHUFFLE_HISTORY);
+    } catch { return []; }
+  }
+  function appendShuffleHistory(history, code, at=Date.now()) {
+    return parseShuffleHistory(JSON.stringify([{code,at},...history]));
+  }
+  function selectShuffleCode(records, {sourceOf, remainingOf, seen=new Set(),
+    previous=null, random=Math.random}={}) {
+    // Choose a contributor uniformly, then one of their eligible codes.
+    // Unknown/group sources are not treated as identified people.
+    const eligible = [...new Map(records.filter(item => {
+      if (!item || !CODE_PATTERN.test(item.code || "") ||
+          item.status === "reported-not-working") return false;
+      const quota = remainingOf(item);
+      return !quota || quota.basis === "default" || quota.remaining > 0;
+    }).map(item=>[item.code,item])).values()];
+    if (!eligible.length) return null;
+    let pool = eligible.filter(item=>!seen.has(item.code));
+    if (!pool.length) pool = eligible;
+    if (pool.length>1) pool=pool.filter(item=>item.code!==previous);
+    const groups=new Map();
+    for(const item of pool){
+      const source=sourceOf(item);
+      const key=source.key==="github" && Number.isSafeInteger(item.submittedById) && item.submittedById>0
+        ? "github:id:"+item.submittedById
+        : source.handle && !source.group
+          ? source.key+":"+source.handle.toLowerCase()
+          : source.key+":"+(source.url || item.code);
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(item);
+    }
+    const pick=rows=>rows[Math.min(rows.length-1,Math.max(0,Math.floor(random()*rows.length)))];
+    return pick(pick([...groups.values()]));
+  }
+
+  return { SHUFFLE_STORAGE_KEY, MAX_SHUFFLE_HISTORY, parseShuffleHistory, appendShuffleHistory, selectShuffleCode,
+    STORAGE_KEY, COPIED_STORAGE_KEY, MAX_SAVED, tokenPotential, parseSaved, parseCopied,
     rememberCopiedCode, museInviteUrl, activityDate, compareCodes, quickFeedbackUrl,
     feedbackComment, ownerCountComment, prepareOwnerCountComment, issueNumberFor, openFeedbackDialog, enableTooltips };
 });
