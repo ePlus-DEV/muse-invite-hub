@@ -22,6 +22,7 @@
   <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
   <link rel="stylesheet" href="./assets/styles.css">
+  <link rel="stylesheet" href="./assets/landing.css">
   <!-- Google tag (gtag.js) -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-N1MZ8YLNLJ"></script>
   <script>
@@ -39,7 +40,32 @@
   <a class="skip-link" href="#main-content">Skip to content</a>
 <div id="page-skeleton" hidden role="status" aria-label="Loading Muse Invite Hub page"><div class="sr-only">Loading page content…</div>
 <header class="skel-site-header" aria-hidden="true"><div class="container skel-nav"><div class="skel-brand"><span class="skel-shimmer skel-logo"></span><div class="skel-brand-text"><span class="skel-shimmer " style="width:134px;height:18px"></span><span class="skel-shimmer " style="width:74px;height:8px"></span></div></div><div class="skel-nav-right"><span class="skel-shimmer skel-nav-link" style="width:52px;height:12px"></span><span class="skel-shimmer skel-nav-link" style="width:52px;height:12px"></span><span class="skel-shimmer skel-nav-link" style="width:52px;height:12px"></span><span class="skel-shimmer skel-cta" style="width:110px;height:40px"></span></div></div></header>
-<main class="container skel-home" aria-hidden="true"><section class="skel-hero skel-landing-hero"><div class="skel-hero-text"><span class="skel-shimmer skel-pill" style="width:162px;height:28px"></span><span class="skel-shimmer skel-title" style="width:86%;height:57px"></span><span class="skel-shimmer " style="width:78%;height:15px"></span></div><div class="skel-mascot-wrap"><span class="skel-shimmer skel-mascot"></span></div></section><section class="landing-choice-grid"><div class="skel-shuffle-panel"><span class="skel-shimmer skel-stat-icon" style="width:48px;height:48px"></span><span class="skel-shimmer skel-title" style="width:55%;height:30px"></span><span class="skel-shimmer skel-pill" style="width:80%;height:15px"></span><span class="skel-shimmer skel-shuffle-button"></span></div><div class="skel-shuffle-panel"><span class="skel-shimmer skel-stat-icon" style="width:48px;height:48px"></span><span class="skel-shimmer skel-title" style="width:55%;height:30px"></span><span class="skel-shimmer skel-pill" style="width:80%;height:15px"></span><span class="skel-shimmer skel-shuffle-button"></span></div></section><span class="skel-shimmer skel-shuffle-button" style="margin:16px 0;display:block"></span><section class="skel-stats"><div class="skel-stat"><span class="skel-shimmer skel-stat-icon" style="width:44px;height:44px"></span><div><span class="skel-shimmer " style="width:50px;height:28px"></span><span class="skel-shimmer " style="width:110px;height:11px"></span></div></div><div class="skel-stat"><span class="skel-shimmer skel-stat-icon" style="width:44px;height:44px"></span><div><span class="skel-shimmer " style="width:50px;height:28px"></span><span class="skel-shimmer " style="width:110px;height:11px"></span></div></div><div class="skel-stat"><span class="skel-shimmer skel-stat-icon" style="width:44px;height:44px"></span><div><span class="skel-shimmer " style="width:50px;height:28px"></span><span class="skel-shimmer " style="width:110px;height:11px"></span></div></div></section></main>
+<main class="skel-home landing-loading" aria-hidden="true">
+  <div class="landing-stage">
+    <section class="container skel-hero skel-landing-hero">
+      <div class="skel-hero-text">
+        <span class="skel-shimmer skel-pill"></span>
+        <span class="skel-shimmer skel-title"></span>
+        <span class="skel-shimmer skel-line"></span>
+        <span class="skel-shimmer skel-btn"></span>
+      </div>
+      <div class="skel-mascot-wrap"><span class="skel-shimmer skel-mascot"></span></div>
+    </section>
+  </div>
+  <div class="container landing-choices">
+    <span class="skel-shimmer skel-section-title"></span>
+    <div class="landing-choice-grid">
+      <div class="skel-route"></div><div class="skel-route"></div>
+    </div>
+  </div>
+  <div class="container">
+    <span class="skel-shimmer skel-section-title"></span>
+    <div class="skel-stats">
+      <span class="skel-shimmer"></span><span class="skel-shimmer"></span>
+      <span class="skel-shimmer"></span><span class="skel-shimmer"></span>
+    </div>
+  </div>
+</main>
 <footer class="skel-site-footer" aria-hidden="true"><div class="container skel-footer-inner"><div><span class="skel-shimmer " style="width:190px;height:23px"></span><span class="skel-shimmer " style="width:170px;height:12px"></span></div><div class="skel-footer-links"><span class="skel-shimmer " style="width:94px;height:12px"></span><span class="skel-shimmer " style="width:72px;height:12px"></span><span class="skel-shimmer " style="width:90px;height:12px"></span></div></div><div class="container skel-footer-bottom"><span class="skel-shimmer " style="width:200px;height:9px"></span><span class="skel-shimmer " style="width:225px;height:9px"></span></div></footer>
 </div>
   <header class="site-header">
@@ -62,27 +88,41 @@
     </div>
   </header>
   <main id="main-content">
-    <section class="hero container landing-hero" aria-labelledby="hero-title">
-      <div class="hero-content">
-        <p class="eyebrow"><i class="fa-solid fa-users" aria-hidden="true"></i> Community powered</p>
-        <h1 id="hero-title">Share the spark<span class="heading-period">.</span></h1>
-        <p class="hero-intro">Discover Muse. Share invitations. Grow together with the community.</p>
-      </div>
-      <div class="hero-art" aria-hidden="true">
-        <span class="art-star art-star-one"><i class="fa-solid fa-star"></i></span>
-        <span class="art-star art-star-two"><i class="fa-solid fa-star"></i></span>
-        <video class="art-mascot" autoplay muted loop playsinline preload="auto" poster="./assets/muse-mascot-poster.webp" width="320" height="320"><source src="./assets/muse-mascot.mp4" type="video/mp4"></video>
-      </div>
-    </section>
+    <div class="landing-stage">
+      <section class="hero container landing-hero" aria-labelledby="hero-title">
+        <div class="hero-content">
+          <p class="landing-kicker"><span aria-hidden="true">✦</span> Community powered</p>
+          <h1 id="hero-title">Share the <em>spark.</em></h1>
+          <p class="hero-intro">Discover community-shared Muse invite codes, or pass an invitation on to someone new.</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="./random/"><i class="fa-solid fa-ticket" aria-hidden="true"></i> Get an invite</a>
+            <a class="landing-guide" href="#about">How it works</a>
+          </div>
+        </div>
+        <div class="landing-art" aria-hidden="true">
+          <span class="landing-orbit"></span>
+          <span class="landing-orbit landing-orbit-tilted"></span>
+          <span class="landing-star landing-star-one">✧</span>
+          <span class="landing-star landing-star-two">✦</span>
+          <img class="landing-mascot" src="./assets/muse-invite-ticket.webp" alt="" width="800" height="800" fetchpriority="high">
+        </div>
+      </section>
+    </div>
     <section class="container landing-choices" aria-labelledby="choices-title">
-      <h2 id="choices-title" class="sr-only">Choose how to get started</h2>
+      <h2 class="landing-title" id="choices-title">Explore the hub</h2>
       <div class="landing-choice-grid">
-        <article class="landing-choice"><span class="landing-choice-icon"><i class="fa-solid fa-gift" aria-hidden="true"></i></span><h2>Get an invite</h2><p>Reveal a random invitation from the community. Every contributor gets a chance.</p><a class="button button-primary" href="./random/">Get started <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></article>
-        <article class="landing-choice"><span class="landing-choice-icon"><i class="fa-solid fa-hand-holding-heart" aria-hidden="true"></i></span><h2>Share an invite</h2><p>Already have a code? Contribute your invitation and help others join Muse.</p><a class="button button-outlined" href="./contribute/">Contribute <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></article>
+        <a class="landing-route route-directory" id="codes" href="./directory/">
+          <span class="landing-route-copy"><strong>Browse the directory</strong><span>Search and filter community invite codes.</span></span>
+          <span class="route-art route-catalog-art" aria-hidden="true"><span class="catalog-sheet"></span><span class="catalog-sheet"></span><span class="catalog-sheet"><i></i><i></i><i></i></span></span>
+        </a>
+        <a class="landing-route route-share" href="./contribute/">
+          <span class="landing-route-copy"><strong>Share an invite</strong><span>Help someone join Muse with your code.</span></span>
+          <span class="route-art route-ticket-art" aria-hidden="true"><span class="ticket-back"></span><span class="ticket-front">✦</span></span>
+        </a>
       </div>
-      <a class="landing-directory" id="codes" href="./directory/"><span class="landing-choice-icon"><i class="fa-solid fa-table-cells-large" aria-hidden="true"></i></span><span><strong>Browse invite directory</strong><small>Search, filter and explore all community codes.</small></span><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
     </section>
     <section class="overview container" aria-label="Community statistics">
+      <h2 class="landing-title">Community at a glance</h2>
       <div class="overview-shell">
         <div class="overview-stat"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><div><strong id="stat-total">—</strong><span>Invite codes</span></div></div>
         <div class="overview-stat"><i class="fa-solid fa-users" aria-hidden="true"></i><div><strong id="stat-contributors">—</strong><span>Contributors</span></div></div>
