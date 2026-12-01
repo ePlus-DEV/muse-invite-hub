@@ -3,8 +3,6 @@ name: Issue to Draft PR
 # Only trusted default-branch code executes with write access.
 # Untrusted Issue text is read as data and is NEVER embedded in shell commands.
 on:
-  issues:
-    types: [opened, edited, reopened]
   workflow_dispatch:
     inputs:
       issue_number:
@@ -12,10 +10,10 @@ on:
         required: false
         default: 0
         type: number
-  # GitHub Issues are the durable queue. Scheduled runs recover lost wake-ups
-  # and continue draining the oldest eligible submissions.
+  # Open Issues are the durable FIFO queue. Automatic processing is hourly;
+  # new or edited Issues do not start another expensive queue scan.
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "5 * * * *"
 
 permissions:
   contents: write
@@ -32,18 +30,6 @@ concurrency:
 
 jobs:
   propose:
-    if: >
-      github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'schedule' ||
-      (github.event.issue.pull_request == null &&
-       (startsWith(github.event.issue.title, '[Invite]') ||
-        startsWith(github.event.issue.title, '[Count update]') ||
-        startsWith(github.event.issue.title, '[Code feedback]') ||
-        (startsWith(github.event.issue.title, '[Telegram submission]') &&
-         contains(github.event.issue.body, 'muse-telegram-submission:')) ||
-        (contains(github.event.issue.body, '### Invite code') &&
-         contains(github.event.issue.body, '### Code source') &&
-         contains(github.event.issue.body, '### Contributor checklist'))))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -80,10 +66,7 @@ jobs:
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         run: node scripts/issue-to-pr.mjs
       - name: Drain oldest eligible Issues as eplus-bot
-        if: github.event_name == 'issues' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.issue_number == 0)
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.issue_number == 0)
         env:
           GH_TOKEN: ${{ secrets.EPLUS_BOT_TOKEN }}
-          QUEUE_WAKE_ISSUE: ${{ github.event.issue.number }}
-          QUEUE_WAKE_ACTION: ${{ github.event.action }}
-          QUEUE_WAKE_UPDATED_AT: ${{ github.event.issue.updated_at }}
         run: node scripts/reconcile-stuck-issues.mjs
