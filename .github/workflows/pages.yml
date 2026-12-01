@@ -3,11 +3,15 @@ name: Deploy website to GitHub Pages
 # Always publish production from trusted main. Unmerged PR files are treated
 # ONLY as static data. Their scripts are never executed in a privileged job.
 # Publish one latest-main batch per hour, including eligible PR previews.
-# Manual dispatch remains available for urgent production recovery.
+# Successful maintainer-authored PR validation can request an earlier live preview.
+# Bot PRs remain hourly; manual dispatch is available for urgent recovery.
 on:
   schedule:
     - cron: "50 * * * *"
   workflow_dispatch:
+  workflow_run:
+    workflows: [Validate website and invite catalog]
+    types: [completed]
 
 permissions:
   contents: read
@@ -26,6 +30,12 @@ concurrency:
 
 jobs:
   capacity:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.actor.login == 'hoangsvit' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     outputs:
       ready: ${{ steps.quota.outputs.ready }}
@@ -34,6 +44,9 @@ jobs:
         id: quota
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          VALIDATED_HEAD: ${{ github.event.workflow_run.head_sha }}
+          VALIDATED_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
           remaining="$(gh api rate_limit --jq '.resources.core.remaining')"
@@ -41,6 +54,18 @@ jobs:
             echo "::warning::Production deployment deferred: insufficient GitHub API capacity ($remaining remaining). Next hourly slot will retry."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
+            if [ "$EVENT_NAME" = workflow_run ]; then
+              # Confirm the exact validated head belongs to an open maintainer PR,
+              # not a bot Issue branch, a fork, or a superseded CI run.
+              case "$VALIDATED_BRANCH" in auto/*|main|'')
+                echo "ready=false" >> "$GITHUB_OUTPUT"
+                exit 0;; esac
+              matches="$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f base=main -f head="${GITHUB_REPOSITORY_OWNER}:${VALIDATED_BRANCH}" -F per_page=100 | jq --arg sha "$VALIDATED_HEAD" --arg repo "$GITHUB_REPOSITORY" '[.[] | select(.user.login == "hoangsvit" and .head.sha == $sha and .head.repo.full_name == $repo)] | length')"
+              if [ "$matches" -ne 1 ]; then
+                echo "ready=false" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
   deploy:

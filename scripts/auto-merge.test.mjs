@@ -694,7 +694,15 @@ test("API reserve and deployment coalescing retain a manual escape hatch",()=>{
   const pages=readFileSync(new URL("../.github/workflows/pages.yml",import.meta.url),"utf8");
   assert.match(pages,/cron: "50 \* \* \* \*"/);
   assert.match(pages,/workflow_dispatch:/);
-  assert.doesNotMatch(pages,/workflow_run:|pull_request_target:|^  push:/m);
+  assert.doesNotMatch(pages,/pull_request_target:|^  push:/m);
+  assert.match(pages,/workflow_run:/);
+  assert.match(pages,/github\.event\.workflow_run\.conclusion == 'success'/);
+  assert.match(pages,/github\.event\.workflow_run\.event == 'pull_request'/);
+  assert.match(pages,/github\.event\.workflow_run\.actor\.login == 'hoangsvit'/);
+  assert.match(pages,/github\.event\.workflow_run\.head_repository\.full_name == github\.repository/);
+  assert.match(pages,/auto\/\*\|main\|''/);
+  assert.match(pages,/\.user\.login == "hoangsvit" and \.head\.sha == \$sha and \.head\.repo\.full_name == \$repo/);
+  assert.match(pages,/-f state=open -f base=main/);
   assert.match(pages,/cancel-in-progress: false/);
   assert.ok(pages.indexOf("Check production API capacity")<pages.indexOf("Checkout trusted production source"));
   assert.doesNotMatch(pages,/node scripts\/requeue-blocked-duplicates\.mjs/);
