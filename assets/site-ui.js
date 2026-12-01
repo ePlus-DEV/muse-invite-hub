@@ -2,6 +2,46 @@
 (() => {
   "use strict";
 
+  const previewRoot = window.location?.pathname?.match(/^\/pr-preview\/pr-[1-9]\d*\//)?.[0];
+  const location = window.location;
+  let currentView;
+
+  // Mount before app.js binds its inputs, shuffle buttons and catalog state.
+  if (previewRoot && window.MusePreviewViews) {
+    const view = new URLSearchParams(location.search).get("view");
+    if (Object.hasOwn(window.MusePreviewViews, view)) {
+      currentView = view;
+      const layout = window.MusePreviewViews[view];
+      // This is checked-in, authored layout. Catalog entries are rendered by app.js.
+      document.getElementById("main-content").innerHTML = layout.main;
+      document.title = layout.title;
+      document.getElementById("landing-theme")?.remove();
+      document.getElementById("page-skeleton")?.remove();
+      document.documentElement.classList.remove("is-page-loading");
+    }
+  }
+
+  function linkPreviewViews() {
+    if (!previewRoot) return;
+    const routes = ["random", "directory", "contribute"];
+    for (const link of document.querySelectorAll("a[href]")) {
+      const target = new URL(link.href);
+      if (target.origin !== location.origin || !target.pathname.startsWith(previewRoot)) continue;
+      const route = target.pathname.slice(previewRoot.length).replace(/\/(?:index\.html)?$/, "");
+      if (!routes.includes(route)) continue;
+      target.pathname = previewRoot;
+      target.searchParams.set("view", route);
+      link.href = target.href;
+    }
+    if (currentView) {
+      const navigation = document.querySelector(".nav-links");
+      navigation?.querySelector('[aria-current="page"]')?.removeAttribute("aria-current");
+      navigation?.querySelector('a[href$="?view=' + currentView + '"]')?.setAttribute("aria-current", "page");
+      // The hosted <base> has no query; keep the skip link on the selected view.
+      document.querySelector('.skip-link')?.setAttribute("href", location.search + "#main-content");
+    }
+  }
+
   function initialize() {
     const about = document.getElementById("about");
     const aboutDisclosure = about?.querySelector("details.help-disclosure");
@@ -90,6 +130,11 @@
   </dialog>`;
       shareDialog = template.content?.firstElementChild || null;
       if (shareDialog) document.body.append(shareDialog);
+    }
+    linkPreviewViews();
+    if (location?.hash === "#codes" && document.getElementById("hero-title")) {
+      const directory = document.getElementById("codes");
+      if (directory) location.replace(directory.href);
     }
     if (shareDialog && typeof shareDialog.showModal === "function") {
       const openShare = () => { if (!shareDialog.open) shareDialog.showModal(); };

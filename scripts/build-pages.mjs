@@ -40,6 +40,11 @@ function copyTrusted(path) {
 for (const file of ["index.html", "404.html", ".nojekyll", "CNAME", "robots.txt", "sitemap.xml", "llms.txt", "assets", "data", "countries", "random", "directory", "contribute"]) {
   if (existsSync(file)) copyTrusted(file);
 }
+// Production serves the canonical route documents directly. The hosted PR
+// entry script is needed only in previews assembled from the branch source.
+const productionHome = join(output, "index.html");
+writeFileSync(productionHome, readFileSync(productionHome, "utf8")
+  .replace(/^  <script src="\.\/assets\/preview-views\.js" defer data-hosted-preview><\/script>\n/m, ""));
 for (const required of ["index.html", "404.html", "llms.txt", "assets/app.js", "assets/site-ui.js", "assets/styles.css", "assets/countries.js", "assets/countries.css", "data/world-countries.json", "countries/index.html", "random/index.html", "directory/index.html", "contribute/index.html", "data/invites.json"]) {
   if (!existsSync(join(output, required))) throw Error("Production output missing " + required);
 }

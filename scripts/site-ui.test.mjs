@@ -172,3 +172,44 @@ test("Footer layout, links and back-to-top button are shared by home/detail; SEO
   assert.match(css, /\.back-to-top\{position:fixed/);
   assert.match(css, /\.help-section\{[^}]*scroll-margin-top:90px/);
 });
+
+test("hosted PR links reload the preview entry and mount the selected canonical layout", () => {
+  const root = "https://muse.eplus.dev/pr-preview/pr-123/";
+  const layouts = read("assets/preview-views.js");
+  function open(url, loadLayouts = true) {
+    const window = { location: new URL(url) };
+    const main = { innerHTML: "landing" };
+    const links = ["random/", "directory/", "contribute/", "countries/", "codes/DPNIHH/",
+      "https://example.com/random/"].map(href => ({ href: new URL(href, root).href }));
+    const document = {
+      readyState: "complete",
+      documentElement: { classList: { remove() {} } },
+      getElementById: id => id === "main-content" ? main : null,
+      querySelector: () => null,
+      querySelectorAll: selector => selector === "a[href]" ? links : []
+    };
+    const context = { window, document, URL, URLSearchParams };
+    if (loadLayouts) runInNewContext(layouts, context);
+    runInNewContext(source, context);
+    return { links, main, title: document.title };
+  }
+  const landing = open(root);
+  assert.equal(landing.main.innerHTML, "landing");
+  for (const [index, name] of ["random", "directory", "contribute"].entries()) {
+    const link = landing.links[index].href;
+    assert.equal(link, root + "?view=" + name);
+    const view = open(link);
+    const page = read(name + "/index.html");
+    assert.equal(view.title, page.match(/<title>([^<]+)<\/title>/)[1]);
+    assert.equal(view.main.innerHTML, page.match(/<main id="main-content">([\s\S]*?)<\/main>/)[1]
+      .trim().replace(/\b(href|src)="\.\.\//g, '$1="./'));
+  }
+  assert.equal(landing.links[3].href, root + "countries/");
+  assert.equal(landing.links[4].href, root + "codes/DPNIHH/");
+  assert.equal(landing.links[5].href, "https://example.com/random/");
+  assert.equal(open(root + "countries/", false).links[0].href, root + "?view=random");
+  assert.equal(open(root + "?view=constructor").main.innerHTML, "landing");
+  assert.equal(open("https://muse.eplus.dev/?view=random").main.innerHTML, "landing");
+  assert.ok(home.indexOf("assets/preview-views.js") < home.indexOf("assets/site-ui.js"));
+  assert.ok(home.indexOf("assets/site-ui.js") < home.indexOf("assets/app.js"));
+});
