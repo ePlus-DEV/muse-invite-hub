@@ -26,7 +26,8 @@ test("all site page layouts retain current design and render the same native sha
     assert.match(html, /data-contribute-close aria-label="Close contribution choices"/);
   }
   assert.match(home,/<section class="overview container"/);
-  assert.match(home,/<section class="hero container"/);
+  assert.match(home,/<section class="hero container hero-shuffle"/);
+  assert.match(home,/id="invite-shuffle"/);
   assert.match(detail,/class="detail-code-panel detail-hero-unified"/);
   assert.match(detail,/class="detail-stats" aria-label="Invite quota information"/);
   assert.match(country, /class="country-disclaimer"/);
