@@ -178,6 +178,15 @@ jobs:
             if (metadata.detail_pages !== (preview.detail_pages ?? 0)) {
               throw Error('Mismatched deep-preview count #'+preview.number);
             }
+            for (const route of preview.static_routes || []) {
+              if (!["random","directory","contribute"].includes(route)) throw Error("Unexpected preview route");
+              const page = fs.readFileSync(path+route+'/index.html','utf8');
+              if (!page.includes('noindex,nofollow,noarchive') ||
+                  !page.includes('<base href="/pr-preview/pr-'+preview.number+'/'+route+'/">') ||
+                  !page.includes('muse-preview-head" content="'+preview.head_sha+'"')) {
+                throw Error("Incomplete nested preview "+route+" #"+preview.number);
+              }
+            }
             if (fs.existsSync(path+'countries/index.html')) {
               const country = fs.readFileSync(path+'countries/index.html','utf8');
               if (!country.includes('noindex,nofollow,noarchive') ||

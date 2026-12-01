@@ -91,3 +91,27 @@ test("legacy PR without detail script still receives the original homepage previ
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("trusted previews allow only the three new explicit nested invite routes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "muse-invite-routes-"));
+  const routes = ["random", "directory", "contribute"];
+  try {
+    const source = new Map([
+      ["index.html", Buffer.from("<html><head><title>Home</title></head><body>Home</body></html>")],
+      ["assets/app.js", Buffer.from("console.log('preview')")],
+      ["assets/styles.css", Buffer.from("body{}")],
+      ["data/invites.json", Buffer.from("[]")],
+      ...routes.map(route=>[route+"/index.html",Buffer.from('<html><head><meta name="muse-page" content="'+route+'"><link rel="canonical" href="https://muse.eplus.dev/'+route+'/"></head><body>'+route+'</body></html>')])
+    ]);
+    const meta=buildPreview({files:[...source.keys()],readFile:p=>source.get(p),dest:dir,number:123,sha:"a".repeat(40),origin:"https://muse.eplus.dev"});
+    assert.deepEqual(meta.static_routes,routes);
+    for(const route of routes){
+      const page=readFileSync(join(dir,route,"index.html"),"utf8");
+      assert.ok(page.includes('<base href="/pr-preview/pr-123/'+route+'/">'));
+      assert.ok(page.includes("noindex,nofollow,noarchive"));
+      assert.doesNotMatch(page,/rel="canonical"/);
+      assert.equal(isSafeSiteFile(route+"/other.html"),false);
+      assert.equal(isSafeSiteFile(route+"/../index.html"),false);
+    }
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+});

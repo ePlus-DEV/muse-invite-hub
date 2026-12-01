@@ -61,6 +61,19 @@ async function verifyLive(record) {
       if (meta.detail_pages !== (record.detail_pages ?? 0)) {
         throw Error("Preview detail count did not match published manifest");
       }
+      const routes=record.static_routes || [];
+      if (JSON.stringify(meta.static_routes || [])!==JSON.stringify(routes)) throw Error("Static preview route mismatch");
+      for (const route of routes) {
+        if (!["random","directory","contribute"].includes(route)) throw Error("Unexpected preview route");
+        for (const path of [route+"/",route+"/index.html"]) {
+          const response=await fetch(root+path+suffix,{cache:"no-store",signal:AbortSignal.timeout(12000)});
+          if(!response.ok)throw Error("Nested preview "+path+" HTTP "+response.status);
+          const page=await response.text();
+          if(!page.includes('name="muse-page" content="'+route+'"') ||
+             !page.includes('muse-preview-head" content="'+record.head_sha+'"') ||
+             !page.includes("noindex,nofollow,noarchive"))throw Error("Wrong nested preview "+route);
+        }
+      }
       if (meta.detail_pages > 0) {
         if (meta.detail_pages !== list.length) throw Error("Missing rendered detail pages");
         const featured = list.find(item => item.featured === true) || list[0];

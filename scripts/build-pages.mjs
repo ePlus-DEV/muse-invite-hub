@@ -190,6 +190,7 @@ for (const pr of (offline ? [] : await listOpenPRs()).slice(0, MAX_PREVIEWS)) {
     if (existsSync(feedbackPath)) copyFileSync(feedbackPath,
       join(dest,"data","feedback-counts.json"));
     record.detail_pages = built.detail_pages;
+    record.static_routes = built.static_routes;
     stampSiteAssets(dest); // Hash each preview against its own PR asset bytes.
     // Parse JavaScript but never execute scripts from the untrusted PR ref.
     const syntax = spawnSync(process.execPath, ["--check", join(dest, "assets/app.js")],
