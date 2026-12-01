@@ -653,3 +653,12 @@ test("unknown GitHub mergeability is polled, real conflicts remain blocked",asyn
   assert.equal(unknown.mergeable,null);
   assert.equal(reads,4);
 });
+
+
+test("CI completion targets only the validated head and bot sync avoids duplicate dispatch",()=>{
+  const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
+  assert.match(workflow,/!validatedHead \|\| pr\.head\.sha === validatedHead/);
+  assert.match(workflow,/github\.event\.workflow_run\.conclusion == 'success'/);
+  assert.match(workflow,/botSynced = true/);
+  assert.match(workflow,/if \(botSynced\) break;/);
+});
