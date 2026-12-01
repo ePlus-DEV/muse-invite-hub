@@ -9,7 +9,11 @@ const detail = '<!doctype html><html><head><title>DPNIHH Muse Invite Code | Muse
 const country = '<!doctype html><title>Muse Country Availability Map | Muse Invite Hub</title>' +
   '<link rel="canonical" href="' + root + '/countries/"><link href="../assets/countries.css"><script src="../assets/countries.js"></script>';
 const geo = JSON.stringify({type:"FeatureCollection",features:["US","CA","JP","MX"].map(code => ({code,geometry:{type:"Polygon",coordinates:[]}}))});
+const routes = ["random","directory","contribute"];
+const routeMap=Object.fromEntries(routes.flatMap(route=>["/"+route+"/","/"+route+"/index.html"].map(path=>[path,'<meta name="muse-page" content="'+route+'"><link rel="canonical" href="'+root+'/'+route+'/"><link href="../assets/styles.css">'])));
+const routeSitemap=routes.map(route=>"<url><loc>"+root+"/"+route+"/</loc></url>").join("");
 const pages = {
+  ...routeMap,
   "/countries/": country,
   "/countries/index.html": country,
   "/assets/countries.js": "const places = document.getElementById('map-markers');",
@@ -22,7 +26,7 @@ const pages = {
   "/assets/detail.js": 'document.getElementById("detail-copy")',
   "/assets/social-preview.png": "a".repeat(600),
   "/llms.txt": "# Muse Invite Hub\n\nThis is not a live code-validity feed.\n\n- [Home](" + root + "/): Browse codes.\n",
-  "/sitemap.xml": "<url><loc>" + root + "/countries/</loc></url><url><loc>" + root + "/codes/DPNIHH/</loc></url>",
+  "/sitemap.xml": routeSitemap+"<url><loc>" + root + "/countries/</loc></url><url><loc>" + root + "/codes/DPNIHH/</loc></url>",
   "/404.html": '<meta name="robots" content="noindex,nofollow,noarchive"><script id="muse-preview-fallback">window.location.replace</script>'
 };
 function mockGet(overrides = {}) {
@@ -35,7 +39,7 @@ function mockGet(overrides = {}) {
 }
 test("verifies production directory route, explicit HTML, JS/CSS and sitemap", async () => {
   const result = await probeProduction({get:mockGet()});
-  assert.deepEqual(result, {checked:14,detailPath:"/codes/DPNIHH/"});
+  assert.deepEqual(result, {checked:20,detailPath:"/codes/DPNIHH/"});
 });
 test("still accepts non-versioned relative detail assets", async () => {
   const plain = detail.replaceAll("?v=abc123def456", "");
@@ -43,7 +47,7 @@ test("still accepts non-versioned relative detail assets", async () => {
     "/codes/DPNIHH/":plain,
     "/codes/DPNIHH/index.html":plain
   })});
-  assert.equal(result.checked,14);
+  assert.equal(result.checked,20);
 });
 test("rejects incorrect detail asset paths even when files exist", async () => {
   const broken = detail.replaceAll("../../assets/", "/assets/");
@@ -73,14 +77,14 @@ test("fails if detail is noindex or sitemap lacks the page", async () => {
   // Using <urlset/> now fails the earlier country-map validation instead.
   await assert.rejects(
     probeProduction({get:mockGet({"/sitemap.xml":
-      "<url><loc>" + root + "/countries/</loc></url>"})}),
+      routeSitemap+"<url><loc>" + root + "/countries/</loc></url>"})}),
     /missing indexable detail URL/
   );
 });
 test("fails if the sitemap omits the country map but includes the code detail", async () => {
   await assert.rejects(
     probeProduction({get:mockGet({"/sitemap.xml":
-      "<url><loc>" + root + "/codes/DPNIHH/</loc></url>"})}),
+      routeSitemap+"<url><loc>" + root + "/codes/DPNIHH/</loc></url>"})}),
     /missing indexable country map URL/
   );
 });

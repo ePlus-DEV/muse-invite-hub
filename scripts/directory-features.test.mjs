@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 const features = require("../assets/directory-features.js");
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const home = read("index.html");
+const directory = read("directory/index.html");
 const app = read("assets/app.js");
 const detailJs = read("assets/detail.js");
 const form = read(".github/ISSUE_TEMPLATE/report-code.yml");
@@ -76,7 +77,7 @@ test("quota update badge displays recorded revisions, not click counts", () => {
   assert.match(app,/const tracked = Number\.isSafeInteger\(item\.quotaUpdateCount\)/);
   assert.match(app,/const baseline = Number\.isSafeInteger\(quotaUpdateBaselines\[item\.code\]\)/);
   assert.match(app,/const updates = tracked \+ baseline/);
-  assert.match(app,/fetch\("\.\/data\/quota-update-baseline\.json"/);
+  assert.match(app,/fetch\(sitePrefix \+ "data\/quota-update-baseline\.json"/);
   assert.match(app,/Number\.isSafeInteger\(updates\) && updates > 0/);
   assert.match(app,/updates > 99 \? "99\+" : String\(updates\)/);
   assert.match(app,/counter\.setAttribute\("aria-hidden", "true"\)/);
@@ -88,7 +89,7 @@ test("quota update badge displays recorded revisions, not click counts", () => {
 
 test("feedback report counts render only from the trusted published GitHub snapshot", () => {
   const css=read("assets/styles.css");
-  assert.match(app,/fetch\("\.\/data\/feedback-counts\.json"/);
+  assert.match(app,/fetch\(sitePrefix \+ "data\/feedback-counts\.json"/);
   assert.match(app,/const summary = feedbackCounts\?\.\[item\.code\]/);
   assert.match(app,/Number\.isSafeInteger\(total\) && total >= 0/);
   assert.match(app,/counter\.setAttribute\("aria-hidden", "true"\)/);
@@ -112,7 +113,7 @@ test("compact card controls have smaller desktop proportions without shrinking m
   }
   assert.match(css,/\.container\{max-width:1200px;margin-inline:auto;padding-inline:30px\}/);
   assert.match(home,/<section class="overview container" aria-label="Community statistics">/);
-  assert.match(home,/<section class="directory container" id="codes"/);
+  assert.match(directory,/<section class="directory container" id="codes"/);
   assert.doesNotMatch(css,/\.directory\.container\s*\{\s*max-width:/);
   assert.doesNotMatch(css,/\.overview\.container\s*\{\s*max-width:/);
   assert.match(css,/@media\(min-width:1081px\) and \(max-width:1279px\)\{\.cards-grid\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}\}/);
@@ -180,8 +181,8 @@ test("saved codes parse safely and remain scoped to the browser", () => {
   assert.match(app, /window\.addEventListener\("storage"/);
   assert.match(app, /sourceFilter === "saved" \? savedCodes\.has\(item\.code\)/);
   assert.match(app, /savedFilter\.focus\(\)/);
-  assert.match(home, /id="saved-filter"/);
-  assert.match(home, /id="saved-count"/);
+  assert.match(directory, /id="saved-filter"/);
+  assert.match(directory, /id="saved-count"/);
   assert.match(read("assets/styles.css"), /\.card-save\[aria-pressed="true"\]/);
 });
 
@@ -201,9 +202,9 @@ test("recently updated sorting uses recorded dates, not invented live status", (
     ["DDDD44", "AAAA11", "CCCC33", "BBBB22"]);
   assert.deepEqual(sample.slice().sort((a,b)=>features.compareCodes(a,b,"oldest")).map(x=>x.code),
     ["DDDD44", "BBBB22", "CCCC33", "AAAA11"]);
-  assert.equal((home.match(/role="menuitemradio"/g) || []).length, 4);
-  assert.match(home, /data-sort="updated" aria-checked="false"/);
-  assert.match(home, /data-sort="newest" aria-checked="true"/);
+  assert.equal((directory.match(/role="menuitemradio"/g) || []).length, 4);
+  assert.match(directory, /data-sort="updated" aria-checked="false"/);
+  assert.match(directory, /data-sort="newest" aria-checked="true"/);
   assert.match(app, /features\.compareCodes\(a, b, sortValue\)/);
 });
 
@@ -254,9 +255,9 @@ test("homepage and detail load helpers before existing scripts without altering 
 test("contextual tooltips cover saved, quick feedback, copy, details and recently updated", () => {
   const css = read("assets/styles.css");
   const helper = read("assets/directory-features.js");
-  assert.match(home, /id="saved-filter"[^>]*data-tooltip="Show bookmarked codes/);
-  assert.match(home, /data-sort="updated"[^>]*data-tooltip="Latest recorded listing/);
-  assert.match(home, /id="sort-trigger"[^>]*data-tooltip="Sort the directory/);
+  assert.match(directory, /id="saved-filter"[^>]*data-tooltip="Show bookmarked codes/);
+  assert.match(directory, /data-sort="updated"[^>]*data-tooltip="Latest recorded listing/);
+  assert.match(directory, /id="sort-trigger"[^>]*data-tooltip="Sort the directory/);
   assert.match(app, /button\.dataset\.tooltip = saved \?/);
   assert.match(app, /copy\.dataset\.tooltip = "Copy this code/);
   assert.match(app, /details\.dataset\.tooltip = "See the source/);
@@ -495,4 +496,35 @@ test("browser feedback and local bookmarks reject bad-length or hyphenated Muse 
     assert.equal(features.issueNumberFor({[bad]:14},bad),null);
   }
   assert.equal(features.issueNumberFor({ABC123:14},"ABC123"),14);
+});
+
+test("exhaustion requires an explicit valid dated zero report and never the default", () => {
+  const full = {code:"TEST01",reportedCapacity:30,reportedUses:30,usageReportedAt:"2026-12-01",featured:true};
+  const remaining = {code:"TEST02",reportedRemaining:0,usageReportedAt:"2026-12-01"};
+  const unknown = {code:"TEST03",featured:true};
+  for (const item of [full,remaining]) {
+    assert.equal(features.isReportedExhausted(item),true);
+    assert.equal(features.matchesAvailability(item,"not-exhausted"),false);
+    assert.equal(features.matchesAvailability(item,"exhausted"),true);
+    assert.equal(features.matchesAvailability(item,"all"),true);
+  }
+  for (const item of [unknown,{...full,usageReportedAt:undefined},{...remaining,usageReportedAt:"2026-02-30"},{...remaining,reportedUses:0},{...full,reportedUses:29}]) {
+    assert.equal(features.isReportedExhausted(item),false);
+    assert.equal(features.matchesAvailability(item,"not-exhausted"),true);
+  }
+  assert.ok(features.compareCodes(full,unknown,"newest")>0);
+  assert.ok(features.compareCodes(unknown,full,"code")<0);
+});
+test("directory exposes separate exhaustion filter without replacing source filters", () => {
+  assert.match(directory,/data-availability="not-exhausted" aria-pressed="true"/);
+  assert.match(directory,/data-availability="exhausted"/);
+  assert.match(app,/features.matchesAvailability\(item, availabilityFilter\)/);
+});
+
+test("landing shows only one dynamic editorial pin; directory controls remain separate", () => {
+  assert.match(home,/id="home-pinned-invite"[^>]*hidden/);
+  assert.match(app,/entry.featured===true[\s\S]*?!features.isReportedExhausted\(entry\)/);
+  assert.match(app,/panel.hidden=!item/);
+  assert.doesNotMatch(home,/id="code-grid"/);
+  assert.match(directory,/id="code-grid"/);
 });

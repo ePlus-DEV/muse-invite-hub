@@ -9,17 +9,20 @@
     "unverified": { label: "Unverified", description: "Shared by the community; no confirmed redemption feedback." },
     "reported-not-working": { label: "Reported not working", description: "A community member reported a redemption problem." }
   };
+  const sitePrefix = document.querySelector('meta[name="muse-page"]') ? "../" : "./";
   const grid = document.getElementById("code-grid");
   const searchInput = document.getElementById("code-search");
   const sortTrigger = document.getElementById("sort-trigger");
   const sortMenu = document.getElementById("sort-menu");
   const sortCurrent = document.getElementById("sort-current");
-  const sortOptions = [...sortMenu.querySelectorAll(".sort-option")];
+  const sortOptions = [...(sortMenu?.querySelectorAll(".sort-option") || [])];
   let sortValue = "newest";
   const sourceFilters = [...document.querySelectorAll(".source-filter, .saved-filter")];
   const savedFilter = document.getElementById("saved-filter");
   const savedCount = document.getElementById("saved-count");
   let sourceFilter = "all";
+  let availabilityFilter = "not-exhausted";
+  const availabilityFilters = [...document.querySelectorAll(".availability-filter")];
   const resultCount = document.getElementById("result-count");
   const more = document.getElementById("directory-more");
   const moreButton = document.getElementById("load-more-codes");
@@ -81,7 +84,7 @@
       document.createTextNode(label));
   }
   function syncCopiedCards() {
-    grid.querySelectorAll(".code-card").forEach(updateCopiedCard);
+    grid?.querySelectorAll(".code-card").forEach(updateCopiedCard);
   }
 
   function updateSaveButton(button) {
@@ -97,8 +100,8 @@
     button.replaceChildren(icon(saved ? "fa-solid fa-bookmark" : "fa-regular fa-bookmark"));
   }
   function syncSavedUi() {
-    savedCount.textContent = String(codes.filter(item => savedCodes.has(item.code)).length);
-    grid.querySelectorAll(".card-save").forEach(updateSaveButton);
+    if (savedCount) savedCount.textContent = String(codes.filter(item => savedCodes.has(item.code)).length);
+    grid?.querySelectorAll(".card-save").forEach(updateSaveButton);
   }
   function toggleSaved(code) {
     if (savedCodes.has(code)) savedCodes.delete(code);
@@ -114,6 +117,7 @@
       persisted = false;
     }
     syncSavedUi();
+    document.dispatchEvent(new Event("muse:saved-codes-changed"));
     if (sourceFilter === "saved") {
       render(true);
       savedFilter.focus();
@@ -183,6 +187,22 @@
     const target = document.getElementById(id);
     if (target) target.textContent = value;
   }
+  function renderHomePin() {
+    const panel=document.getElementById("home-pinned-invite");
+    if (!panel) return;
+    const item=codes.find(entry=>entry.featured===true &&
+      entry.status!=="reported-not-working" &&
+      !features.isReportedExhausted(entry) &&
+      /^[A-Z0-9]{6}$/.test(entry.code));
+    panel.hidden=!item;
+    if (!item) return;
+    const quota=reportedRemaining(item);
+    const source=sourceInfo(item);
+    setStat("home-pinned-code",item.code);
+    setStat("home-pinned-status", (source.handle ? source.platform+" · @"+source.handle : source.platform) +
+      (quota && quota.basis!=="default" ? " · "+quota.remaining+" remaining (reported "+quota.date+", not live)" : " · Availability unconfirmed"));
+    document.getElementById("home-pinned-link").href=sitePrefix+"codes/"+encodeURIComponent(item.code)+"/";
+  }
   function updateStats() {
     if (loadFailed) {
       ["stat-total", "stat-contributors", "stat-reported", "stat-tokens"].forEach(id => setStat(id, "—"));
@@ -219,7 +239,7 @@
     input.remove();
     return copied;
   }
-  async function copyCode(value, button) {
+  async function copyCode(value, button, { managedLabel = false } = {}) {
     try {
       if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText(value);
@@ -233,10 +253,11 @@
       if (stored) copiedCodes = new Set(stored);
       else copiedCodes.add(value);
       syncCopiedCards();
-      button.replaceChildren(icon("fa-solid fa-check"), document.createTextNode(" Copied!"));
+      document.dispatchEvent(new Event("muse:copied-codes-changed"));
+      if (!managedLabel) button.replaceChildren(icon("fa-solid fa-check"), document.createTextNode(" Copied!"));
       announcer.textContent = "Copied " + value + " on this device. This does not confirm Muse redemption.";
     } catch {
-      button.replaceChildren(icon("fa-solid fa-xmark"), document.createTextNode(" Copy failed"));
+      if (!managedLabel) button.replaceChildren(icon("fa-solid fa-xmark"), document.createTextNode(" Copy failed"));
       announcer.textContent = "Unable to copy automatically. Open details to select the code.";
     }
     window.setTimeout(() => {
@@ -288,16 +309,201 @@
       icon: "fa-brands fa-github"
     };
   }
+
+  // Reveal only after an explicit user gesture. The directory catalog is the
+  // sole source of real codes; rolling characters are decorative, not invites.
+  function initShuffle() {
+    const panel=document.getElementById("invite-shuffle");
+    if(!panel) return;
+    const byId=id=>document.getElementById(id);
+    const trigger=byId("shuffle-trigger"),state=byId("shuffle-state"),
+      hint=byId("shuffle-hint"),result=byId("shuffle-result"),
+      save=byId("shuffle-save"),copy=byId("shuffle-copy"),
+      historyList=byId("shuffle-history-list"),clear=byId("shuffle-clear"),
+      storageNote=byId("shuffle-storage-note");
+    const slots=[...byId("shuffle-slots").children];
+    let history=[],current=null,busy=false,storageAvailable=true;
+    const seen=new Set();
+    try {history=features.parseShuffleHistory(window.localStorage.getItem(features.SHUFFLE_STORAGE_KEY));}
+    catch {storageAvailable=false;storageNote.hidden=false;}
+    const contributor=item=>{
+      const source=sourceInfo(item);
+      return {source,name:source.handle?(source.group?"Group: ":"@")+source.handle:
+        source.url?"Source reference":"Community contributor"};
+    };
+    function persist() {
+      try {
+        window.localStorage.setItem(features.SHUFFLE_STORAGE_KEY,JSON.stringify(history));
+        storageAvailable=true;
+      } catch {storageAvailable=false;}
+      storageNote.hidden=storageAvailable;
+    }
+    function syncCopy(button,code) {
+      const copied=copiedCodes.has(code);
+      button.classList.toggle("shuffle-copied",copied);
+      button.replaceChildren(icon(copied?"fa-solid fa-check":"fa-regular fa-copy"),
+        document.createTextNode(copied?" Copied":" Copy code"));
+      button.setAttribute("aria-label",(copied?"Copy again ":"Copy invite code ")+code);
+    }
+    function syncCurrent(){
+      if(!current||busy)return;
+      updateSaveButton(save);
+      syncCopy(copy,current.code);
+    }
+    function syncHistoryCopyButtons() {
+      historyList.querySelectorAll(".shuffle-history-copy").forEach(button =>
+        syncCopy(button,button.dataset.code));
+    }
+    function renderHistory() {
+      byId("shuffle-history-count").textContent=String(history.length);
+      byId("shuffle-history-empty").hidden=history.length>0;
+      clear.disabled=!history.length;
+      historyList.replaceChildren();
+      for(const entry of history){
+        const item=codes.find(row=>row.code===entry.code);
+        const row=el("li","shuffle-history-row");
+        const info=el("div","shuffle-history-info");
+        const title=el(item?"a":"span","shuffle-history-code",entry.code);
+        if(item)title.href=sitePrefix + "codes/"+encodeURIComponent(entry.code)+"/";
+        const when=el("time","shuffle-history-time");
+        when.dateTime=new Date(entry.at).toISOString();
+        when.textContent=new Date(entry.at).toLocaleString();
+        info.append(title,el("span","shuffle-history-source",item?
+          contributor(item).name+" · "+sourceInfo(item).platform:"No longer in the current directory"),when);
+        row.append(info);
+        if(item){
+          const btn=el("button","button button-outlined shuffle-history-copy");
+          btn.type="button";
+          btn.dataset.code=item.code;
+          syncCopy(btn,item.code);
+          btn.addEventListener("click",async()=>{
+            await copyCode(item.code,btn,{managedLabel:true});
+            syncHistoryCopyButtons();
+            syncCurrent();
+          });
+          row.append(btn);
+        }
+        historyList.append(row);
+      }
+    }
+    function reveal(item) {
+      current=item;
+      seen.add(item.code);
+      // Store only the code and time, never tokens, private user IDs or profile data.
+      if(storageAvailable){
+        try {history=features.parseShuffleHistory(window.localStorage.getItem(features.SHUFFLE_STORAGE_KEY));}
+        catch {storageAvailable=false;}
+      }
+      history=features.appendShuffleHistory(history,item.code);
+      persist();
+      slots.forEach((slot,i)=>{slot.textContent=item.code[i];slot.classList.remove("is-rolling");});
+      const {source,name}=contributor(item);
+      const author=byId("shuffle-author");
+      if(source.url){
+        const link=el("a","shuffle-author-link",name);
+        link.href=source.url;link.target="_blank";link.rel="noopener noreferrer";
+        author.replaceChildren(link);
+      }else author.textContent=name;
+      byId("shuffle-avatar").replaceChildren(icon(source.icon));
+      byId("shuffle-source").textContent=source.platform+" · Community shared";
+      const status=STATUS[item.status]||STATUS.unverified;
+      const badge=byId("shuffle-status");
+      badge.className="status-badge status-"+item.status;
+      badge.textContent=status.label;
+      badge.title=status.description;
+      const quota=reportedRemaining(item);
+      byId("shuffle-quota").textContent=quota && quota.basis!=="default"
+        ? quota.remaining+" reported remaining · "+(quota.date||"Date unknown")+" · Not live"
+        : "Remaining invites not confirmed · Not live";
+      save.dataset.code=item.code;
+      byId("shuffle-detail").href=sitePrefix + "codes/"+encodeURIComponent(item.code)+"/";
+      busy=false;
+      result.hidden=false;
+      trigger.disabled=false;
+      trigger.querySelector("span").textContent="Shuffle again";
+      state.textContent="Invitation revealed: "+item.code;
+      hint.textContent="Community shared. Redemption is not guaranteed.";
+      syncCurrent();
+      renderHistory();
+    }
+    trigger.addEventListener("click",()=>{
+      if(busy||loadFailed)return;
+      const pool=features.eligibleShuffleCodes(codes,reportedRemaining);
+      if(pool.length && pool.every(item=>seen.has(item.code)))seen.clear();
+      const item=features.selectShuffleCode(pool,{sourceOf:sourceInfo,remainingOf:reportedRemaining,
+        seen,previous:current?.code});
+      if(!item){
+        state.textContent="No eligible invitations available";
+        hint.textContent="Browse the directory or check back later.";
+        return;
+      }
+      busy=true;
+      trigger.disabled=true;
+      result.hidden=true;
+      trigger.querySelector("span").textContent="Revealing…";
+      state.textContent="Discovering your invitation";
+      hint.textContent="Selecting a community-shared code…";
+      if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){reveal(item);return;}
+      const chars="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+      slots.forEach((slot,i)=>{
+        slot.classList.add("is-rolling");
+        const interval=window.setInterval(()=>{
+          slot.textContent=chars[Math.floor(Math.random()*chars.length)];
+        },65);
+        window.setTimeout(()=>{
+          window.clearInterval(interval);
+          slot.textContent=item.code[i];
+          slot.classList.remove("is-rolling");
+          if(i===slots.length-1)reveal(item);
+        },650+i*180);
+      });
+    });
+    copy.addEventListener("click",async()=>{
+      if(!current||busy)return;
+      const value=current.code;
+      await copyCode(value,copy,{managedLabel:true});
+      syncCurrent();
+      syncHistoryCopyButtons();
+    });
+    save.addEventListener("click",()=>{
+      if(!current||busy)return;
+      toggleSaved(current.code);syncCurrent();
+    });
+    clear.addEventListener("click",()=>{
+      history=[];persist();renderHistory();
+      announcer.textContent="Shuffle history cleared on this device.";
+    });
+    window.addEventListener("storage",event=>{
+      if(event.key===features.SHUFFLE_STORAGE_KEY||event.key===null){
+        history=features.parseShuffleHistory(event.key===null?null:event.newValue);
+        renderHistory();
+      }
+      if([features.STORAGE_KEY,features.COPIED_STORAGE_KEY,null].includes(event.key)){
+        syncCurrent();syncHistoryCopyButtons();
+      }
+    });
+    document.addEventListener("muse:copied-codes-changed",()=>{syncCurrent();syncHistoryCopyButtons();});
+    document.addEventListener("muse:saved-codes-changed",syncCurrent);
+    renderHistory();
+    trigger.disabled=loadFailed||!features.eligibleShuffleCodes(codes,reportedRemaining).length;
+    if(trigger.disabled){
+      state.textContent=loadFailed?"Invitations could not load":"No eligible invitations available";
+      hint.textContent=loadFailed?"Refresh the page to try again.":"Browse all codes below.";
+    }
+  }
+
   function createCard(item) {
     const status = STATUS[item.status] || STATUS.unverified;
-    const featured = item.featured === true;
-    const ownerConfirmed = featured && item.ownerConfirmed === true;
+    const exhausted = features.isReportedExhausted(item);
+    const featured = item.featured === true && !exhausted;
+    const ownerConfirmed = item.ownerConfirmed === true;
     const card = el("article", featured ? "code-card code-card-featured" : "code-card");
     card.dataset.code = item.code;
+    if (exhausted) card.classList.add("code-card-exhausted");
     const head = el("div", "card-topline");
     const name = el("h3", "code-value");
     const codeLink = el("a", "code-link", item.code);
-    codeLink.href = "./codes/" + encodeURIComponent(item.code) + "/";
+    codeLink.href = sitePrefix + "codes/" + encodeURIComponent(item.code) + "/";
     codeLink.setAttribute("aria-label", "Details for Muse invite code " + item.code);
     name.append(codeLink);
     const badge = el("span", "status-badge " +
@@ -343,7 +549,7 @@
     const info = el("div", "card-facts");
     const remaining = reportedRemaining(item);
     const amount = el("p", "card-availability");
-    const availability = remaining
+    const availability = exhausted ? "0 remaining · Exhausted (reported)" : remaining
       ? remaining.remaining.toLocaleString("en-US") +
           (remaining.total === null ? "" : " / " + remaining.total.toLocaleString("en-US")) +
           (remaining.basis==="default"
@@ -389,7 +595,7 @@
     const details = el("a", "card-utility-link card-detail-link");
     details.dataset.tooltip = "See the source, report date and details for this code.";
     details.setAttribute("aria-label", "View details for Muse invite code " + item.code);
-    details.href = "./codes/" + encodeURIComponent(item.code) + "/";
+    details.href = sitePrefix + "codes/" + encodeURIComponent(item.code) + "/";
     details.append(icon("fa-solid fa-circle-info"));
     const report = el("a", "card-utility-link card-feedback-link");
     report.setAttribute("aria-label", "Give feedback on Muse invite code " + item.code);
@@ -477,6 +683,7 @@
     if (resetLimit) displayLimit = PAGE_SIZE;
     const q = searchInput.value.trim().toLowerCase();
     const visible = codes.filter(item =>
+      features.matchesAvailability(item, availabilityFilter) &&
       (sourceFilter === "all" ||
        (sourceFilter === "saved" ? savedCodes.has(item.code) :
         sourceInfo(item).key === sourceFilter)) &&
@@ -507,21 +714,22 @@
         codes.length === 0 ? "No invite codes have been published yet." :
         sourceFilter === "saved" && savedCodes.size === 0 ?
         "Use the bookmark icon on a code to save it on this device." :
-        "Try another search term or source filter. Saved codes stay only in this browser.";
+        "Try another search term, source or availability filter. Saved codes stay only in this browser.";
     }
   }
   async function initialize() {
     const controller = new AbortController();
     const requestTimeout = window.setTimeout(() => controller.abort(), 7500);
     try {
-      const response = await fetch("./data/invites.json", { cache: "no-store", signal: controller.signal });
+      const response = await fetch(sitePrefix + "data/invites.json", { cache: "no-store", signal: controller.signal });
       if (!response.ok) throw Error("HTTP " + response.status);
       const list = await response.json();
       if (!Array.isArray(list)) throw Error("Invite catalog must be an array");
       codes = list.filter(item => item && typeof item.code === "string" &&
         typeof item.addedAt === "string" && Object.hasOwn(STATUS, item.status));
+      if (grid) {
       try {
-        const mapResponse = await fetch("./data/code-issues.json",
+        const mapResponse = await fetch(sitePrefix + "data/code-issues.json",
           { cache: "no-store", signal: controller.signal });
         if (!mapResponse.ok) throw Error("Issue map HTTP " + mapResponse.status);
         const received = await mapResponse.json();
@@ -533,7 +741,7 @@
         console.warn("Canonical issue links unavailable:", error);
       }
       try {
-        const baselineResponse = await fetch("./data/quota-update-baseline.json",
+        const baselineResponse = await fetch(sitePrefix + "data/quota-update-baseline.json",
           {cache:"no-store",signal:controller.signal});
         if (!baselineResponse.ok) throw Error("Quota history unavailable");
         const baseline = await baselineResponse.json();
@@ -545,7 +753,7 @@
         quotaUpdateBaselines = {};
       }
       try {
-        const feedbackResponse = await fetch("./data/feedback-counts.json",
+        const feedbackResponse = await fetch(sitePrefix + "data/feedback-counts.json",
           {cache:"no-store",signal:controller.signal});
         if (!feedbackResponse.ok) throw Error("Feedback totals unavailable");
         const snapshot = await feedbackResponse.json();
@@ -558,6 +766,7 @@
         // Missing/incomplete GitHub snapshots must not be rendered as fake zero votes.
         feedbackCounts = null;
       }
+      }
     } catch (error) {
       console.error("Could not load invite directory:", error);
       loadFailed = true;
@@ -566,11 +775,24 @@
       window.clearTimeout(requestTimeout);
     }
     updateStats();
+    setStat("exhausted-count", String(codes.filter(features.isReportedExhausted).length));
+    renderHomePin();
     syncSavedUi();
-    render();
+    if (grid) render();
+    initShuffle();
     document.documentElement.classList.remove("is-page-loading");
   }
-  searchInput.addEventListener("input", () => render(true));
+  searchInput?.addEventListener("input", () => render(true));
+  for (const button of availabilityFilters) {
+    button.addEventListener("click", () => {
+      availabilityFilter = button.dataset.availability;
+      for (const entry of availabilityFilters) {
+        entry.setAttribute("aria-pressed", String(entry === button));
+        entry.classList.toggle("is-active", entry === button);
+      }
+      if (grid) render(true);
+    });
+  }
   for (const button of sourceFilters) {
     button.addEventListener("click", () => {
       sourceFilter = button.dataset.source;
@@ -603,17 +825,17 @@
     sortTrigger.setAttribute("aria-expanded", "true");
     sortOptions[Math.max(0, index)].focus();
   }
-  sortTrigger.addEventListener("click", () => {
+  sortTrigger?.addEventListener("click", () => {
     if (sortMenu.hidden) openSortMenu();
     else closeSortMenu(true);
   });
-  sortTrigger.addEventListener("keydown", event => {
+  sortTrigger?.addEventListener("keydown", event => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       openSortMenu(event.key === "ArrowDown" ? 0 : sortOptions.length - 1);
     }
   });
-  sortMenu.addEventListener("click", event => {
+  sortMenu?.addEventListener("click", event => {
     const option = event.target.closest(".sort-option");
     if (!option || !sortMenu.contains(option)) return;
     sortValue = option.dataset.sort;
@@ -628,7 +850,7 @@
     features.enableTooltips()?.hide();
     render(true);
   });
-  sortMenu.addEventListener("keydown", event => {
+  sortMenu?.addEventListener("keydown", event => {
     const index = sortOptions.indexOf(document.activeElement);
     let next = index;
     if (event.key === "ArrowDown") next = (index + 1) % sortOptions.length;
@@ -647,9 +869,9 @@
     sortOptions[next].focus();
   });
   document.addEventListener("pointerdown", event => {
-    if (!sortTrigger.parentElement.contains(event.target)) closeSortMenu();
+    if (sortTrigger && !sortTrigger.parentElement.contains(event.target)) closeSortMenu();
   });
-  moreButton.addEventListener("click", () => {
+  moreButton?.addEventListener("click", () => {
     const previousCount = grid.children.length;
     displayLimit += PAGE_SIZE;
     render();
@@ -661,12 +883,12 @@
     announcer.textContent = "Loaded more invite codes.";
   });
   document.addEventListener("keydown", event => {
-    if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey &&
+    if (searchInput && event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey &&
       !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
       event.preventDefault();
       searchInput.focus();
     }
-    if (event.key === "Escape" && document.activeElement === searchInput) searchInput.blur();
+    if (searchInput && event.key === "Escape" && document.activeElement === searchInput) searchInput.blur();
   });
   initialize();
 })();

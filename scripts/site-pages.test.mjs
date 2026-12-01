@@ -121,7 +121,7 @@ test("detail visual restructure keeps SEO metadata, readable links and structure
   assert.ok(graph.some(e=>e["@type"]==="WebPage" && e.url==="https://muse.eplus.dev/codes/DPNIHH/"));
   assert.ok(graph.some(e=>e["@type"]==="BreadcrumbList" &&
     e.itemListElement.length===3));
-  assert.match(html, /href="\.\.\/\.\.\/#codes"/);
+  assert.match(html, /href="\.\.\/\.\.\/directory\/"/);
   assert.match(html, /href="https:\/\/muse.ai\/invite\/DPNIHH"/);
   assert.match(html, /<h2 id="how-to-redeem">How to use this code<\/h2>/);
   assert.match(html, /<h2>Code details<\/h2>/);
@@ -347,8 +347,10 @@ test("directory redesign preserves SEO, GA4, a single featured listing and verif
   assert.match(home, /G-N1MZ8YLNLJ/);
   assert.match(home, /id="stat-contributors"/);
   assert.match(home, /id="stat-reported"/);
-  assert.match(home, /id="code-grid"/);
-  assert.match(home, /id="load-more-codes"/);
+  const directory = readFileSync(new URL("../directory/index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(home, /id="code-grid"/);
+  assert.match(directory, /id="code-grid"/);
+  assert.match(directory, /id="load-more-codes"/);
   assert.doesNotMatch(home, /id="featured-invite"/);
   assert.match(app, /new Set\(codes\.map/);
   assert.match(app, /ownerConfirmed/);
@@ -358,7 +360,7 @@ test("directory redesign preserves SEO, GA4, a single featured listing and verif
 });
 
 test("sort dropdown uses a styled accessible menu with keyboard and outside-click dismissal", () => {
-  const home = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const home = readFileSync(new URL("../directory/index.html", import.meta.url), "utf8");
   const css = readFileSync(new URL("../assets/styles.css", import.meta.url), "utf8");
   const app = readFileSync(new URL("../assets/app.js", import.meta.url), "utf8");
   assert.doesNotMatch(home, /<select id="sort-codes"/);
@@ -369,7 +371,7 @@ test("sort dropdown uses a styled accessible menu with keyboard and outside-clic
   assert.match(css, /\.sort-menu\{position:absolute/);
   assert.match(css, /\.sort-option\[aria-checked="true"\]/);
   assert.match(app, /sortValue = option\.dataset\.sort/);
-  assert.match(app, /sortMenu\.addEventListener\("keydown"/);
+  assert.match(app, /sortMenu\?\.addEventListener\("keydown"/);
   assert.match(app, /document\.addEventListener\("pointerdown"/);
   assert.match(app, /render\(true\)/);
 });
@@ -382,7 +384,7 @@ test("Threads codes retain attribution and are included in the production sitema
   assert.match(html, /https:\/\/www\.threads\.com\/@zkeir1914/);
   assert.match(html, /<meta name="robots" content="index,follow">/);
   assert.match(generateSitemap([owner(), entry]), /codes\/XZ4PV6/);
-  const home = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const home = readFileSync(new URL("../directory/index.html", import.meta.url), "utf8");
   const app = readFileSync(new URL("../assets/app.js", import.meta.url), "utf8");
   assert.equal((home.match(/class="source-filter(?: is-active)?"/g) || []).length, 6);
   assert.match(home, /data-source="x"/);
@@ -398,7 +400,7 @@ test("Threads codes retain attribution and are included in the production sitema
 test("published detail routes feedback to the canonical GitHub Issue, never a new Issue form", () => {
   const homeJs = readFileSync(new URL("../assets/app.js", import.meta.url), "utf8");
   const detailJs = readFileSync(new URL("../assets/detail.js", import.meta.url), "utf8");
-  assert.match(homeJs, /fetch\("\.\/data\/code-issues\.json"/);
+  assert.match(homeJs, /fetch\(sitePrefix \+ "data\/code-issues\.json"/);
   assert.match(detailJs, /fetch\("\.\.\/\.\.\/data\/code-issues\.json"/);
   assert.match(detailJs, /features\.issueNumberFor\(map, detailCode\)/);
   assert.match(homeJs, /features\.issueNumberFor\(codeIssueMap, code\)/);

@@ -148,7 +148,7 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     { "@context": "https://schema.org", "@type": "BreadcrumbList",
       itemListElement: [
         { "@type": "ListItem", position: 1, name: "Muse Invite Hub", item: root + "/" },
-        { "@type": "ListItem", position: 2, name: "Invite codes", item: root + "/#codes" },
+        { "@type": "ListItem", position: 2, name: "Invite codes", item: root + "/directory/" },
         { "@type": "ListItem", position: 3, name: item.code, item: pageUrl }
       ] }
   ];
@@ -187,7 +187,7 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     renderSiteHeader({ prefix: "../../", current: "detail" }) + "\n" +
     '  <main class="container detail-page">' +
     '    <nav class="detail-breadcrumb" aria-label="Breadcrumb"><a href="../../">Home</a><span aria-hidden="true">/</span>' +
-    '      <a href="../../#codes">Invite codes</a><span aria-hidden="true">/</span><span aria-current="page">' + escapeHtml(item.code) + '</span></nav>' +
+    '      <a href="../../directory/">Invite codes</a><span aria-hidden="true">/</span><span aria-current="page">' + escapeHtml(item.code) + '</span></nav>' +
     '    <header class="detail-page-intro"><h1 id="detail-title">Invite code <span class="detail-title-code">' + escapeHtml(item.code) + '</span></h1>' +
     '      <p>A community-shared Muse invite code. Check reported availability and share your experience below.</p></header>' +
     '    <div class="detail-layout">' +
@@ -228,7 +228,7 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     '        </div>' +
     '      </aside>' +
     renderDetailMarketAvailability() +
-    '    </div><a class="detail-back" href="../../#codes"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to all invite codes</a>' +
+    '    </div><a class="detail-back" href="../../directory/"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to all invite codes</a>' +
     '    <p class="detail-independent">Muse Invite Hub is independent and not affiliated with Muse or Meta.</p>' +
     '    <p id="detail-live" class="sr-only" role="status" aria-live="polite"></p>' +
     '  </main>\n' +
@@ -253,7 +253,7 @@ export function renderDetailPage(item, options) {
 }
 export function generateSitemap(items, origin = SITE_ORIGIN) {
   const base = origin.replace(/\/+$/, "");
-  const paths = ["/", "/countries/", ...items.filter(canIndexDetail).map(item => codePath(item.code))];
+  const paths = ["/", "/random/", "/directory/", "/contribute/", "/countries/", ...items.filter(canIndexDetail).map(item => codePath(item.code))];
   const rows = paths.map(path => "  <url><loc>" + escapeHtml(base + path) + "</loc></url>").join("\n");
   return '<?xml version="1.0" encoding="UTF-8"?>\n' +
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + rows + '\n</urlset>\n';

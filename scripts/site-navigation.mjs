@@ -5,7 +5,7 @@
  */
 export function renderSiteHeader({prefix = "./", current = "home"} = {}) {
   if (!["./", "../", "../../"].includes(prefix) ||
-      !["home", "countries", "detail"].includes(current)) {
+      !["home", "random", "directory", "contribute", "countries", "detail"].includes(current)) {
     throw Error("Unexpected navigation context");
   }
   const home = prefix;
@@ -22,6 +22,8 @@ export function renderSiteHeader({prefix = "./", current = "home"} = {}) {
       </a>
       <nav class="nav-links" id="site-nav" aria-label="Main navigation">
 ${navLink(home, "home", "fa-solid fa-house", "Home")}
+${navLink(current === "random" ? "./" : prefix + "random/", "random", "fa-solid fa-shuffle", "Random")}
+${navLink(current === "directory" ? "./" : prefix + "directory/", "directory", "fa-solid fa-table-cells-large", "Directory")}
 ${navLink(countries, "countries", "fa-solid fa-earth-americas", "Country map")}
 ${navLink(current === "home" ? "#about" : prefix + "#about", "about", "fa-regular fa-circle-question", "About")}
         <a href="https://github.com/ePlus-DEV/muse-invite-hub" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i> GitHub</a>
