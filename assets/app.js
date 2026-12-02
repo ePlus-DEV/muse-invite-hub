@@ -20,6 +20,8 @@
   const savedFilter = document.getElementById("saved-filter");
   const savedCount = document.getElementById("saved-count");
   let sourceFilter = "all";
+  let availabilityFilter = "not-exhausted";
+  const availabilityFilters = [...document.querySelectorAll(".availability-filter")];
   const resultCount = document.getElementById("result-count");
   const more = document.getElementById("directory-more");
   const moreButton = document.getElementById("load-more-codes");
@@ -69,7 +71,7 @@
     const copied = copiedCodes.has(code);
     card.classList.toggle("code-card-copied", copied);
     const button = card.querySelector(".card-copy");
-    if (!button) return;
+    if (!button || button.getAttribute("aria-disabled") === "true") return;
     button.dataset.copied = String(copied);
     button.dataset.tooltip = copied
       ? "Copied on this device. Click to copy again; this does not confirm Muse redemption."
@@ -290,10 +292,12 @@
   }
   function createCard(item) {
     const status = STATUS[item.status] || STATUS.unverified;
-    const featured = item.featured === true;
-    const ownerConfirmed = featured && item.ownerConfirmed === true;
+    const exhausted = features.isReportedExhausted(item);
+    const featured = item.featured === true && !exhausted;
+    const ownerConfirmed = item.ownerConfirmed === true;
     const card = el("article", featured ? "code-card code-card-featured" : "code-card");
     card.dataset.code = item.code;
+    if (exhausted) card.classList.add("code-card-exhausted");
     const head = el("div", "card-topline");
     const name = el("h3", "code-value");
     const codeLink = el("a", "code-link", item.code);
@@ -343,7 +347,7 @@
     const info = el("div", "card-facts");
     const remaining = reportedRemaining(item);
     const amount = el("p", "card-availability");
-    const availability = remaining
+    const availability = exhausted ? "0 remaining · Exhausted (reported)" : remaining
       ? remaining.remaining.toLocaleString("en-US") +
           (remaining.total === null ? "" : " / " + remaining.total.toLocaleString("en-US")) +
           (remaining.basis==="default"
@@ -375,7 +379,7 @@
     copy.dataset.tooltip = "Copy this code. Copying does not redeem it in Muse.";
     copy.setAttribute("aria-label", "Copy Muse invite code " + item.code);
     copy.append(icon("fa-regular fa-copy"), document.createTextNode(" Copy code"));
-    copy.addEventListener("click", () => copyCode(item.code, copy));
+    if (!exhausted) copy.addEventListener("click", () => copyCode(item.code, copy));
     const openInvite = el("a", "card-open-invite");
     openInvite.href = features.museInviteUrl(item.code);
     openInvite.target = "_blank";
@@ -384,6 +388,16 @@
     openInvite.setAttribute("aria-label", "Open Muse invite link for code " + item.code);
     openInvite.append(icon("fa-solid fa-arrow-up-right-from-square"), document.createTextNode(" Open invite"));
     const primaryActions = el("div", "card-primary-actions");
+    if (exhausted) {
+      openInvite.removeAttribute("href");
+      openInvite.setAttribute("role", "link");
+      openInvite.tabIndex = 0;
+      for (const action of [copy, openInvite]) {
+        action.setAttribute("aria-disabled", "true");
+        action.dataset.tooltip = "Reported exhausted: zero invites remained at the last report. Not a live Muse balance.";
+        action.title = action.dataset.tooltip;
+      }
+    }
     primaryActions.append(copy, openInvite);
     const subActions = el("div", "card-subactions");
     const details = el("a", "card-utility-link card-detail-link");
@@ -441,7 +455,7 @@
     ]) {
       const link = el("a", "card-quick-feedback card-quick-" + outcome);
       link.href = feedbackIssue(item.code, outcome);
-      link.addEventListener("click", event => prepareFeedback(event, item, outcome));
+      if (!exhausted) link.addEventListener("click", event => prepareFeedback(event, item, outcome));
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.dataset.tooltip = outcome === "worked" ?
@@ -464,6 +478,14 @@
         link.setAttribute("aria-label", text + " — " + description +
           " for Muse invite code " + item.code);
       }
+      if (exhausted) {
+        link.removeAttribute("href");
+        link.setAttribute("role", "link");
+        link.tabIndex = 0;
+        link.setAttribute("aria-disabled", "true");
+        link.dataset.tooltip = "This invite code is reported as exhausted. Use Give feedback to report a correction.";
+        link.title = link.dataset.tooltip;
+      }
       quickFeedback.append(link);
     }
     const utilityBar = el("div", "card-utility-bar");
@@ -477,6 +499,7 @@
     if (resetLimit) displayLimit = PAGE_SIZE;
     const q = searchInput.value.trim().toLowerCase();
     const visible = codes.filter(item =>
+      features.matchesAvailability(item, availabilityFilter) &&
       (sourceFilter === "all" ||
        (sourceFilter === "saved" ? savedCodes.has(item.code) :
         sourceInfo(item).key === sourceFilter)) &&
@@ -507,7 +530,7 @@
         codes.length === 0 ? "No invite codes have been published yet." :
         sourceFilter === "saved" && savedCodes.size === 0 ?
         "Use the bookmark icon on a code to save it on this device." :
-        "Try another search term or source filter. Saved codes stay only in this browser.";
+        "Try another search term, source or availability filter. Saved codes stay only in this browser.";
     }
   }
   async function initialize() {
@@ -566,11 +589,22 @@
       window.clearTimeout(requestTimeout);
     }
     updateStats();
+    setStat("exhausted-count", String(codes.filter(features.isReportedExhausted).length));
     syncSavedUi();
     render();
     document.documentElement.classList.remove("is-page-loading");
   }
   searchInput.addEventListener("input", () => render(true));
+  for (const button of availabilityFilters) {
+    button.addEventListener("click", () => {
+      availabilityFilter = button.dataset.availability;
+      for (const entry of availabilityFilters) {
+        entry.setAttribute("aria-pressed", String(entry === button));
+        entry.classList.toggle("is-active", entry === button);
+      }
+      render(true);
+    });
+  }
   for (const button of sourceFilters) {
     button.addEventListener("click", () => {
       sourceFilter = button.dataset.source;

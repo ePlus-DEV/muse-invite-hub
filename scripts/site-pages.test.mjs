@@ -441,3 +441,32 @@ test("Facebook share links render a source reference without inventing an author
   assert.match(mixed,/Facebook · Source reference/);
   assert.doesNotMatch(mixed,/Facebook · @community/);
 });
+
+test("reported exhausted details retain canonical URL and distinguish owner from availability", () => {
+  const html=renderDetailPage({...owner(),featured:false,reportedCapacity:30,reportedUses:30,usageReportedAt:"2026-12-01"});
+  assert.match(html,/Verified Owner/);
+  assert.match(html,/Exhausted: zero invites remained/);
+  assert.match(html,/rel="canonical" href="https:\/\/muse\.eplus\.dev\/codes\/DPNIHH\/"/);
+  assert.match(generateSitemap([{...owner(),featured:false}]),/codes\/DPNIHH\//);
+});
+
+test("only redemption and quick outcome actions are locked for reported exhaustion", () => {
+  const exhausted = renderDetailPage({...owner(),reportedUses:30});
+  const available = renderDetailPage(owner());
+  const unknown = renderDetailPage(community());
+  for (const [html,locked] of [[exhausted,true],[available,false],[unknown,false]]) {
+    for (const selector of ['class="detail-copy-inline"', 'id="detail-copy"', 'detail-open-invite"', 'data-feedback-outcome="worked"', 'data-feedback-outcome="failed"']) {
+      const tag = [...html.matchAll(/<(?:a|button)\b[^>]*>/g)].map(m=>m[0]).find(t=>t.includes(selector));
+      assert.ok(tag,selector);
+      assert.equal(tag.includes('aria-disabled="true"'),locked,selector);
+      assert.equal(tag.includes('data-tooltip='),locked,selector);
+      if (tag.startsWith("<a")) assert.equal(tag.includes('href='),!locked,selector);
+    }
+    const save = html.match(/<button[^>]*id="detail-save"[^>]*>/)?.[0];
+    assert.ok(save && !save.includes('aria-disabled'));
+    if (locked) {
+      const count = html.match(/<a[^>]*class="detail-owner-count"[^>]*>/)?.[0];
+      assert.ok(count?.includes('href=') && !count.includes('aria-disabled'));
+    }
+  }
+});

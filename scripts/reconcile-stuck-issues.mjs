@@ -31,6 +31,11 @@ export function isQueueIssue(issue) {
 
 export function stuckReason(issue, comments, now = Date.now(), wake = {}) {
   if (!isQueueIssue(issue)) return null;
+  // Published listings with reopened feedback belong to the comment-review workflow.
+  const markedByActions = marker => (comments || []).some(entry =>
+    entry?.user?.login === "github-actions[bot]" && String(entry.body || "").startsWith(marker));
+  if (markedByActions("<!-- muse-accepted-contribution -->") &&
+      markedByActions("<!-- muse-code-feedback-reopened -->")) return null;
   const created = Date.parse(issue.created_at || "");
   if (!Number.isFinite(created)) return null;
 

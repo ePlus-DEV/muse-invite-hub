@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assembleCatalog, changedRecord, recordPath } from "./catalog.mjs";
+import { fetchGitHubCatalog, assembleCatalog, changedRecord, recordPath } from "./catalog.mjs";
 import { validateCatalog } from "./validate.mjs";
 
 const entry=(id,code,addedAt="2026-11-13")=>({
@@ -53,4 +53,29 @@ test("duplicate diagnostics also identify the legacy seed and normalize case",()
   const a=entry("legacy-code","ABC123"), b=entry("community-issue-999","abc123");
   assert.throws(()=>assemble([a],{[recordPath(b)]:JSON.stringify(b)}),
     /Duplicate invite code: ABC123 in data\/invites.json \(id: legacy-code\) and data\/invite-records\/community-issue-999.json/);
+});
+
+test("remote catalogs reuse unchanged blobs and load a changed record at a new commit", async () => {
+  const cache = new Map();
+  const requests = [];
+  const record = entry("community-issue-1", "ABC123");
+  const path = recordPath(record);
+  const commits = ["1".repeat(40), "2".repeat(40), "3".repeat(40)];
+  const blobIds = ["a".repeat(40), "a".repeat(40), "b".repeat(40)];
+  for (const [i, commit] of commits.entries()) {
+    const content = JSON.stringify({...record, note: i === 2 ? "updated" : "original"});
+    const encode = value => ({encoding: "base64", content: Buffer.from(value).toString("base64")});
+    const get = async url => {
+      if (url === "contents/data/invites.json?ref=" + commit) return encode("[]");
+      if (url === "contents/data/invite-records?ref=" + commit) {
+        return [{type: "file", path, size: Buffer.byteLength(content), sha: blobIds[i]}];
+      }
+      assert.equal(url, "git/blobs/" + blobIds[i]);
+      requests.push(url);
+      return encode(content);
+    };
+    const [result] = await fetchGitHubCatalog(get, commit, cache);
+    assert.deepEqual(result, JSON.parse(content));
+  }
+  assert.equal(requests.length, 2);
 });

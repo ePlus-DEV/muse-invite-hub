@@ -7,7 +7,7 @@ import {
   AUTO_MERGE_MAINTAINER, AUTO_MERGE_BLOCK_LABEL,
   getMaintainerAuthorization, ciHasPassed, autoMergeDecision,
   qualifiesForDefaultAutoMerge, AUTO_MERGE_DEFAULT_AUTHOR, AUTO_MERGE_MAX_DOC_FILES, verifyNewGithubInvitePR, verifyNewSocialInvitePR, verifyNewTelegramInvitePR, needsEplusBotReview,
-  isTransientMergeError, confirmedMergeAfterError, shouldDispatchPagesRecovery, dispatchBotValidation, updateBranchWithBotToken, awaitMergeability, orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve
+  isTransientMergeError, confirmedMergeAfterError, shouldDispatchPagesRecovery, dispatchBotValidation, updateBranchWithBotToken, awaitMergeability, orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, canReuseInviteValidation
 } from "./auto-merge.mjs";
 
 const HEAD="a".repeat(40);
@@ -423,7 +423,7 @@ test("actual eplus-bot credential and exact-head review are wired safely",()=>{
 test("eplus-bot CI dispatch prepares validation for the next hourly merge slot",async()=>{
   const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
   assert.match(workflow,/await dispatchBotValidation\(/);
-  assert.doesNotMatch(workflow,/workflow_run:/);
+  assert.match(workflow,/workflow_run:/);
   assert.match(workflow,/cron: "15,35 \* \* \* \*"/);
   assert.match(workflow,/workflow_id:"validate\.yml"/,
     "retain a safe GITHUB_TOKEN fallback for validation");
@@ -655,13 +655,22 @@ test("unknown GitHub mergeability is polled, real conflicts remain blocked",asyn
 });
 
 
-test("CI completion wakes FIFO queue and bot sync avoids duplicate dispatch",()=>{
+test("CI completion wakes ready-first queue and bot sync avoids duplicate dispatch",()=>{
   const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
   assert.match(workflow,/orderMergeQueue\(open,fullName,automatedSourceIssueNumber\)/);
   assert.doesNotMatch(workflow,/!validatedHead \|\| pr\.head\.sha === validatedHead/);
-  assert.doesNotMatch(workflow,/workflow_run:/);
-  assert.doesNotMatch(workflow,/workflow_id:"auto-merge\.yml"/);
+  assert.match(workflow,/workflow_run:/);
+  assert.match(workflow,/workflow_id:"auto-merge\.yml"/);
+  assert.match(workflow,/remaining < 1 \|\| remaining > 4/);
+  assert.match(workflow,/needs\.merge\.outputs\.merged == 'true' && needs\.merge\.outputs\.more == 'true' && needs\.publish\.result == 'success'/);
+  assert.match(workflow,/validationCache\.get\(pr\.head\.sha\)/);
+  assert.match(workflow,/deferredSync \?\?= candidate/);
+  assert.match(workflow,/CI pending; continuing with other candidates/);
   assert.doesNotMatch(workflow,/workflow_id:"pages\.yml"/);
+  assert.match(workflow,/if: needs\.merge\.outputs\.merged == 'true'/);
+  assert.match(workflow,/uses: \.\/\.github\/workflows\/pages\.yml/);
+  assert.ok(workflow.includes("startsWith(github.event.workflow_run.head_branch, 'auto/issue-')"));
+  assert.match(workflow,/confirmed_merge: true/);
   assert.match(workflow,/requests >= 300/);
   assert.match(workflow,/botSynced = true/);
   assert.match(workflow,/if \(botSynced\) break;/);
@@ -680,7 +689,7 @@ test("merge queue uses original Issue order rather than PR creation or CI event 
   assert.deepEqual(input.map(p=>p.number),[100,101,70,99,98,102]);
 });
 
-test("only active CI for the exact head can hold an older eligible queue entry",()=>{
+test("only active CI for the exact head suppresses duplicate validation",()=>{
   const active={head_sha:HEAD,name:"Validate website and invite catalog",event:"pull_request",status:"in_progress"};
   assert.equal(hasPendingMergeValidation(HEAD,[active]),true);
   assert.equal(hasPendingMergeValidation(HEAD,[{...active,head_sha:"b".repeat(40)}]),false);
@@ -709,8 +718,36 @@ test("API reserve and deployment coalescing retain a manual escape hatch",()=>{
   const issues=readFileSync(new URL("../.github/workflows/issue-to-pr.yml",import.meta.url),"utf8");
   assert.match(issues,/cron: "5 \* \* \* \*"/);
   const issueTriggers=issues.split(/^permissions:/m)[0];
-  assert.doesNotMatch(issueTriggers,/^  issues:/m);
+  assert.match(issueTriggers,/^  issues:\s*\n\s+types: \[opened, edited, reopened\]/m);
+  assert.match(issues,/group: muse-issue-proposal-writer/);
+  assert.match(issues,/QUEUE_WAKE_ISSUE: \$\{\{ github.event.issue.number \}\}/);
+  assert.match(issues,/github.event_name == 'issues' \|\| github.event_name == 'schedule'/);
+  assert.match(issues,/run: node scripts\/reconcile-stuck-issues\.mjs/);
+  assert.match(issueTriggers,/^  push:\s*\n\s+branches: \[main\]\s*\n\s+paths:/m);
+  assert.match(issueTriggers,/\.github\/workflows\/issue-to-pr\.yml/);
+  assert.doesNotMatch(issueTriggers,/data\/invite-records/);
+  assert.match(issues,/github.event_name == 'push'/);
   assert.match(issues,/^  issues: write$/m);
   assert.match(pages,/gh api rate_limit/);
-  assert.doesNotMatch(pages,/github\.event\.workflow_run\.event == 'push'/);
+  assert.match(pages,/github\.event\.workflow_run\.event == 'push' && github\.event\.workflow_run\.head_branch == 'main'/);
+  assert.match(pages,/workflow_call:/);
+});
+
+test("cached exact-head CI can only cross independent append-only invite additions",()=>{
+  const record=(n)=>({status:"added",filename:"data/invite-records/community-issue-"+n+".json"});
+  const pr={mergeable:true,mergeable_state:"clean",head:{sha:HEAD}};
+  const args={pr,runs:[run()],newInviteEligible:true,mainDelta:{ahead_by:1,files:[record(1)]},files:[record(2)]};
+  assert.equal(canReuseInviteValidation(args),true);
+  assert.equal(canReuseInviteValidation({...args,pr:{...pr,mergeable_state:"unstable"}}),true);
+  for(const state of ["behind","blocked","dirty","unknown"]) {
+    assert.equal(canReuseInviteValidation({...args,pr:{...pr,mergeable_state:state}}),false);
+  }
+  assert.equal(canReuseInviteValidation({...args,newInviteEligible:false}),false);
+  assert.equal(canReuseInviteValidation({...args,runs:[run(NEXT)]}),false);
+  assert.equal(canReuseInviteValidation({...args,runs:[run(HEAD,"failure")]}),false);
+  for(const delta of [
+    [record(2)], [{...record(1),status:"modified"}],
+    [{status:"added",filename:"scripts/catalog.mjs"}],
+    Array.from({length:300},(_,i)=>record(i+10)), []
+  ]) assert.equal(canReuseInviteValidation({...args,mainDelta:{ahead_by:1,files:delta}}),false);
 });

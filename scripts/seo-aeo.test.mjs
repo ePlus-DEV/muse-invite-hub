@@ -41,7 +41,7 @@ test("llms.txt contains only trustworthy indexable code-page links", () => {
   assert.ok(llms.includes(origin + "/countries/"));
   assert.ok(llms.includes("https://github.com/ePlus-DEV/muse-invite-hub/issues/new?template=share-code.yml"));
   const catalog = JSON.parse(read("data/invites.json"));
-  const owner = catalog.find(entry => entry.featured === true && entry.ownerConfirmed === true);
+  const owner = catalog.find(entry => entry.ownerConfirmed === true);
   assert.ok(owner);
   assert.ok(llms.includes(origin + "/codes/" + owner.code + "/"));
   for (const item of catalog.filter(entry => !entry.ownerConfirmed)) {

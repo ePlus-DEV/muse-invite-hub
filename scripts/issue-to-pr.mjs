@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { validateCatalog } from "./validate.mjs";
 import { MAX_INVITES_PER_CODE } from "./invite-quota-policy.mjs";
-import { fetchGitHubCatalog, changedRecord, changedRecords } from "./catalog.mjs";
+import { readCommittedCatalog, fetchGitHubCatalog, changedRecord, changedRecords } from "./catalog.mjs";
 import { parsePublicSource, listedPlatform, LISTING_PLATFORMS } from "./source-platform.mjs";
 import { isShareCodeIssue, issueCodes, originalIssueNumber, parseInviteCodes, withCanonicalIssueRefs } from "./code-issue-map.mjs";
 
@@ -860,9 +860,15 @@ async function comment(issue,token,body) {
     await api("POST","issues/"+issue.number+"/comments",token,{body:text});
   }
 }
-async function getCatalog(token,sha){
-  return fetchGitHubCatalog((path,allow404=false)=>
-    api("GET",path,token,undefined,allow404),sha);
+const catalogBlobCache = new Map();
+const catalogSnapshots = new Map();
+async function getCatalog(token, sha) {
+  if (!catalogSnapshots.has(sha)) {
+    const catalog = readCommittedCatalog(sha) ?? await fetchGitHubCatalog(
+      (path, allow404 = false) => api("GET", path, token, undefined, allow404), sha, catalogBlobCache);
+    catalogSnapshots.set(sha, catalog);
+  }
+  return structuredClone(catalogSnapshots.get(sha));
 }
 async function openBotPrs(token){
   const result=await api("GET","pulls?state=open&per_page=100",token);
@@ -904,6 +910,15 @@ async function publishedDetailReady(code){
   } catch {return false;}
 }
 
+// Publication of the original invite cannot resolve a discussion opened later.
+export async function wasIssueReopened(number, token, request = api) {
+  for (let page = 1; ; page++) {
+    const events = await request("GET", "issues/" + number + "/events?per_page=100&page=" + page, token);
+    if (events.some(event => event.event === "reopened")) return true;
+    if (events.length < 100) return false;
+  }
+}
+
 async function resolveListedInvite(issue,result,token){
   const codes=result.codes||[result.code];
   if(!codes.length || codes.some(code=>!CODE_PATTERN.test(code)))return result;
@@ -929,8 +944,12 @@ async function resolveListedInvite(issue,result,token){
       "detail or original discussion can be verified; no new PR was created.");
     return {...result,outcome:"pending-publication"};
   }
+  if (canonical && await wasIssueReopened(issue.number, token)) {
+    return {...result,outcome:"pending-feedback-review"};
+  }
   const latest=await api("GET","issues/"+issue.number,token);
-  if(latest.state!=="open" || latest.title!==issue.title || latest.body!==issue.body){
+  if(latest.state!=="open" || latest.title!==issue.title || latest.body!==issue.body ||
+      latest.updated_at!==issue.updated_at){
     return {...result,outcome:"skipped",reason:"Issue changed while resolving duplicate."};
   }
   await comment(issue,token,resolvedInviteComment({
