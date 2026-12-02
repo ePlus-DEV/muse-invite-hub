@@ -11,6 +11,9 @@ on:
   schedule:
     - cron: "15,35 * * * *"
   workflow_dispatch:
+  workflow_run:
+    workflows: [Validate website and invite catalog]
+    types: [completed]
 
 permissions:
   contents: write
@@ -26,6 +29,12 @@ concurrency:
 
 jobs:
   merge:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       startsWith(github.event.workflow_run.head_branch, 'auto/issue-') &&
+       (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
     outputs:
       merged: ${{ steps.gate.outputs.merged }}
@@ -507,4 +516,6 @@ jobs:
     needs: merge
     if: needs.merge.outputs.merged == 'true'
     uses: ./.github/workflows/pages.yml
+    with:
+      confirmed_merge: true
     secrets: inherit
