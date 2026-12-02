@@ -455,7 +455,7 @@
     ]) {
       const link = el("a", "card-quick-feedback card-quick-" + outcome);
       link.href = feedbackIssue(item.code, outcome);
-      link.addEventListener("click", event => prepareFeedback(event, item, outcome));
+      if (!exhausted) link.addEventListener("click", event => prepareFeedback(event, item, outcome));
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.dataset.tooltip = outcome === "worked" ?
@@ -477,6 +477,14 @@
           " in the last published GitHub snapshot; not live or independently verified by Muse.";
         link.setAttribute("aria-label", text + " — " + description +
           " for Muse invite code " + item.code);
+      }
+      if (exhausted) {
+        link.removeAttribute("href");
+        link.setAttribute("role", "link");
+        link.tabIndex = 0;
+        link.setAttribute("aria-disabled", "true");
+        link.dataset.tooltip = "This invite code is reported as exhausted. Use Give feedback to report a correction.";
+        link.title = link.dataset.tooltip;
       }
       quickFeedback.append(link);
     }
