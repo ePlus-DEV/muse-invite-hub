@@ -8,6 +8,11 @@ name: Deploy website to GitHub Pages
 on:
   schedule:
     - cron: "50 * * * *"
+  workflow_call:
+    inputs:
+      confirmed_merge:
+        type: boolean
+        default: false
   workflow_dispatch:
   workflow_run:
     workflows: [Validate website and invite catalog]
@@ -31,11 +36,11 @@ concurrency:
 jobs:
   capacity:
     if: >-
-      github.event_name != 'workflow_run' ||
+      inputs.confirmed_merge || github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'pull_request' &&
-       github.event.workflow_run.actor.login == 'hoangsvit' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       ((github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main') ||
+        (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.actor.login == 'hoangsvit')))
     runs-on: ubuntu-latest
     outputs:
       ready: ${{ steps.quota.outputs.ready }}
@@ -44,7 +49,9 @@ jobs:
         id: quota
         env:
           GH_TOKEN: ${{ github.token }}
+          CONFIRMED_MERGE: ${{ inputs.confirmed_merge }}
           EVENT_NAME: ${{ github.event_name }}
+          VALIDATION_EVENT: ${{ github.event.workflow_run.event }}
           VALIDATED_HEAD: ${{ github.event.workflow_run.head_sha }}
           VALIDATED_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
@@ -54,7 +61,7 @@ jobs:
             echo "::warning::Production deployment deferred: insufficient GitHub API capacity ($remaining remaining). Next hourly slot will retry."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
-            if [ "$EVENT_NAME" = workflow_run ]; then
+            if [ "$CONFIRMED_MERGE" != true ] && [ "$EVENT_NAME" = workflow_run ] && [ "$VALIDATION_EVENT" = pull_request ]; then
               # Confirm the exact validated head belongs to an open maintainer PR,
               # not a bot Issue branch, a fork, or a superseded CI run.
               case "$VALIDATED_BRANCH" in auto/*|main|'')
