@@ -2,6 +2,7 @@
  * A trusted build assembles a single data/invites.json for browsers.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 export const RECORD_DIR = "data/invite-records";
@@ -70,9 +71,31 @@ export function readCatalog(root = process.cwd()) {
     path => readFileSync(join(root,path)));
 }
 
+// Read committed objects only. A local edit or untracked file cannot enter a proposal.
+export function readCommittedCatalog(sha) {
+  if (!SHA.test(sha)) throw Error("Exact commit SHA required for catalog read");
+  if (spawnSync("git", ["cat-file", "-e", sha + "^{commit}"]).status !== 0) return null;
+  const listing = execFileSync("git", [
+    "ls-tree", "-r", "-z", "-l", sha, "--", "data/invites.json", RECORD_DIR
+  ], {encoding: "utf8"});
+  const blobs = new Map();
+  for (const row of listing.split("\0").filter(Boolean)) {
+    const match = /^100644 blob ([a-f0-9]{40}) +([0-9]+)\t([^\t\n]+)$/.exec(row);
+    if (!match) throw Error("Unexpected catalog tree entry");
+    const [, blob, size, path] = match;
+    if (path !== "data/invites.json" && (!RECORD_PATH.test(path) || Number(size) > 16000)) {
+      throw Error("Invalid committed invite record " + path);
+    }
+    blobs.set(path, blob);
+  }
+  if (blobs.size > 1000) throw Error("Invite record directory exceeds supported size");
+  return assembleCatalog([...blobs.keys()], path =>
+    execFileSync("git", ["cat-file", "blob", blobs.get(path)], {maxBuffer: 16 * 1024 * 1024}));
+}
+
 // GitHub Contents reads are pinned to one immutable commit SHA. Limiting
 // concurrency avoids excess secondary API rate limits on large catalogs.
-export async function fetchGitHubCatalog(get,sha) {
+export async function fetchGitHubCatalog(get,sha,blobCache = new Map()) {
   if (!SHA.test(sha)) throw Error("Exact commit SHA required for catalog read");
   const seed = await get("contents/data/invites.json?ref=" + sha);
   if (seed?.encoding !== "base64") throw Error("Unexpected legacy catalog encoding");
@@ -88,9 +111,14 @@ export async function fetchGitHubCatalog(get,sha) {
         if (item.type !== "file" || !RECORD_PATH.test(item.path) ||
             !SHA.test(item.sha || "") || !Number.isSafeInteger(item.size) ||
             item.size > 16000) throw Error("Invalid remote invite record " + item.path);
-        const blob=await get("git/blobs/" + item.sha);
-        if (blob?.encoding !== "base64") throw Error("Invalid GitHub blob " + item.path);
-        buffers.set(item.path,Buffer.from(blob.content.replace(/\s/g,""),"base64"));
+        let bytes = blobCache.get(item.sha);
+        if (!bytes) {
+          const blob = await get("git/blobs/" + item.sha);
+          if (blob?.encoding !== "base64") throw Error("Invalid GitHub blob " + item.path);
+          bytes = Buffer.from(blob.content.replace(/\s/g, ""), "base64");
+          blobCache.set(item.sha, bytes);
+        }
+        buffers.set(item.path, bytes);
       }));
     }
   }

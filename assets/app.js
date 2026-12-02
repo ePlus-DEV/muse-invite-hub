@@ -71,7 +71,7 @@
     const copied = copiedCodes.has(code);
     card.classList.toggle("code-card-copied", copied);
     const button = card.querySelector(".card-copy");
-    if (!button) return;
+    if (!button || button.getAttribute("aria-disabled") === "true") return;
     button.dataset.copied = String(copied);
     button.dataset.tooltip = copied
       ? "Copied on this device. Click to copy again; this does not confirm Muse redemption."
@@ -379,7 +379,7 @@
     copy.dataset.tooltip = "Copy this code. Copying does not redeem it in Muse.";
     copy.setAttribute("aria-label", "Copy Muse invite code " + item.code);
     copy.append(icon("fa-regular fa-copy"), document.createTextNode(" Copy code"));
-    copy.addEventListener("click", () => copyCode(item.code, copy));
+    if (!exhausted) copy.addEventListener("click", () => copyCode(item.code, copy));
     const openInvite = el("a", "card-open-invite");
     openInvite.href = features.museInviteUrl(item.code);
     openInvite.target = "_blank";
@@ -388,6 +388,16 @@
     openInvite.setAttribute("aria-label", "Open Muse invite link for code " + item.code);
     openInvite.append(icon("fa-solid fa-arrow-up-right-from-square"), document.createTextNode(" Open invite"));
     const primaryActions = el("div", "card-primary-actions");
+    if (exhausted) {
+      openInvite.removeAttribute("href");
+      openInvite.setAttribute("role", "link");
+      openInvite.tabIndex = 0;
+      for (const action of [copy, openInvite]) {
+        action.setAttribute("aria-disabled", "true");
+        action.dataset.tooltip = "Reported exhausted: zero invites remained at the last report. Not a live Muse balance.";
+        action.title = action.dataset.tooltip;
+      }
+    }
     primaryActions.append(copy, openInvite);
     const subActions = el("div", "card-subactions");
     const details = el("a", "card-utility-link card-detail-link");
@@ -445,7 +455,7 @@
     ]) {
       const link = el("a", "card-quick-feedback card-quick-" + outcome);
       link.href = feedbackIssue(item.code, outcome);
-      link.addEventListener("click", event => prepareFeedback(event, item, outcome));
+      if (!exhausted) link.addEventListener("click", event => prepareFeedback(event, item, outcome));
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.dataset.tooltip = outcome === "worked" ?
@@ -467,6 +477,14 @@
           " in the last published GitHub snapshot; not live or independently verified by Muse.";
         link.setAttribute("aria-label", text + " — " + description +
           " for Muse invite code " + item.code);
+      }
+      if (exhausted) {
+        link.removeAttribute("href");
+        link.setAttribute("role", "link");
+        link.tabIndex = 0;
+        link.setAttribute("aria-disabled", "true");
+        link.dataset.tooltip = "This invite code is reported as exhausted. Use Give feedback to report a correction.";
+        link.title = link.dataset.tooltip;
       }
       quickFeedback.append(link);
     }
