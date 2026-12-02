@@ -718,7 +718,11 @@ test("API reserve and deployment coalescing retain a manual escape hatch",()=>{
   const issues=readFileSync(new URL("../.github/workflows/issue-to-pr.yml",import.meta.url),"utf8");
   assert.match(issues,/cron: "5 \* \* \* \*"/);
   const issueTriggers=issues.split(/^permissions:/m)[0];
-  assert.doesNotMatch(issueTriggers,/^  issues:/m);
+  assert.match(issueTriggers,/^  issues:\s*\n\s+types: \[opened, edited, reopened\]/m);
+  assert.match(issues,/group: muse-issue-proposal-writer/);
+  assert.match(issues,/QUEUE_WAKE_ISSUE: \$\{\{ github.event.issue.number \}\}/);
+  assert.match(issues,/github.event_name == 'issues' \|\| github.event_name == 'schedule'/);
+  assert.match(issues,/run: node scripts\/reconcile-stuck-issues\.mjs/);
   assert.match(issues,/^  issues: write$/m);
   assert.match(pages,/gh api rate_limit/);
   assert.match(pages,/github\.event\.workflow_run\.event == 'push' && github\.event\.workflow_run\.head_branch == 'main'/);
