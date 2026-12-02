@@ -254,6 +254,25 @@ export function ciHasPassed({headSha,runs=[]}) {
   return Boolean(latest && latest.status === "completed" && latest.conclusion === "success");
 }
 
+// Reuse persisted exact-head CI only if GitHub permits the merge and the
+// trusted verifier has independently validated this invite against current main.
+// The reversed compare must enumerate the complete base delta; any executable,
+// modified, deleted, overlapping, or truncated change requires fresh CI.
+export function canReuseInviteValidation({pr,runs=[],newInviteEligible=false,mainDelta,files=[]}) {
+  if (!newInviteEligible || pr?.mergeable !== true ||
+      !["clean","unstable"].includes(pr.mergeable_state) ||
+      !ciHasPassed({headSha:pr?.head?.sha,runs})) return false;
+  const appendOnly = file => file?.status === "added" && !file.previous_filename &&
+    /^data\/invite-records\/community-issue-[a-z0-9-]+\.json$/.test(file.filename||"");
+  const delta = mainDelta?.files;
+  if (!Number.isSafeInteger(mainDelta?.ahead_by) || mainDelta.ahead_by < 1 ||
+      !Array.isArray(delta) || delta.length < 1 || delta.length >= 300 ||
+      !Array.isArray(files) || files.length < 1 ||
+      !files.every(appendOnly) || !delta.every(appendOnly)) return false;
+  const proposed = new Set(files.map(file=>file.filename));
+  return delta.every(file=>!proposed.has(file.filename));
+}
+
 export function autoMergeDecision({pr,comments=[],reviews=[],runs=[],files=[],newInviteEligible=false,repo="ePlus-DEV/muse-invite-hub"}) {
   if (!pr || pr.state !== "open" || pr.draft) return {eligible:false,reason:"PR is not open and ready."};
   if (pr.base?.ref !== "main" || pr.head?.repo?.full_name !== repo) {
@@ -342,8 +361,8 @@ export function orderMergeQueue(prs, repository, sourceIssueNumber) {
     .sort((a,b)=>rank(a)-rank(b) || a.number-b.number);
 }
 
-// A pending current-head validation should finish before a younger eligible
-// PR advances. Failed/approval-required runs are not an indefinite FIFO lock.
+// Detect active exact-head validation to avoid duplicate work. An active or
+// failed validation must never prevent an independent ready PR from advancing.
 export function hasPendingMergeValidation(headSha, runs=[]) {
   const active = new Set(["queued","in_progress","pending","requested","waiting"]);
   return runs.some(run => run?.head_sha === headSha &&
