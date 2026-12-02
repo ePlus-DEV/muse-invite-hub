@@ -437,6 +437,20 @@
   }
   void showSocialProvenance();
   button.dataset.tooltip = "Copy this code. Copying does not redeem it in Muse.";
+  const exhausted = Boolean(document.querySelector(".detail-exhausted-notice")) ||
+    button.getAttribute("aria-disabled") === "true";
+  if (exhausted) {
+    for (const action of document.querySelectorAll("#detail-copy, .detail-copy-inline, .detail-open-invite")) {
+      action.setAttribute("aria-disabled", "true");
+      action.dataset.tooltip = "Reported exhausted: zero invites remained at the last report. Not a live Muse balance.";
+      action.title = action.dataset.tooltip;
+      if (action.tagName === "A") {
+        action.removeAttribute("href");
+        action.setAttribute("role", "link");
+        action.tabIndex = 0;
+      }
+    }
+  }
   const genericFeedback = document.querySelector(".detail-feedback > a");
   if (genericFeedback) genericFeedback.dataset.tooltip =
     "Comment on the existing code Issue; new feedback reopens it for review.";
@@ -460,6 +474,7 @@
   let copyFeedbackTimer = null;
   let copiedBefore = false;
   function setCopiedAppearance(value) {
+    if (exhausted) return;
     copiedBefore = value;
     copyPanel?.classList.toggle("detail-code-panel-copied", value);
     button.dataset.copied = String(value);
@@ -500,6 +515,7 @@
     }, 2400);
   }
   button.addEventListener("click", async () => {
+    if (exhausted) return;
     const value = code.textContent.trim();
     try {
       if (navigator.clipboard && window.isSecureContext) {
