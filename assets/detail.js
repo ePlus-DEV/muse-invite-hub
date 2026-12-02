@@ -149,7 +149,6 @@
       const icon = make("i","fa-regular fa-copy");
       icon.setAttribute("aria-hidden","true");
       quickCopy.append(icon);
-      quickCopy.addEventListener("click",()=>button.click());
       codeDisplay.append(quickCopy);
     }
     if (!hero.querySelector(".detail-stats")) {
@@ -452,6 +451,9 @@
   }
   void showSocialProvenance();
   button.dataset.tooltip = "Copy this code. Copying does not redeem it in Muse.";
+  for (const quickCopy of document.querySelectorAll(".detail-copy-inline")) {
+    if (!exhausted) quickCopy.addEventListener("click", () => button.click());
+  }
   if (exhausted) {
     for (const action of document.querySelectorAll("#detail-copy, .detail-copy-inline, .detail-open-invite")) {
       action.setAttribute("aria-disabled", "true");
@@ -463,6 +465,11 @@
         action.tabIndex = 0;
       }
     }
+  }
+  if (exhausted) {
+    const instructions = document.querySelector(".detail-instructions");
+    const firstStep = instructions?.querySelector?.("li");
+    if (firstStep) firstStep.textContent = "This code is reported as exhausted. Browse the directory for another code.";
   }
   const genericFeedback = document.querySelector(".detail-feedback > a");
   if (genericFeedback) genericFeedback.dataset.tooltip =
