@@ -131,6 +131,7 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     ? item.feedbackIssueNumber : null;
   const feedbackUrl = new URL("https://github.com/ePlus-DEV/muse-invite-hub/issues" +
     (linkedIssue ? "/" + linkedIssue + "#issuecomment-new" : ""));
+  const feedbackUnavailable = exhausted ? 'role="link" tabindex="0" aria-disabled="true" data-tooltip="This invite code is reported as exhausted. Use Give feedback to report a correction."' : 'href="' + escapeHtml(feedbackUrl.href) + '" target="_blank" rel="noopener noreferrer"';
   // Retain code-specific context, but avoid reprinting the generic verified-owner
   // disclaimer that is already represented by the badge and redemption metadata.
   const redundantOwnerNote = item.ownerConfirmed &&
@@ -223,8 +224,8 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     '            <div><dt>Used invites</dt><dd>' + escapeHtml(usedText) + '</dd></div>' +
     '            <div><dt>Muse redemption</dt><dd>' + escapeHtml(redemptionLine) + '</dd></div></dl></div>' +
     '        </details><div class="detail-info-card detail-feedback"><h2>Does this code work?</h2><p>Share your experience to help the community keep listings accurate.</p>' +
-    '          <div class="detail-feedback-actions"><a class="detail-quick-feedback" data-feedback-outcome="worked" href="' + escapeHtml(feedbackUrl.href) + '" target="_blank" rel="noopener noreferrer"><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i> Worked for me</a>' +
-    '            <a class="detail-quick-feedback" data-feedback-outcome="failed" href="' + escapeHtml(feedbackUrl.href) + '" target="_blank" rel="noopener noreferrer"><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i> Didn\'t work</a></div>' +
+    '          <div class="detail-feedback-actions"><a class="detail-quick-feedback" data-feedback-outcome="worked" ' + feedbackUnavailable + '><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i> Worked for me</a>' +
+    '            <a class="detail-quick-feedback" data-feedback-outcome="failed" ' + feedbackUnavailable + '><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i> Didn\'t work</a></div>' +
     '          <a href="' + escapeHtml(feedbackUrl.href) + '" target="_blank" rel="noopener noreferrer"><i class="fa-regular fa-comment" aria-hidden="true"></i> Give feedback</a>' +
     (item.submittedBy && !item.sourceUrl ?
       '          <a class="detail-owner-count" data-feedback-outcome="count" href="' + escapeHtml(feedbackUrl.href) + '" target="_blank" rel="noopener noreferrer">Update owner count</a>' : '') +
