@@ -93,6 +93,7 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     item.status === "reported-not-working" ? "Reported not working" : "Unverified";
   const quota = reportedSlots(item);
   const exhausted = quota && quota.basis !== "default" && quota.remaining === 0;
+  const unavailable = exhausted ? ' aria-disabled="true" data-tooltip="Reported exhausted: zero invites remained at the last report. Not a live Muse balance."' : '';
   const usage = quota
     ? '<strong class="detail-slots-number">' + escapeHtml(quota.remaining) +
       ' / ' + escapeHtml(quota.capacity) + '</strong><span class="detail-slots-caption">' +
@@ -130,6 +131,7 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     ? item.feedbackIssueNumber : null;
   const feedbackUrl = new URL("https://github.com/ePlus-DEV/muse-invite-hub/issues" +
     (linkedIssue ? "/" + linkedIssue + "#issuecomment-new" : ""));
+  const feedbackUnavailable = exhausted ? 'role="link" tabindex="0" aria-disabled="true" data-tooltip="This invite code is reported as exhausted. Use Give feedback to report a correction."' : 'href="' + escapeHtml(feedbackUrl.href) + '" target="_blank" rel="noopener noreferrer"';
   // Retain code-specific context, but avoid reprinting the generic verified-owner
   // disclaimer that is already represented by the badge and redemption metadata.
   const redundantOwnerNote = item.ownerConfirmed &&
@@ -199,10 +201,10 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     : '') + '>' + (item.ownerConfirmed ? '<i class="fa-solid fa-check" aria-hidden="true"></i> ' : '') + escapeHtml(status) + '</span>' +
     '            <button class="detail-save" id="detail-save" type="button" aria-pressed="false" aria-label="Save Muse invite code ' + escapeHtml(item.code) + '" hidden><i class="fa-regular fa-bookmark" aria-hidden="true"></i><span class="detail-save-label sr-only">Save code</span></button></div>' +
     '          <div class="detail-code-display"><p class="detail-code-text" id="detail-code">' + escapeHtml(item.code) + '</p>' +
-    '            <button class="detail-copy-inline" type="button" aria-label="Copy invite code ' + escapeHtml(item.code) + '" title="Copy invite code"><i class="fa-regular fa-copy" aria-hidden="true"></i></button></div>' +
+    '            <button class="detail-copy-inline" type="button"' + unavailable + ' aria-label="Copy invite code ' + escapeHtml(item.code) + '" title="' + (exhausted ? 'Reported exhausted: zero invites remained at the last report. Not a live Muse balance.' : 'Copy invite code') + '"><i class="fa-regular fa-copy" aria-hidden="true"></i></button></div>' +
     (exhausted ? '<p class="detail-exhausted-notice"><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i> Exhausted: zero invites remained in the report dated ' + escapeHtml(quota.date) + '. This is not a live Muse balance. Browse the directory for another code.</p>' : '') +
-    '          <div class="detail-action-row"><a class="button button-primary detail-open-invite" href="https://muse.ai/invite/' + encodeURIComponent(item.code) + '" target="_blank" rel="noopener noreferrer" aria-label="Open Muse invite link for code ' + escapeHtml(item.code) + '">Open invite <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>' +
-    '            <button class="button button-outlined" type="button" id="detail-copy"><i class="fa-regular fa-copy" aria-hidden="true"></i> <span class="detail-copy-label">Copy invite code</span></button></div>' +
+    '          <div class="detail-action-row"><a class="button button-primary detail-open-invite" ' + (exhausted ? 'role="link" tabindex="0"' + unavailable : 'href="https://muse.ai/invite/' + encodeURIComponent(item.code) + '" target="_blank" rel="noopener noreferrer"') + ' aria-label="Open Muse invite link for code ' + escapeHtml(item.code) + '">Open invite <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>' +
+    '            <button class="button button-outlined" type="button" id="detail-copy"' + unavailable + '><i class="fa-regular fa-copy" aria-hidden="true"></i> <span class="detail-copy-label">Copy invite code</span></button></div>' +
     '          <div class="detail-stats" aria-label="Invite quota information">' +
     '            <div class="detail-stat"><i class="fa-solid fa-users" aria-hidden="true"></i><span class="detail-stat-body">' + usage + '</span></div>' +
     '            <div class="detail-stat"><i class="fa-regular fa-calendar" aria-hidden="true"></i><span class="detail-stat-body"><strong class="detail-stat-date">' + escapeHtml(lastReported) + '</strong><span class="detail-stat-label">Last reported</span></span></div>' +
@@ -222,8 +224,8 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     '            <div><dt>Used invites</dt><dd>' + escapeHtml(usedText) + '</dd></div>' +
     '            <div><dt>Muse redemption</dt><dd>' + escapeHtml(redemptionLine) + '</dd></div></dl></div>' +
     '        </details><div class="detail-info-card detail-feedback"><h2>Does this code work?</h2><p>Share your experience to help the community keep listings accurate.</p>' +
-    '          <div class="detail-feedback-actions"><a class="detail-quick-feedback" data-feedback-outcome="worked" href="' + escapeHtml(feedbackUrl.href) + '" target="_blank" rel="noopener noreferrer"><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i> Worked for me</a>' +
-    '            <a class="detail-quick-feedback" data-feedback-outcome="failed" href="' + escapeHtml(feedbackUrl.href) + '" target="_blank" rel="noopener noreferrer"><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i> Didn\'t work</a></div>' +
+    '          <div class="detail-feedback-actions"><a class="detail-quick-feedback" data-feedback-outcome="worked" ' + feedbackUnavailable + '><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i> Worked for me</a>' +
+    '            <a class="detail-quick-feedback" data-feedback-outcome="failed" ' + feedbackUnavailable + '><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i> Didn\'t work</a></div>' +
     '          <a href="' + escapeHtml(feedbackUrl.href) + '" target="_blank" rel="noopener noreferrer"><i class="fa-regular fa-comment" aria-hidden="true"></i> Give feedback</a>' +
     (item.submittedBy && !item.sourceUrl ?
       '          <a class="detail-owner-count" data-feedback-outcome="count" href="' + escapeHtml(feedbackUrl.href) + '" target="_blank" rel="noopener noreferrer">Update owner count</a>' : '') +
