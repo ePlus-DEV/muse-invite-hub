@@ -438,7 +438,7 @@
   void showSocialProvenance();
   button.dataset.tooltip = "Copy this code. Copying does not redeem it in Muse.";
   const exhausted = Boolean(document.querySelector(".detail-exhausted-notice")) ||
-    button.getAttribute("aria-disabled") === "true";
+    button.getAttribute?.("aria-disabled") === "true";
   if (exhausted) {
     for (const action of document.querySelectorAll("#detail-copy, .detail-copy-inline, .detail-open-invite")) {
       action.setAttribute("aria-disabled", "true");
