@@ -7,7 +7,7 @@ import {
   AUTO_MERGE_MAINTAINER, AUTO_MERGE_BLOCK_LABEL,
   getMaintainerAuthorization, ciHasPassed, autoMergeDecision,
   qualifiesForDefaultAutoMerge, AUTO_MERGE_DEFAULT_AUTHOR, AUTO_MERGE_MAX_DOC_FILES, verifyNewGithubInvitePR, verifyNewSocialInvitePR, verifyNewTelegramInvitePR, needsEplusBotReview,
-  isTransientMergeError, confirmedMergeAfterError, shouldDispatchPagesRecovery, dispatchBotValidation, updateBranchWithBotToken, awaitMergeability, orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, canReuseInviteValidation
+  isTransientMergeError, confirmedMergeAfterError, shouldDispatchPagesRecovery, dispatchBotValidation, updateBranchWithBotToken, awaitMergeability, orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, canReuseInviteValidation, sourceIssueAllowsMerge
 } from "./auto-merge.mjs";
 
 const HEAD="a".repeat(40);
@@ -750,4 +750,14 @@ test("cached exact-head CI can only cross independent append-only invite additio
     [{status:"added",filename:"scripts/catalog.mjs"}],
     Array.from({length:300},(_,i)=>record(i+10)), []
   ]) assert.equal(canReuseInviteValidation({...args,mainDelta:{ahead_by:1,files:delta}}),false);
+});
+
+ test("withdrawn or closed source cannot authorize an automated merge",()=>{
+  assert.equal(sourceIssueAllowsMerge(newCodeIssue()),true);
+  for (const issue of [null,{...newCodeIssue(),state:"closed"},{...newCodeIssue(),title:"[Withdrawn] submission"},{...newCodeIssue(),pull_request:{}}]) {
+    assert.equal(sourceIssueAllowsMerge(issue),false);
+    assert.equal(verifyNewGithubInvitePR({...botProposal(),issue}),false);
+  }
+  const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
+  assert.equal(workflow.split("if (!sourceIssueAllowsMerge(source))").length-1,2);
 });

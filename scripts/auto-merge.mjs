@@ -195,10 +195,17 @@ export function getMaintainerAuthorization({headSha,comments=[],reviews=[]}) {
 // Independently verify that the bot PR is an exact deterministic projection
 // of a *current* public Issue on trusted main. Never trust the PR title,
 // checklist summary, patch text, or bot marker alone.
+// A closed source cannot authorize a new automated submission, even with
+// a previously cached validation or maintainer approval.
+export function sourceIssueAllowsMerge(issue) {
+  return issue?.state === "open" && !issue.pull_request &&
+    !/^\s*\[withdrawn\]/i.test(String(issue.title || ""));
+}
+
 function verifyTrustedInvitePR({
   pr,issue,catalog,files=[],fileContents={},repo="ePlus-DEV/muse-invite-hub"
 }, eligible, marker) {
-  if (!pr || !issue || !Array.isArray(catalog) ||
+  if (!pr || !sourceIssueAllowsMerge(issue) || !Array.isArray(catalog) ||
       !Array.isArray(files) || !fileContents ||
       typeof fileContents !== "object" || Array.isArray(fileContents)) return false;
   if (!["github-actions[bot]","eplus-bot"].includes(pr.user?.login) ||
