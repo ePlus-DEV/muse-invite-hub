@@ -189,3 +189,11 @@ test("edited Issue wake-up can retry a recent verdict without jumping the queue"
   const comments=[botComment("No automatic Draft PR was created",NOW-1000)];
   assert.equal(stuckReason(issue,comments,NOW,{number:1,action:"edited",updatedAt:iso(NOW)}),"edited-after-bot-reply");
 });
+
+test("published listing reopened for feedback does not consume a submission slot", () => {
+  const notice = body => ({user: {login: "github-actions[bot]"}, body});
+  const comments = [notice("<!-- muse-accepted-contribution -->"), notice("<!-- muse-code-feedback-reopened -->")];
+  assert.equal(stuckReason(inviteIssue(), comments, NOW), null);
+  comments[1].user.login = "contributor";
+  assert.equal(stuckReason(inviteIssue(), comments, NOW), "never-processed");
+});

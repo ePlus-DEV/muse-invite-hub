@@ -423,7 +423,7 @@ test("actual eplus-bot credential and exact-head review are wired safely",()=>{
 test("eplus-bot CI dispatch prepares validation for the next hourly merge slot",async()=>{
   const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
   assert.match(workflow,/await dispatchBotValidation\(/);
-  assert.doesNotMatch(workflow,/workflow_run:/);
+  assert.match(workflow,/workflow_run:/);
   assert.match(workflow,/cron: "15,35 \* \* \* \*"/);
   assert.match(workflow,/workflow_id:"validate\.yml"/,
     "retain a safe GITHUB_TOKEN fallback for validation");
@@ -659,11 +659,13 @@ test("CI completion wakes FIFO queue and bot sync avoids duplicate dispatch",()=
   const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
   assert.match(workflow,/orderMergeQueue\(open,fullName,automatedSourceIssueNumber\)/);
   assert.doesNotMatch(workflow,/!validatedHead \|\| pr\.head\.sha === validatedHead/);
-  assert.doesNotMatch(workflow,/workflow_run:/);
+  assert.match(workflow,/workflow_run:/);
   assert.doesNotMatch(workflow,/workflow_id:"auto-merge\.yml"/);
   assert.doesNotMatch(workflow,/workflow_id:"pages\.yml"/);
   assert.match(workflow,/if: needs\.merge\.outputs\.merged == 'true'/);
   assert.match(workflow,/uses: \.\/\.github\/workflows\/pages\.yml/);
+  assert.ok(workflow.includes("startsWith(github.event.workflow_run.head_branch, 'auto/issue-')"));
+  assert.match(workflow,/confirmed_merge: true/);
   assert.match(workflow,/requests >= 300/);
   assert.match(workflow,/botSynced = true/);
   assert.match(workflow,/if \(botSynced\) break;/);
