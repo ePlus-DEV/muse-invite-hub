@@ -67,7 +67,7 @@ jobs:
               ciHasPassed, getMaintainerAuthorization, qualifiesForDefaultAutoMerge,
               needsEplusBotReview, dispatchBotValidation, updateBranchWithBotToken, isTransientMergeError,
               confirmedMergeAfterError, awaitMergeability,
-              orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, canReuseInviteValidation } = await import(
+              orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, canReuseInviteValidation, sourceIssueAllowsMerge } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/auto-merge.mjs"
             );
             const { readCatalog } = await import(
@@ -161,7 +161,11 @@ jobs:
               const originalIssue=automatedSourceIssueNumber(pr,fullName);
               if(originalIssue !== null){
                 try{
-                  await github.rest.issues.get({owner,repo,issue_number:originalIssue});
+                  const source = (await github.rest.issues.get({owner,repo,issue_number:originalIssue})).data;
+                  if (!sourceIssueAllowsMerge(source)) {
+                    core.info("PR source Issue is closed or withdrawn; skipping even with approval.");
+                    continue;
+                  }
                 }catch(error){
                   if(error.status===410){
                     core.info("PR #"+number+" source Issue #"+originalIssue+
@@ -461,7 +465,11 @@ jobs:
               }
               if (originalIssue !== null) {
                 try{
-                  await github.rest.issues.get({owner,repo,issue_number:originalIssue});
+                  const source = (await github.rest.issues.get({owner,repo,issue_number:originalIssue})).data;
+                  if (!sourceIssueAllowsMerge(source)) {
+                    core.info("Source Issue closed or withdrawn before merge.");
+                    continue;
+                  }
                 }catch(error){
                   if(error.status===410){
                     core.info("Source Issue #"+originalIssue+" was deleted before merge.");
