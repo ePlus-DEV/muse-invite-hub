@@ -723,6 +723,10 @@ test("API reserve and deployment coalescing retain a manual escape hatch",()=>{
   assert.match(issues,/QUEUE_WAKE_ISSUE: \$\{\{ github.event.issue.number \}\}/);
   assert.match(issues,/github.event_name == 'issues' \|\| github.event_name == 'schedule'/);
   assert.match(issues,/run: node scripts\/reconcile-stuck-issues\.mjs/);
+  assert.match(issueTriggers,/^  push:\s*\n\s+branches: \[main\]\s*\n\s+paths:/m);
+  assert.match(issueTriggers,/\.github\/workflows\/issue-to-pr\.yml/);
+  assert.doesNotMatch(issueTriggers,/data\/invite-records/);
+  assert.match(issues,/github.event_name == 'push'/);
   assert.match(issues,/^  issues: write$/m);
   assert.match(pages,/gh api rate_limit/);
   assert.match(pages,/github\.event\.workflow_run\.event == 'push' && github\.event\.workflow_run\.head_branch == 'main'/);
