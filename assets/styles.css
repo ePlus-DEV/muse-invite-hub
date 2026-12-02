@@ -847,3 +847,8 @@ html.is-page-loading body>.site-footer{display:none!important}
 .availability-filter-note{font-size:11px;color:var(--muted);margin:0 0 12px;line-height:1.5}
 .code-card-exhausted .card-availability{color:var(--amber);font-weight:750}
 .detail-exhausted-notice{background:var(--amber-bg);border:1px solid var(--amber-line);color:var(--amber);border-radius:10px;padding:10px 12px;font-size:13px;margin:0 0 12px;line-height:1.5}
+
+/* Keep unavailable actions focusable for the existing hover/touch tooltip. */
+.card-primary-actions [aria-disabled="true"], .detail-action-row [aria-disabled="true"], .detail-copy-inline[aria-disabled="true"] {opacity:.5;cursor:not-allowed;box-shadow:none;filter:grayscale(1)}
+
+.card-quick-feedback[aria-disabled="true"], .detail-quick-feedback[aria-disabled="true"] {opacity:.5;cursor:not-allowed;filter:grayscale(1);box-shadow:none}

@@ -8,6 +8,8 @@
   const features = window.MuseDirectoryFeatures;
   const detailSave = document.getElementById("detail-save");
   const detailCode = code.textContent.trim();
+  const exhausted = Boolean(document.querySelector(".detail-exhausted-notice")) ||
+    button.getAttribute?.("aria-disabled") === "true";
   // Counts are published human GitHub reports, not votes cast by clicking here.
   // Incomplete or missing snapshots never become a fabricated zero.
   void (async () => {
@@ -33,7 +35,7 @@
         const context = count + " community " + (count === 1 ? "report" : "reports") +
           " of " + (outcome === "worked" ? "success" : "failure");
         link.setAttribute("aria-label", (outcome === "worked" ? "Worked for me" : "Didn\'t work") + " — " + context);
-        link.dataset.tooltip = context + " from the last published GitHub snapshot; not live or Muse-verified.";
+        if (!exhausted) link.dataset.tooltip = context + " from the last published GitHub snapshot; not live or Muse-verified.";
       }
     } catch { /* Hide counts when the trusted snapshot is unavailable. */ }
   })();
@@ -147,7 +149,6 @@
       const icon = make("i","fa-regular fa-copy");
       icon.setAttribute("aria-hidden","true");
       quickCopy.append(icon);
-      quickCopy.addEventListener("click",()=>button.click());
       codeDisplay.append(quickCopy);
     }
     if (!hero.querySelector(".detail-stats")) {
@@ -339,6 +340,15 @@
       };
       function refreshLinks() {
         for (const {link,outcome} of actions) {
+          if (exhausted && ["worked", "failed"].includes(outcome)) {
+            link.removeAttribute("href");
+            link.setAttribute("role", "link");
+            link.tabIndex = 0;
+            link.setAttribute("aria-disabled", "true");
+            link.dataset.tooltip = "This invite code is reported as exhausted. Use Give feedback to report a correction.";
+            link.title = link.dataset.tooltip;
+            continue;
+          }
           link.href = features.quickFeedbackUrl(detailCode, outcome, issueNumber);
           link.dataset.tooltip = descriptions[outcome] || descriptions.other;
         }
@@ -346,6 +356,10 @@
       // Listeners attach immediately, even offline, on slow networks, or in PR previews.
       for (const {link,outcome} of actions) {
         link.addEventListener("click", event => {
+          if (exhausted && ["worked", "failed"].includes(outcome)) {
+            event.preventDefault();
+            return;
+          }
           if (features.openFeedbackDialog(detailCode, outcome, issueNumber, link)) {
             event.preventDefault();
           }
@@ -437,6 +451,26 @@
   }
   void showSocialProvenance();
   button.dataset.tooltip = "Copy this code. Copying does not redeem it in Muse.";
+  for (const quickCopy of document.querySelectorAll(".detail-copy-inline")) {
+    if (!exhausted) quickCopy.addEventListener("click", () => button.click());
+  }
+  if (exhausted) {
+    for (const action of document.querySelectorAll("#detail-copy, .detail-copy-inline, .detail-open-invite")) {
+      action.setAttribute("aria-disabled", "true");
+      action.dataset.tooltip = "Reported exhausted: zero invites remained at the last report. Not a live Muse balance.";
+      action.title = action.dataset.tooltip;
+      if (action.tagName === "A") {
+        action.removeAttribute("href");
+        action.setAttribute("role", "link");
+        action.tabIndex = 0;
+      }
+    }
+  }
+  if (exhausted) {
+    const instructions = document.querySelector(".detail-instructions");
+    const firstStep = instructions?.querySelector?.("li");
+    if (firstStep) firstStep.textContent = "This code is reported as exhausted. Browse the directory for another code.";
+  }
   const genericFeedback = document.querySelector(".detail-feedback > a");
   if (genericFeedback) genericFeedback.dataset.tooltip =
     "Comment on the existing code Issue; new feedback reopens it for review.";
@@ -460,6 +494,7 @@
   let copyFeedbackTimer = null;
   let copiedBefore = false;
   function setCopiedAppearance(value) {
+    if (exhausted) return;
     copiedBefore = value;
     copyPanel?.classList.toggle("detail-code-panel-copied", value);
     button.dataset.copied = String(value);
@@ -500,6 +535,7 @@
     }, 2400);
   }
   button.addEventListener("click", async () => {
+    if (exhausted) return;
     const value = code.textContent.trim();
     try {
       if (navigator.clipboard && window.isSecureContext) {
