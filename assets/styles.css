@@ -850,3 +850,5 @@ html.is-page-loading body>.site-footer{display:none!important}
 
 /* Keep unavailable actions focusable for the existing hover/touch tooltip. */
 .card-primary-actions [aria-disabled="true"], .detail-action-row [aria-disabled="true"], .detail-copy-inline[aria-disabled="true"] {opacity:.5;cursor:not-allowed;box-shadow:none;filter:grayscale(1)}
+
+.card-quick-feedback[aria-disabled="true"], .detail-quick-feedback[aria-disabled="true"] {opacity:.5;cursor:not-allowed;filter:grayscale(1);box-shadow:none}
