@@ -5,12 +5,20 @@ name: Conditional PR auto-merge
 # after trusted record/Issue comparison and green CI. Documentation-only
 # maintainer PRs also use safe default auto-merge.
 # Existing-code, attribution changes, quotas and other PRs still require human approval.
-# Automatic workers have two fixed slots per hour. Events/CI/reviews only
-# update durable GitHub state; no self-dispatch loop. Maintainers can dispatch.
+# Scheduled recovery plus successful CI wakeups. Only a confirmed merge may
+# enqueue one bounded continuation; unsuccessful passes never self-dispatch.
 on:
   schedule:
     - cron: "15,35 * * * *"
   workflow_dispatch:
+    inputs:
+      remaining:
+        description: Remaining confirmed-merge continuations (0-4)
+        type: number
+        default: 4
+  workflow_run:
+    workflows: [Validate website and invite catalog]
+    types: [completed]
 
 permissions:
   contents: write
@@ -26,9 +34,17 @@ concurrency:
 
 jobs:
   merge:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       ((startsWith(github.event.workflow_run.head_branch, 'auto/issue-') &&
+         (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.event == 'workflow_dispatch')) ||
+        (github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event == 'push')))
     runs-on: ubuntu-latest
     outputs:
       merged: ${{ steps.gate.outputs.merged }}
+      more: ${{ steps.gate.outputs.more }}
     timeout-minutes: 10
     steps:
       - name: Checkout trusted main only
@@ -51,7 +67,7 @@ jobs:
               ciHasPassed, getMaintainerAuthorization, qualifiesForDefaultAutoMerge,
               needsEplusBotReview, dispatchBotValidation, updateBranchWithBotToken, isTransientMergeError,
               confirmedMergeAfterError, awaitMergeability,
-              orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve } = await import(
+              orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, canReuseInviteValidation } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/auto-merge.mjs"
             );
             const { readCatalog } = await import(
@@ -111,7 +127,14 @@ jobs:
             });
             const candidates = orderMergeQueue(open,fullName,automatedSourceIssueNumber);
 
-            for (const candidate of candidates) {
+            // First scan ready candidates; only if none can merge, synchronize
+            // one stale branch. Recheck that candidate before any write.
+            let deferredSync = null;
+            const validationCache = new Map();
+            for (const entry of [...candidates, null]) {
+              const retrySync = entry === null;
+              const candidate = retrySync ? deferredSync : entry;
+              if (!candidate) break;
               if (!hasMergeApiReserve(remaining,1000) || requests >= 300) {
                 core.warning("Merge queue deferred: API reserve reached.");
                 break;
@@ -222,11 +245,42 @@ jobs:
                   : ": GitHub is still calculating mergeability; retry next pass."));
                 continue;
               }
+              // GitHub's persisted workflow runs are the authoritative cache.
+              // Cache only by exact head SHA, never by PR number or branch.
+              if (!validationCache.has(pr.head.sha)) {
+                const result = await github.rest.actions.listWorkflowRuns({
+                  owner,repo,workflow_id:"validate.yml",head_sha:pr.head.sha,per_page:100
+                });
+                validationCache.set(pr.head.sha,result.data.workflow_runs);
+              }
+              const runs = validationCache.get(pr.head.sha);
+              const passed = ciHasPassed({headSha:pr.head.sha,runs});
+              if (!passed && hasPendingMergeValidation(pr.head.sha,runs)) {
+                core.info("PR #" + number + " CI pending; continuing with other candidates.");
+                continue;
+              }
               const compared = await github.rest.repos.compareCommits({
                 owner,repo,base:"main",head:pr.head.sha
               });
-              if (compared.data.behind_by !== 0) {
+              let reuseAcrossBase = false;
+              if (compared.data.behind_by > 0 && passed && newInviteEligible &&
+                  !authorization.authorized && ["clean","unstable"].includes(pr.mergeable_state)) {
+                // Only reuse exact-head green CI across append-only main changes.
+                // The current main verifier already checked all proposed records.
+                // Strict branch protection (behind/blocked) still requires sync.
+                const delta = await github.rest.repos.compareCommits({
+                  owner,repo,base:pr.head.sha,head:checkedOutMain,per_page:100
+                });
+                reuseAcrossBase = canReuseInviteValidation({pr,runs,newInviteEligible,
+                  mainDelta:delta.data,files});
+                if (reuseAcrossBase) core.info("Reusing exact-head green CI for verified PR #"+number+" across unrelated append-only records.");
+              }
+              if (compared.data.behind_by !== 0 && !reuseAcrossBase) {
                 if (newInviteEligible && !authorization.authorized) {
+                  if (!retrySync) {
+                    deferredSync ??= candidate;
+                    continue;
+                  }
                   // Only independently verified new-code records can be
                   // updated without a human. Never force-push or silently
                   // invalidate authorizations for other types of PR.
@@ -308,20 +362,13 @@ jobs:
                 }
                 continue;
               }
-              const validations = await github.rest.actions.listWorkflowRuns({
-                owner,repo,workflow_id:"validate.yml",head_sha:pr.head.sha,per_page:100
-              });
-              if (!ciHasPassed({headSha:pr.head.sha,runs:validations.data.workflow_runs})) {
-                if (hasPendingMergeValidation(pr.head.sha,validations.data.workflow_runs)) {
-                  core.info("FIFO: waiting for current-head CI on older eligible PR #" + number);
-                  break;
-                }
+              if (!passed) {
                 core.info("PR #" + number + " lacks current-head passing CI.");
                 continue;
               }
               const decision = autoMergeDecision({
                 pr,comments,reviews,files,newInviteEligible,
-                runs:validations.data.workflow_runs,repo:fullName
+                runs,repo:fullName
               });
               if (decision.eligible && newInviteEligible) {
                 // eplus-bot authored PRs cannot be approved by the same
@@ -330,7 +377,7 @@ jobs:
                 // Legacy github-actions[bot] PRs still get a real bot review.
                 const reviewGate=needsEplusBotReview({
                   pr,comments,reviews,files,newInviteEligible,
-                  runs:validations.data.workflow_runs,repo:fullName
+                  runs,repo:fullName
                 });
                 if (reviewGate.required) {
                   const botToken=process.env.EPLUS_BOT_TOKEN||"";
@@ -485,6 +532,8 @@ jobs:
                 continue;
               }
               core.setOutput("merged", "true");
+              core.setOutput("more", String(candidates.some(p=>p.number!==number &&
+                /^auto\/issue-[1-9]\d*-invite$/.test(p.head?.ref||""))));
               core.info("Merged PR #" + number + "; publishing main.");
               break;
             }
@@ -507,4 +556,25 @@ jobs:
     needs: merge
     if: needs.merge.outputs.merged == 'true'
     uses: ./.github/workflows/pages.yml
+    with:
+      confirmed_merge: true
     secrets: inherit
+
+  continue_queue:
+    needs: [merge, publish]
+    if: needs.merge.outputs.merged == 'true' && needs.merge.outputs.more == 'true' && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Wake remaining queue after confirmed publication
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const remaining = context.eventName === "workflow_dispatch"
+              ? Number(context.payload.inputs?.remaining ?? 4) : 4;
+            if (!Number.isInteger(remaining) || remaining < 1 || remaining > 4) return;
+            await github.rest.actions.createWorkflowDispatch({
+              ...context.repo, workflow_id:"auto-merge.yml",ref:"main",
+              inputs:{remaining:String(remaining-1)}
+            });
