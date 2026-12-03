@@ -27,6 +27,7 @@
     SG: { longitude: 103.82, latitude: 1.35, label: "Singapore", dx: 15, dy: -10 },
     MX: { longitude: -102, latitude: 24, label: "Mexico", dx: 15, dy: 20 },
     AU: { longitude: 134, latitude: -25, label: "Australia", dx: -15, dy: 20, anchor: "end" },
+    BR: { longitude: -52, latitude: -12, label: "Brazil", dx: 15, dy: -10 },
     GB: { longitude: -2.5, latitude: 54, label: "United Kingdom", dx: 15, dy: -10 }
   };
   const views = {
@@ -84,7 +85,7 @@
       marker.classList.toggle("is-selected", active);
       marker.setAttribute("aria-pressed", String(active));
     }
-    if (adjustRegion) setRegion(code === "GB" ? "europe" : ["US", "CA", "MX"].includes(code) ? "americas" : "asia");
+    if (adjustRegion) setRegion(code === "GB" ? "europe" : ["US", "CA", "MX", "BR"].includes(code) ? "americas" : "asia");
   }
   function buildGraticule() {
     for (const x of [125, 250, 375, 500, 625, 750, 875]) {
@@ -102,7 +103,7 @@
         class: reportedMarkets.has(code) ? "map-marker map-marker-reported" : "map-marker",
         "data-marker": code, tabindex: "0", role: "button",
         "aria-label": "Select " + marker.label +
-          (reportedMarkets.has(code) ? " — UK launch reported by UK news outlets" : " — Verified rollout"),
+          (reportedMarkets.has(code) ? " — Press-reported rollout" : " — Verified rollout"),
         "aria-pressed": "false"
       }, markerLayer);
       el("circle", { cx: x, cy: y, r: 11, class: "map-marker-halo" }, group);
@@ -113,7 +114,7 @@
       }, group);
       label.textContent = marker.label;
       el("title", {}, group).textContent = marker.label + (reportedMarkets.has(code)
-        ? " — launch reported 24 Nov; Meta Newsroom post not located" : " — Verified rollout");
+        ? " — Press-reported rollout" : " — Verified rollout");
       group.addEventListener("click", () => setSelected(code, false));
       group.addEventListener("keydown", event => {
         if (event.key === "Enter" || event.key === " ") {
@@ -155,7 +156,7 @@
           path.addEventListener("click", () => setSelected(code, false));
           el("title", {}, path).textContent =
             markets.get(code).querySelector(".country-copy strong").textContent +
-            (reported ? " — UK launch reported by major outlets" : " — Verified rollout");
+            (reported ? " — Press-reported rollout" : " — Verified rollout");
         }
       }
       countriesLayer.append(fragment);
@@ -163,7 +164,7 @@
       setSelected(selected);
       status.hidden = true;
     } catch {
-      status.textContent = "The map could not load. All seven supported markets and sources are still listed below.";
+      status.textContent = "The map could not load. The country listings and sources are still listed below.";
     }
   }
   buildGraticule();
