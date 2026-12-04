@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { planIssueChange } from "./issue-to-pr.mjs";
 import { MAX_INVITES_PER_CODE } from "./invite-quota-policy.mjs";
-import { feedbackCodeForIssue } from "./reopen-code-feedback.mjs";
-import { REPO, withCanonicalIssueRefs } from "./code-issue-map.mjs";
+import { feedbackCodeForIssue, hasForeignCodeReference } from "./reopen-code-feedback.mjs";
+import { REPO, withCanonicalIssueRefs, issueCodes } from "./code-issue-map.mjs";
 import { listedPlatform } from "./source-platform.mjs";
 import { readCatalog, fetchGitHubCatalog, changedRecord } from "./catalog.mjs";
 import { addReviewedFeedback, ledgerPath, parseReviewableFeedback } from "./feedback-ledger.mjs";
@@ -135,6 +135,7 @@ export function planCommentProposal(issue, comment, catalog) {
       comment.user?.type === "Bot" || comment.user?.login.endsWith("[bot]") ||
       comment.user?.login === "eplus-bot" ||
       !Number.isSafeInteger(comment.id) || comment.id <= 0) return {outcome:"ignored"};
+  if (hasForeignCodeReference(comment.body,issueCodes(issue))) return {outcome:"ignored"};
   const code = feedbackCodeForIssue(issue,catalog,comment.body);
   if (!code) return {outcome:"ignored"};
   const fields = lines(comment.body);
