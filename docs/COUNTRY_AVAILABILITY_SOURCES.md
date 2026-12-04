@@ -1,6 +1,6 @@
 # Muse country availability — source audit
 
-Last checked: **24 November 2026** (Asia/Ho_Chi_Minh).
+Last checked: **3 December 2026** (Asia/Ho_Chi_Minh).
 
 This file records **publicly announced Muse rollout markets**. It is not a live signup, waitlist, account-region, invite-redemption or token-reward eligibility checker. A country not yet announced is not necessarily blocked.
 
@@ -21,6 +21,10 @@ This file records **publicly announced Muse rollout markets**. It is not a live 
 - [The Guardian](https://www.theguardian.com/technology/2026/nov/24/meta-launches-muse-uk-ai-agent-do-christmas-shopping) and [The Times](https://www.thetimes.com/uk/technology-uk/article/meta-muse-ai-agent-pk020505v) independently report that Muse launched in the UK and quote Meta statements. [The Sun](https://www.thesun.co.uk/tech/41117674/meta-muse-uk-ai-agent-app/) interviews Meta VP of Engineering for AI Products and explicitly reports UK availability from 24 November.
 - [Muse on Threads](https://www.threads.com/@muse/post/DgHSJbukY4c) is the direct @muse post URL supplied by the maintainer. Its body could not be independently retrieved; the supported status rests on the independently accessible launch evidence above, not an assumed quote from this post.
 - The UK is the seventh supported rollout market and uses the same blue map status as the other six. A dedicated Newsroom article was not located at review time. Individual eligibility remains unverified.
+
+## Press-reported rollout
+
+Brazil (BR) · On 3 December 2026, [UOL](https://www.uol.com.br/tilt/noticias/redacao/2026/12/03/meta-muse-brasil.ghtm) reported that Muse began rolling out in Brazil on the web and in the app. Brazil is marked as press-reported pending corroboration.
 
 ## No verified announcement
 
