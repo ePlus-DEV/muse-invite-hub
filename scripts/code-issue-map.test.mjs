@@ -4,7 +4,7 @@ import {
   issueMarker, issueCode, issueCodes, parseInviteCodes, originalIssueNumber, canonicalThreadBody,
   syncCodeIssueMap, validIssueMap, resolveExistingIssue, withCanonicalIssueRefs
 } from "./code-issue-map.mjs";
-import { feedbackCodeForIssue, shouldReopen, unrelatedReferralCode, reopenOnFeedback } from "./reopen-code-feedback.mjs";
+import { feedbackCodeForIssue, shouldReopen, unrelatedReferralCode, hasForeignCodeReference, reopenOnFeedback } from "./reopen-code-feedback.mjs";
 
 const contributor = {id:"community-issue-55",code:"IY56PP"};
 const seeded = {id:"eplus-owner-dpnihh",code:"DPNIHH"};
@@ -176,6 +176,20 @@ test("a different-language referral cannot reopen an unrelated canonical Issue",
   ]) assert.equal(unrelatedReferralCode(content,["IY56PP"]),null);
 });
 
+test("Issue #854 Portuguese inline referral is detected, not treated as feedback",()=>{
+  const root={number:854,state:"closed",title:"[Invite] L8K4R8",body:"### Invite code\n\nL8K4R8"};
+  const item={id:"community-issue-854",code:"L8K4R8"};
+  const body="Passando para compartilhar mais um código, agora o da minha irmã: **5XBFWB**\n\n"+
+    "Quem se cadastrar em https://muse.ai/join e resgatar o código recebe tokens.";
+  assert.equal(unrelatedReferralCode(body,["L8K4R8"]),"5XBFWB");
+  assert.equal(shouldReopen(root,{...regularComment,body},[item]),false);
+  assert.equal(hasForeignCodeReference("Code: 5XBFWB\nResult: worked",["L8K4R8"]),true);
+  assert.equal(shouldReopen(root,{...regularComment,body:"Code: 5XBFWB\nResult: worked"},[item]),false);
+  assert.equal(hasForeignCodeReference("I tried another code yesterday.",["L8K4R8"]),false);
+  assert.equal(shouldReopen(root,{...regularComment,body:"Code: L8K4R8\nResult: worked"},[item]),true);
+  assert.equal(hasForeignCodeReference("Code: L8K4R8\nCode: 5XBFWB",["L8K4R8"]),true);
+});
+
 test("unrelated code promotions are removed automatically, never converted into submissions",async()=>{
   const repo="ePlus-DEV/muse-invite-hub";
   const issue={...oldIssue,state:"closed"};
@@ -219,6 +233,13 @@ test("unrelated code promotions are removed automatically, never converted into 
     "GET issues/55","GET issues/comments/6935502783",
     "DELETE issues/comments/6935502783"
   ]);
+  const portuguese=mock({comment:{...promotion,body:
+    "Passando para compartilhar mais um código, agora o da minha irmã: **5XBFWB**\nhttps://muse.ai/join"}});
+  assert.equal((await run(portuguese)).outcome,"deleted");
+  assert.equal(portuguese.events.at(-1),"DELETE issues/comments/6935502783");
+  const mismatched=mock({comment:{...promotion,body:"Code: MIN0OF\nResult: Does not work"}});
+  assert.equal((await run(mismatched)).outcome,"blocked");
+  assert.deepEqual(mismatched.events,["GET issues/55","GET issues/comments/6935502783"]);
   const oldOpened=mock({issueState:"open"});
   assert.equal((await run(oldOpened)).outcome,"deleted");
 
