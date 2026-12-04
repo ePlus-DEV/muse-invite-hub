@@ -112,7 +112,7 @@ test("country availability panel lists seven supported markets with exact source
   }
   assert.match(html, /Vietnam is not among these announced launch markets/);
   assert.match(html, /An invite code does not override geographic restrictions or guarantee signup or rewards/);
-  assert.match(html, /7 supported markets · Updated 24 Nov 2026/);
-  assert.match(html, /As of <time datetime="2026-11-24">24 Nov 2026<\/time>/);
+  assert.match(html, /7 supported markets · Updated 3 Dec 2026/);
+  assert.match(html, /As of <time datetime="2026-12-03">3 Dec 2026<\/time>/);
   assert.doesNotMatch(html, /FAQPage|guaranteed access|available everywhere/i);
 });

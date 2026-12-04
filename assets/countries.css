@@ -112,7 +112,7 @@
   .map-land,.country-card{transition:none}
 }
 
-/* UK press-reported launch is distinguished from Meta Newsroom announcements. */
+/* Press-reported coverage is distinguished from Meta Newsroom announcements. */
 .map-land-reported{fill:#f7d28b;stroke:#b86e08;stroke-width:1.4;stroke-dasharray:4 3;cursor:pointer}
 .map-land-reported:hover{fill:#f5be5e}
 .map-land-reported.is-focused{fill:#e6a23b;stroke:#96580d;stroke-width:2}
