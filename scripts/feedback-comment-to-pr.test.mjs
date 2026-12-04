@@ -35,6 +35,7 @@ test("structured community comment creates a review-only feedback proposal using
 test("informal comments, mismatched codes, bots, issue hijacks and unrelated Issues are ignored",()=>{
   for(const comment of [
     member("Looks nice"),member(worked.replace("DPNIHH","OTHER1")),
+    member(worked+"\nCódigo: **5XBFWB**\nhttps://muse.ai/join"),
     member(worked,{user:{login:"github-actions[bot]",type:"Bot"}}),
     member(worked,{user:{login:"eplus-bot",type:"User",id:100}}),
     member(worked,{id:0}),member(""),

@@ -29,16 +29,38 @@ export function feedbackCodeForIssue(issue, catalog, commentBody="") {
   return null;
 }
 
-// A pasted referral for a DIFFERENT code is a new submission, not feedback
-// on this canonical Issue. Only classify explicit stand-alone code labels
-// accompanied by the official Muse join link; ambiguous replies stay pending.
+// Extract explicitly labelled codes and inline Markdown referral codes.
+// Do not treat arbitrary six-character words in ordinary feedback as codes.
+function commentCodeReferences(body) {
+  if (typeof body !== "string") return [];
+  const labels = [...body.matchAll(/^[ \t]*(?:邀请码|邀请代码|Invite\s+code|Code|C[oó]digo|Mã\s*mời)\s*[:：]\s*(?:\*\*|`)?([A-Z0-9]{6})(?:\*\*|`)?[ \t]*$/gimu)]
+    .map(match=>match[1].toUpperCase());
+  // In natural-language promotions (e.g. Portuguese), a code often follows
+  // a colon mid-sentence as bold or inline-code Markdown.
+  if (/(?:\b(?:code|c[oó]digo|codice|invite)\b|mã\s*mời|邀请码|邀请代码)/iu.test(body)) {
+    for (const match of body.matchAll(/[:：][ \t]*(?:\*\*([A-Z0-9]{6})\*\*|`([A-Z0-9]{6})`)(?![A-Z0-9])/gu)) {
+      labels.push(match[1] || match[2]);
+    }
+  }
+  return [...new Set(labels)];
+}
+
+export function hasForeignCodeReference(body, canonicalCodes) {
+  if (!Array.isArray(canonicalCodes) || !canonicalCodes.length) return false;
+  const allowed = new Set(canonicalCodes.map(code=>code.toUpperCase()));
+  return commentCodeReferences(body).some(code=>!allowed.has(code));
+}
+
+// Delete only unmistakable single-code referral promotions with the official
+// join URL and no mention of the canonical code. Ambiguous mismatches are
+// preserved for moderation but must not reopen an unrelated Issue.
 export function unrelatedReferralCode(body, canonicalCodes) {
   if (typeof body !== "string" || body.length > 3500 ||
       !Array.isArray(canonicalCodes) || !canonicalCodes.length ||
       !/https:\/\/muse\.ai\/join(?:[/?#]|\s|$)/i.test(body)) return null;
-  const labels=[...body.matchAll(/^[ \t]*(?:邀请码|邀请代码|Invite\s+code|Code|C[oó]digo|Mã\s*mời)\s*[:：]\s*([A-Z0-9]{6})[ \t]*$/gimu)];
-  if (labels.length !== 1) return null;
-  const candidate=labels[0][1].toUpperCase();
+  const codes=commentCodeReferences(body);
+  if (codes.length !== 1) return null;
+  const candidate=codes[0];
   if (canonicalCodes.some(code=>code.toUpperCase()===candidate ||
       new RegExp("(^|[^A-Z0-9])"+code+"([^A-Z0-9]|$)","i").test(body))) return null;
   return candidate;
@@ -50,7 +72,7 @@ export function shouldReopen(issue, comment, catalog) {
       comment.user.type === "Bot" ||
       comment.user.login.endsWith("[bot]") || comment.user.login === "eplus-bot") return false;
   return issue?.state === "closed" && Boolean(feedbackCodeForIssue(issue, catalog)) &&
-    !unrelatedReferralCode(comment.body,issueCodes(issue));
+    !hasForeignCodeReference(comment.body,issueCodes(issue));
 }
 
 async function github(method, path, token, body, request=fetch) {
@@ -103,6 +125,11 @@ export async function reopenOnFeedback({
     console.log("Removed unrelated invite promotion on Issue #"+issueNumber);
     return {outcome:"deleted",issueNumber,code:foreign};
   }
+  if (human && feedbackCodeForIssue(issue,entries) &&
+      hasForeignCodeReference(comment.body,issueCodes(issue))) {
+    console.log("Blocked mismatched code feedback on Issue #"+issueNumber);
+    return {outcome:"blocked",issueNumber};
+  }
   if (!shouldReopen(issue, comment, entries)) {
     console.log("No action: not new community feedback on a closed canonical code Issue.");
     return { outcome:"ignored" };
@@ -125,7 +152,8 @@ export async function reopenOnFeedback({
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const result=await reopenOnFeedback();
-  // The follow-up PR proposer must not fetch a comment removed by moderation.
+  // Never propose feedback from a deleted or mismatched comment.
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT,
-    "deleted="+(result.outcome==="deleted"?"true":"false")+"\n");
+    "deleted="+(result.outcome==="deleted"?"true":"false")+"\n"+
+    "blocked="+(result.outcome==="blocked"?"true":"false")+"\n");
 }
