@@ -157,7 +157,8 @@ test("reopen only genuine user feedback on the canonical code issue",()=>{
   assert.equal(shouldReopen({...oldIssue,pull_request:{}},regularComment,[contributor]),false);
   assert.equal(shouldReopen({...oldIssue,body:"wrong"},regularComment,[contributor]),false);
   const mapped={number:103,state:"closed",title:"[Code] DPNIHH",body:canonicalThreadBody(seeded)};
-  assert.equal(shouldReopen(mapped,regularComment,[seeded]),true);
+  assert.equal(shouldReopen(mapped,regularComment,[seeded]),false);
+  assert.equal(shouldReopen(mapped,{...regularComment,body:regularComment.body.replace("IY56PP","DPNIHH")},[seeded]),true);
 });
 
 test("a different-language referral cannot reopen an unrelated canonical Issue",()=>{
