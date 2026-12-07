@@ -234,7 +234,7 @@ export async function closePublishedCommentCounts({
   const api=apiRequest(request,token);
   const summary={notified:0,closed:0,pending:0,skipped:0};
   const seen=new Set();
-  for(let page=1;page<=5;page++){
+  for(let page=1;;page++){
     const prs=await api("GET","pulls?state=closed&sort=updated&direction=desc&per_page=100&page="+page);
     for(const pr of prs){
       const candidate=commentCountCandidate(pr);
@@ -340,9 +340,12 @@ export async function closePublishedCommentCounts({
 
 if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   try {
+    const deployedMap=JSON.parse(readFileSync("_site/data/code-issues.json","utf8"));
     await closePublishedCommentCounts({
       token:process.env.GH_TOKEN,deployedSha:process.env.DEPLOYED_SHA,
       repository:process.env.GITHUB_REPOSITORY,
+      catalog:readCatalog().filter(item=>Object.hasOwn(deployedMap,item.code)),
+      mapping:deployedMap,
       containsMerge:loadDeployedAncestry(process.env.DEPLOYED_ANCESTRY_FILE,process.env.DEPLOYED_SHA),
       openIssueNumbers:await listOpenIssueNumbers(apiRequest(fetch,process.env.GH_TOKEN))
     });

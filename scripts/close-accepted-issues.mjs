@@ -147,7 +147,7 @@ export async function closeAcceptedIssues({
   const seen = new Set();
   // Reconcile missed notifications on future successful deployments. Never rely
   // on an Issue auto-close keyword or unmerged review-only PR contents.
-  for (let page = 1; page <= 5; page++) {
+  for (let page = 1;; page++) {
     const prs = await api("GET", "pulls?state=closed&sort=updated&direction=desc&per_page=100&page=" + page);
     for (const pr of prs) {
       const candidate = acceptedCandidate(pr);
@@ -283,10 +283,12 @@ export async function closeAcceptedIssues({
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
+    const deployedMap=JSON.parse(readFileSync("_site/data/code-issues.json","utf8"));
     await closeAcceptedIssues({
       token:process.env.GH_TOKEN,
       deployedSha:process.env.DEPLOYED_SHA,
       repository:process.env.GITHUB_REPOSITORY,
+      catalog:readCatalog().filter(item => Object.hasOwn(deployedMap,item.code)),
       containsMerge:loadDeployedAncestry(process.env.DEPLOYED_ANCESTRY_FILE,process.env.DEPLOYED_SHA),
       openIssueNumbers:await listOpenIssueNumbers(githubApi(fetch,process.env.GH_TOKEN))
     });

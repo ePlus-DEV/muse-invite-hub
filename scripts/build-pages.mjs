@@ -6,7 +6,7 @@ import { generateSite } from "./site-pages.mjs";
 import { stampSiteAssets } from "./asset-version.mjs";
 import { fetchGitHubJson } from "./github-api.mjs";
 import { syncCodeIssueMap, validIssueMap } from "./code-issue-map.mjs";
-import { readCatalog } from "./catalog.mjs";
+import { readCatalog, recordPath } from "./catalog.mjs";
 import { validateCatalog } from "./validate.mjs";
 import { withDisplayQuota } from "./invite-quota-policy.mjs";
 import { summarizeApprovedFeedback, readReviewedFeedback, validateFeedbackDirectory } from "./feedback-ledger.mjs";
@@ -48,19 +48,22 @@ const catalogErrors = validateCatalog(code);
 if (catalogErrors.length) throw Error("Production catalog invalid: " + catalogErrors.join("; "));
 // Published data always contains an explicit, provenance-labelled 30-slot
 // policy default, without mutating submitted source records or report dates.
-const publicCatalog=withDisplayQuota(code);
+let publicCatalog=withDisplayQuota(code);
 const publicErrors=validateCatalog(publicCatalog);
 if (publicErrors.length) throw Error("Public quota projection invalid: "+publicErrors.join("; "));
-writeFileSync(join(output,"data/invites.json"),JSON.stringify(publicCatalog,null,2)+"\n");
 const api = path => fetchGitHubJson(path, TOKEN);
 async function listAllRepositoryIssues() {
   const result = [];
-  for (let page = 1; page <= 20; page++) {
-    const batch = await api("repos/" + REPO + "/issues?state=all&per_page=100&page=" + page);
+  const seen = new Set();
+  for (let page = 1;; page++) {
+    const batch = await api("repos/" + REPO + "/issues?state=all&sort=created&direction=asc&per_page=100&page=" + page);
+    if (!Array.isArray(batch) || batch.some(item => !Number.isSafeInteger(item?.number) || seen.has(item.number))) {
+      throw Error("Invalid or repeated GitHub Issue page; refuse incomplete canonical mapping");
+    }
+    for (const item of batch) seen.add(item.number);
     result.push(...batch.filter(item => !item.pull_request));
     if (batch.length < 100) return result;
   }
-  throw Error("Too many issues; refuse incomplete canonical mapping");
 }
 async function createCanonicalIssue(fields) {
   const res = await fetch("https://api.github.com/repos/" + REPO + "/issues", {
@@ -87,21 +90,39 @@ const codeWithIssueRefs = code.map(item => ({
 }));
 // PR CI checks local artifacts, not live canonical mappings. Only the trusted
 // online production build verifies and creates canonical GitHub Issues.
+const quarantined = [];
 const issueMap = offline
   ? Object.fromEntries(codeWithIssueRefs.filter(item => Number.isSafeInteger(item.feedbackIssueNumber) && item.feedbackIssueNumber > 0)
       .map(item => [item.code, item.feedbackIssueNumber]))
   : await syncCodeIssueMap(codeWithIssueRefs, listAllRepositoryIssues, createCanonicalIssue,
-      {allowMissing:readonly});
-if (!readonly && !validIssueMap(issueMap, code)) {
+      {allowMissing:readonly, onQuarantine:readonly ? null : item => quarantined.push(item)});
+const excluded = new Set(quarantined.map(item => item.code));
+const publishedRecords = code.filter(item => !excluded.has(item.code));
+if (!readonly && (!publishedRecords.length || !validIssueMap(issueMap, publishedRecords))) {
   throw Error("Canonical Issue mapping does not cover every published code");
 }
+// Quarantine is a build projection only: never mutate trusted source records
+// or reassign a canonical Issue. All public projections use the same subset.
+publicCatalog = publicCatalog.filter(item => !excluded.has(item.code));
+for (const item of code.filter(item => excluded.has(item.code))) {
+  rmSync(join(output, recordPath(item)), {force:true});
+}
+if (quarantined.length) {
+  const report = quarantined.map(item => item.code + " (#" + (item.issueNumber ?? "unmapped") + "): " + item.reason);
+  for (const line of report) console.warn("::warning title=Canonical code quarantined::" + line);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const {appendFileSync} = await import("node:fs");
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, "\n### Canonical mapping quarantine\n" + report.map(line => "- " + line).join("\n") + "\n");
+  }
+}
+writeFileSync(join(output,"data/invites.json"),JSON.stringify(publicCatalog,null,2)+"\n");
 writeFileSync(join(output, "data", "code-issues.json"), JSON.stringify(issueMap, null, 2) + "\n");
-console.log("Mapped " + code.length + " published invite codes to canonical GitHub Issues.");
+console.log("Mapped " + publishedRecords.length + " published invite codes to canonical GitHub Issues.");
 // Only previously reviewed/merged JSON is eligible for published counts.
 // No repository-wide GitHub comment scan, token, or repeated recount required.
 validateFeedbackDirectory();
 const summary = summarizeApprovedFeedback(
-  code.map(item=>({...item,feedbackIssueNumber:issueMap[item.code]})),
+  publishedRecords.map(item=>({...item,feedbackIssueNumber:issueMap[item.code]})),
   entry=>readReviewedFeedback(entry),
   new Date().toISOString()
 );
