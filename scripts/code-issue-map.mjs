@@ -3,6 +3,10 @@ export const REPO = "ePlus-DEV/muse-invite-hub";
 export const MARKER = "muse-code-feedback-thread";
 const CODE = /^[A-Z0-9]{6}$/;
 
+// Only deterministic record-level conflicts can be quarantined. API and
+// integrity failures must still abort production.
+export class CanonicalMappingConflict extends Error {}
+
 // Issue Forms accept one or more public invite codes. Never silently drop
 // malformed or duplicate tokens: each code must be reviewed individually.
 export function parseInviteCodes(value) {
@@ -120,7 +124,7 @@ export function resolveExistingIssue(item, issues) {
       /<!-- muse-code-feedback-root:[A-Z0-9]{6} -->/.test(String(issue.body || ""))));
   const source = candidates.find(x => x.number === issueNo);
   if (item.feedbackIssueNumber && !source) {
-    throw Error("Explicit code Issue mapping not found or code mismatch for " + code);
+    throw new CanonicalMappingConflict("Explicit code Issue mapping not found or code mismatch for " + code);
   }
   // A code can have many historical quota/feedback Issues. A reviewed
   // feedbackIssueNumber is the canonical conversation, not a duplicate report.
@@ -129,20 +133,29 @@ export function resolveExistingIssue(item, issues) {
     const competingRoot = candidates.find(issue => issue.number !== source.number &&
       (String(issue.body || "").includes(issueMarker(code)) ||
        String(issue.body || "").includes("<!-- muse-code-feedback-root:" + code + " -->")));
-    if (competingRoot) throw Error("Duplicate canonical feedback issues for " + code);
+    if (competingRoot) throw new CanonicalMappingConflict("Duplicate canonical feedback issues for " + code);
     return source;
   }
   // Without a reviewed mapping, multiple plausible Issues remain ambiguous.
-  if (candidates.length > 1) throw Error("Duplicate canonical feedback issues for " + code);
+  if (candidates.length > 1) throw new CanonicalMappingConflict("Duplicate canonical feedback issues for " + code);
   return candidates[0] || null;
 }
 
-export async function syncCodeIssueMap(items, listIssues, createIssue, {allowMissing = false} = {}) {
+export async function syncCodeIssueMap(items, listIssues, createIssue, {allowMissing = false, onQuarantine = null} = {}) {
   if (!Array.isArray(items) || typeof listIssues !== "function" || typeof createIssue !== "function") {
     throw Error("Expected catalog and GitHub API callbacks");
   }
   const issues = await listIssues();
   if (!Array.isArray(issues)) throw Error("Expected GitHub Issues array");
+  const seen = new Set();
+  for (const item of items) {
+    if (!CODE.test(item?.code || "") || seen.has(item.code)) throw Error("Invalid or duplicate published invite code");
+    seen.add(item.code);
+  }
+  if (onQuarantine !== null && (allowMissing || typeof onQuarantine !== "function")) {
+    throw Error("Quarantine is only supported for trusted production mapping");
+  }
+  const quarantined = new Set();
   // Preflight all explicit mappings before creating any feedback threads.
   // Report every broken reference in one deploy failure; never auto-rebind an
   // existing attribution to a different contributor or hide an API failure.
@@ -153,13 +166,19 @@ export async function syncCodeIssueMap(items, listIssues, createIssue, {allowMis
       try {
         resolveExistingIssue(item, issues);
       } catch (error) {
-        errors.push(item.code + " (#" + item.feedbackIssueNumber + "): " + error.message);
+        if (onQuarantine && error instanceof CanonicalMappingConflict) {
+          quarantined.add(item.code);
+          onQuarantine({code:item.code, issueNumber:originalIssueNumber(item), reason:error.message});
+        } else {
+          errors.push(item.code + " (#" + item.feedbackIssueNumber + "): " + error.message);
+        }
       }
     }
     if (errors.length) throw Error("Canonical Issue mapping preflight failed: " + errors.join("; "));
   }
   const map = {};
   for (const item of items) {
+    if (quarantined.has(item.code)) continue;
     if (!CODE.test(item?.code || "") || Object.hasOwn(map, item.code)) {
       throw Error("Invalid or duplicate published invite code");
     }
@@ -170,6 +189,10 @@ export async function syncCodeIssueMap(items, listIssues, createIssue, {allowMis
       // PR validation uses a read-only partial GitHub Issue view. It must never
       // create Issues or require the production map before the trusted deploy.
       if (allowMissing && error.message.startsWith("Explicit code Issue mapping not found")) continue;
+      if (onQuarantine && error instanceof CanonicalMappingConflict) {
+        onQuarantine({code:item.code, issueNumber:originalIssueNumber(item), reason:error.message});
+        continue;
+      }
       throw error;
     }
     if (!existing && allowMissing) continue;
