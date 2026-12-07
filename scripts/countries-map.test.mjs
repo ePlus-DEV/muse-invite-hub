@@ -11,22 +11,22 @@ const home = read("index.html");
 const page = read("countries/index.html");
 const js = read("assets/countries.js");
 const css = read("assets/countries.css");
-const expected = ["US", "CA", "JP", "SG", "MX", "AU", "GB"];
+const expected = ["US", "CA", "JP", "SG", "MX", "AU", "GB", "BR"];
 
-test("map page and homepage retain the same seven documented launch markets", () => {
+test("map page and homepage retain the same eight documented launch markets", () => {
   const homeCodes = [...home.matchAll(/<li data-country="([A-Z]{2})">/g)].map(x => x[1]);
   const pageCodes = [...page.matchAll(/<article class="country-card(?: is-selected)?" data-code="([A-Z]{2})"/g)].map(x => x[1]);
   assert.deepEqual(homeCodes, expected);
   assert.deepEqual(pageCodes, expected);
   const sources = [...home.matchAll(/href="(https:\/\/about\.fb\.com\/[^"]+)"/g)].map(x => x[1]);
-  assert.equal(sources.length, 6); // Six Newsroom sources; UK uses launch interviews and coverage.
+  assert.equal(sources.length, 7); // Seven Newsroom sources; UK uses launch interviews and coverage.
   for (const url of sources) assert.equal(page.split('href="' + url + '"').length - 1, 1);
   for (const code of expected) {
     const flag = code.toLowerCase();
     assert.ok(page.includes('../assets/flags/' + flag + '.svg'));
     assert.ok(page.includes('data-select="' + code + '"'));
   }
-  for (const date of ["2026-09-08", "2026-09-29", "2026-10-23", "2026-10-27", "2026-11-05", "2026-11-17", "2026-11-24"]) {
+  for (const date of ["2026-09-08", "2026-09-29", "2026-10-23", "2026-10-27", "2026-11-05", "2026-11-17", "2026-11-24", "2026-12-03"]) {
     assert.ok(home.includes('datetime="' + date + '"'));
     assert.ok(page.includes('datetime="' + date + '"'));
   }
@@ -41,26 +41,26 @@ test("country recheck date and source list remain synchronized", () => {
   const readme=read("README.md");
   const llms=read("llms.txt");
   const audit=read("docs/COUNTRY_AVAILABILITY_SOURCES.md");
-  assert.ok(home.includes("7 supported markets · Updated 3 Dec 2026"));
-  assert.ok(home.includes('As of <time datetime="2026-12-03">3 Dec 2026</time>'));
-  assert.ok(page.includes('Last reviewed <time datetime="2026-12-03">3 Dec 2026</time>'));
-  assert.ok(page.includes("Updated 3 Dec 2026"));
-  assert.ok(readme.includes("as rechecked 3 December 2026"));
-  assert.ok(llms.includes("checked 3 December 2026"));
-  assert.ok(audit.includes("Last checked: **3 December 2026**"));
+  assert.ok(home.includes("8 supported markets · Updated 7 Dec 2026"));
+  assert.ok(home.includes('As of <time datetime="2026-12-07">7 Dec 2026</time>'));
+  assert.ok(page.includes('Last reviewed <time datetime="2026-12-07">7 Dec 2026</time>'));
+  assert.ok(page.includes("Updated 7 Dec 2026"));
+  assert.ok(readme.includes("as rechecked 7 December 2026"));
+  assert.ok(llms.includes("checked 7 December 2026"));
+  assert.ok(audit.includes("Last checked: **7 December 2026**"));
   for (const code of expected) assert.ok(audit.includes("| " + code + " |"), code);
   assert.match(audit, /UK launch evidence/);
   assert.match(audit, /No verified announcement/);
   assert.match(page, /href="https:\/\/about\.fb\.com\/news\/tag\/muse\//);
-  assert.ok(guide.includes("As rechecked 3 December 2026"));
+  assert.ok(guide.includes("As rechecked 7 December 2026"));
   assert.equal(guide.split("# Project guide — Muse Invite Hub").length-1,1);
   assert.ok(guide.includes("`^[A-Z0-9]{6}$`"));
 });
 
-test("UK is included in all seven supported markets with launch evidence", () => {
+test("UK is included in all eight supported markets with launch evidence", () => {
   const sources = ["https://www.thesun.co.uk/tech/41117674/meta-muse-uk-ai-agent-app/", "https://www.theguardian.com/technology/2026/nov/24/meta-launches-muse-uk-ai-agent-do-christmas-shopping", "https://www.thetimes.com/uk/technology-uk/article/meta-muse-ai-agent-pk020505v", "https://www.threads.com/@muse/post/DgHSJbukY4c"];
   const detail=renderDetailPage({id:"uk",code:"DPNIHH",status:"unverified",addedAt:"2026-11-11",submittedBy:"hoangsvit"});
-  assert.match(home, /7 supported markets · Updated 3 Dec 2026/);
+  assert.match(home, /8 supported markets · Updated 7 Dec 2026/);
   for (const source of sources) {
     assert.ok(home.includes(source), source);
     assert.ok(page.includes(source), source);
@@ -69,9 +69,9 @@ test("UK is included in all seven supported markets with launch evidence", () =>
   assert.match(page, /class="country-card" data-code="GB"/);
   assert.match(page, /Launched · <time datetime="2026-11-24">24 Nov 2026<\/time>/);
   assert.equal((page.match(/data-code="GB"/g)||[]).length,1);
-  assert.equal((home.match(/<li data-country="[A-Z]{2}">/g)||[]).length,7);
-  assert.equal((page.match(/class="country-card(?: is-selected)?"/g)||[]).length,7);
-  assert.match(page, /<strong>7<\/strong><span>Supported markets/);
+  assert.equal((home.match(/<li data-country="[A-Z]{2}">/g)||[]).length,8);
+  assert.equal((page.match(/class="country-card(?: is-selected)?"/g)||[]).length,8);
+  assert.match(page, /<strong>8<\/strong><span>Supported markets/);
   assert.doesNotMatch(page, /class="country-card reported-card" data-code="GB"/);
   assert.match(page, /map-legend-reported/);
   assert.match(page, /src="\.\.\/assets\/flags\/gb\.svg"/);
@@ -82,12 +82,20 @@ test("UK is included in all seven supported markets with launch evidence", () =>
   assert.match(css, /\.map-land-confirmed\{/);
 });
 
-test("Brazil appears as press-reported on the map and invite pages", () => {
-  const source = "https://www.uol.com.br/tilt/noticias/redacao/2026/12/03/meta-muse-brasil.ghtm";
+test("Brazil is Meta-confirmed and South Korea is only a reported upcoming launch", () => {
+  const source = "https://about.fb.com/br/news/2026/12/muse-o-agente-pessoal-de-ia-da-meta-chega-ao-brasil/";
+  const upcoming = "https://en.etnews.com/20261203200001";
   const detail = renderDetailPage({id:"br",code:"DPNIHH",status:"unverified",addedAt:"2026-11-11",submittedBy:"hoangsvit"});
-  for (const view of [home, page, detail]) assert.ok(view.includes(source));
-  assert.match(page, /class="country-card reported-card" data-code="BR"/);
+  for (const view of [home, page, detail]) {
+    assert.ok(view.includes(source));
+    assert.ok(view.includes(upcoming));
+  }
+  assert.match(page, /class="country-card" data-code="BR"/);
+  assert.match(page, /class="country-card reported-card" data-code="KR"/);
+  assert.doesNotMatch(home, /data-country="KR"/);
+  assert.doesNotMatch(detail, /data-country="KR"/);
   assert.match(js, /label: "Brazil"/);
+  assert.match(js, /label: "South Korea"/);
 });
 
 test("accessible map uses bundled Natural Earth geometry and handles absent geometry", () => {
@@ -95,7 +103,7 @@ test("accessible map uses bundled Natural Earth geometry and handles absent geom
   assert.equal(geo.type, "FeatureCollection");
   assert.ok(geo.features.length >= 170);
   assert.match(geo.attribution, /Natural Earth public domain/);
-  for (const code of ["US", "CA", "JP", "MX", "AU", "GB"]) {
+  for (const code of ["US", "CA", "JP", "MX", "AU", "GB", "BR", "KR"]) {
     assert.ok(geo.features.some(f => f.code === code && f.geometry), code);
   }
   assert.match(js, /document\.createElementNS/);
