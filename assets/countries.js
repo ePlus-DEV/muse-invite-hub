@@ -16,6 +16,7 @@
 
   const NS = "http://www.w3.org/2000/svg";
   const confirmedMarkets = new Map(confirmedCards.map(card => [card.dataset.code, card]));
+  const euMembers = new Set((confirmedMarkets.get("EU")?.dataset.members || "").split(/\s+/).filter(Boolean));
   const reportedMarkets = new Map(reportedCards.map(card => [card.dataset.code, card]));
   const markets = new Map([...confirmedMarkets, ...reportedMarkets]);
   // Label placement only, NOT evidence of rollout. Rollout data stays in the
@@ -28,7 +29,8 @@
     MX: { longitude: -102, latitude: 24, label: "Mexico", dx: 15, dy: 20 },
     AU: { longitude: 134, latitude: -25, label: "Australia", dx: -15, dy: 20, anchor: "end" },
     BR: { longitude: -52, latitude: -12, label: "Brazil", dx: 15, dy: -10 },
-    GB: { longitude: -2.5, latitude: 54, label: "United Kingdom", dx: 15, dy: -10 }
+    GB: { longitude: -2.5, latitude: 54, label: "United Kingdom", dx: -12, dy: -10, anchor: "end" },
+    EU: { longitude: 16, latitude: 49, label: "European Union", dx: 15, dy: 15 }
   };
   const views = {
     world: "0 0 1000 500",
@@ -85,7 +87,7 @@
       marker.classList.toggle("is-selected", active);
       marker.setAttribute("aria-pressed", String(active));
     }
-    if (adjustRegion) setRegion(code === "GB" ? "europe" : ["US", "CA", "MX", "BR"].includes(code) ? "americas" : "asia");
+    if (adjustRegion) setRegion(["GB", "EU"].includes(code) ? "europe" : ["US", "CA", "MX", "BR"].includes(code) ? "americas" : "asia");
   }
   function buildGraticule() {
     for (const x of [125, 250, 375, 500, 625, 750, 875]) {
@@ -143,7 +145,7 @@
         if (!country.geometry) continue;
         const d = geometryPath(country.geometry);
         if (!d) continue;
-        const code = country.code;
+        const code = euMembers.has(country.code) ? "EU" : country.code;
         const confirmed = confirmedMarkets.has(code);
         const reported = reportedMarkets.has(code);
         const path = el("path", {
@@ -155,7 +157,7 @@
         if (confirmed || reported) {
           path.addEventListener("click", () => setSelected(code, false));
           el("title", {}, path).textContent =
-            markets.get(code).querySelector(".country-copy strong").textContent +
+            (code === "EU" ? (country.name || country.code) + " — EU regional scope" : markets.get(code).querySelector(".country-copy strong").textContent) +
             (reported ? " — Press-reported rollout" : " — Verified rollout");
         }
       }
