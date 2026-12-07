@@ -105,3 +105,15 @@ test("a transient 404 can recover before production verification fails", async (
   const result=await verifyProduction({get,attempts:2,sleep:async()=>{}});
   assert.equal(result.attempts,2);
 });
+
+
+test("production verification selects a healthy published code instead of a quarantined fixed code",async()=>{
+  const code="ABC123";
+  const alternative=detail.replaceAll("DPNIHH",code);
+  const result=await probeProduction({code,get:mockGet({
+    "/codes/ABC123/":alternative,"/codes/ABC123/index.html":alternative,
+    "/codes/DPNIHH/":null,"/codes/DPNIHH/index.html":null,
+    "/sitemap.xml":pages["/sitemap.xml"].replaceAll("DPNIHH",code)
+  })});
+  assert.equal(result.detailPath,"/codes/ABC123/");
+});
