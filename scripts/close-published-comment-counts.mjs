@@ -234,7 +234,7 @@ export async function closePublishedCommentCounts({
   const api=apiRequest(request,token);
   const summary={notified:0,closed:0,pending:0,skipped:0};
   const seen=new Set();
-  for(let page=1;;;page++){
+  for(let page=1;;page++){
     const prs=await api("GET","pulls?state=closed&sort=updated&direction=desc&per_page=100&page="+page);
     for(const pr of prs){
       const candidate=commentCountCandidate(pr);
