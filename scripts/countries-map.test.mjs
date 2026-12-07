@@ -11,9 +11,9 @@ const home = read("index.html");
 const page = read("countries/index.html");
 const js = read("assets/countries.js");
 const css = read("assets/countries.css");
-const expected = ["US", "CA", "JP", "SG", "MX", "AU", "GB"];
+const expected = ["US", "CA", "JP", "SG", "MX", "AU", "GB", "EU"];
 
-test("map page and homepage retain the same seven documented launch markets", () => {
+test("map page and homepage retain the same eight documented rollout entries", () => {
   const homeCodes = [...home.matchAll(/<li data-country="([A-Z]{2})">/g)].map(x => x[1]);
   const pageCodes = [...page.matchAll(/<article class="country-card(?: is-selected)?" data-code="([A-Z]{2})"/g)].map(x => x[1]);
   assert.deepEqual(homeCodes, expected);
@@ -26,7 +26,7 @@ test("map page and homepage retain the same seven documented launch markets", ()
     assert.ok(page.includes('../assets/flags/' + flag + '.svg'));
     assert.ok(page.includes('data-select="' + code + '"'));
   }
-  for (const date of ["2026-09-08", "2026-09-29", "2026-10-23", "2026-10-27", "2026-11-05", "2026-11-17", "2026-11-24"]) {
+  for (const date of ["2026-09-08", "2026-09-29", "2026-10-23", "2026-10-27", "2026-11-05", "2026-11-17", "2026-11-24", "2026-12-07"]) {
     assert.ok(home.includes('datetime="' + date + '"'));
     assert.ok(page.includes('datetime="' + date + '"'));
   }
@@ -41,18 +41,18 @@ test("country recheck date and source list remain synchronized", () => {
   const readme=read("README.md");
   const llms=read("llms.txt");
   const audit=read("docs/COUNTRY_AVAILABILITY_SOURCES.md");
-  assert.ok(home.includes("7 supported markets · Updated 3 Dec 2026"));
-  assert.ok(home.includes('As of <time datetime="2026-12-03">3 Dec 2026</time>'));
-  assert.ok(page.includes('Last reviewed <time datetime="2026-12-03">3 Dec 2026</time>'));
-  assert.ok(page.includes("Updated 3 Dec 2026"));
-  assert.ok(readme.includes("as rechecked 3 December 2026"));
-  assert.ok(llms.includes("checked 3 December 2026"));
-  assert.ok(audit.includes("Last checked: **3 December 2026**"));
+  assert.ok(home.includes("8 supported markets · Updated 7 Dec 2026"));
+  assert.ok(home.includes('As of <time datetime="2026-12-07">7 Dec 2026</time>'));
+  assert.ok(page.includes('Last reviewed <time datetime="2026-12-07">7 Dec 2026</time>'));
+  assert.ok(page.includes("Updated 7 Dec 2026"));
+  assert.ok(readme.includes("as rechecked 7 December 2026"));
+  assert.ok(llms.includes("checked 7 December 2026"));
+  assert.ok(audit.includes("Last checked: **7 December 2026**"));
   for (const code of expected) assert.ok(audit.includes("| " + code + " |"), code);
   assert.match(audit, /UK launch evidence/);
   assert.match(audit, /No verified announcement/);
   assert.match(page, /href="https:\/\/about\.fb\.com\/news\/tag\/muse\//);
-  assert.ok(guide.includes("As rechecked 3 December 2026"));
+  assert.ok(guide.includes("As rechecked 7 December 2026"));
   assert.equal(guide.split("# Project guide — Muse Invite Hub").length-1,1);
   assert.ok(guide.includes("`^[A-Z0-9]{6}$`"));
 });
@@ -60,7 +60,7 @@ test("country recheck date and source list remain synchronized", () => {
 test("UK is included in all seven supported markets with launch evidence", () => {
   const sources = ["https://www.thesun.co.uk/tech/41117674/meta-muse-uk-ai-agent-app/", "https://www.theguardian.com/technology/2026/nov/24/meta-launches-muse-uk-ai-agent-do-christmas-shopping", "https://www.thetimes.com/uk/technology-uk/article/meta-muse-ai-agent-pk020505v", "https://www.threads.com/@muse/post/DgHSJbukY4c"];
   const detail=renderDetailPage({id:"uk",code:"DPNIHH",status:"unverified",addedAt:"2026-11-11",submittedBy:"hoangsvit"});
-  assert.match(home, /7 supported markets · Updated 3 Dec 2026/);
+  assert.match(home, /8 supported markets · Updated 7 Dec 2026/);
   for (const source of sources) {
     assert.ok(home.includes(source), source);
     assert.ok(page.includes(source), source);
@@ -69,16 +69,16 @@ test("UK is included in all seven supported markets with launch evidence", () =>
   assert.match(page, /class="country-card" data-code="GB"/);
   assert.match(page, /Launched · <time datetime="2026-11-24">24 Nov 2026<\/time>/);
   assert.equal((page.match(/data-code="GB"/g)||[]).length,1);
-  assert.equal((home.match(/<li data-country="[A-Z]{2}">/g)||[]).length,7);
-  assert.equal((page.match(/class="country-card(?: is-selected)?"/g)||[]).length,7);
-  assert.match(page, /<strong>7<\/strong><span>Supported markets/);
+  assert.equal((home.match(/<li data-country="[A-Z]{2}">/g)||[]).length,8);
+  assert.equal((page.match(/class="country-card(?: is-selected)?"/g)||[]).length,8);
+  assert.match(page, /<strong>34<\/strong><span>Countries in rollout scope/);
   assert.doesNotMatch(page, /class="country-card reported-card" data-code="GB"/);
   assert.match(page, /map-legend-reported/);
   assert.match(page, /src="\.\.\/assets\/flags\/gb\.svg"/);
   assert.match(read("assets/flags/gb.svg"), /<svg\s[^>]*viewBox=/);
   assert.match(js, /const confirmedMarkets = new Map/);
   assert.match(js, /label: "United Kingdom"/);
-  assert.match(js, /code === "GB" \? "europe"/);
+  assert.ok(js.includes('["GB", "EU"].includes(code) ? "europe"'));
   assert.match(css, /\.map-land-confirmed\{/);
 });
 
@@ -159,4 +159,18 @@ test("trusted preview supports deep country route with noindex and nested relati
       assert.ok(readFileSync(join(dir,file)).length > 0, file);
     }
   } finally { rmSync(dir, { recursive:true, force:true }); }
+});
+
+ test("EU regional evidence, all 27 members and map selection stay synchronized", () => {
+  const source = "https://www.reuters.com/technology/meta-launches-muse-ai-agent-eu-2026-12-07/";
+  const expectedMembers = ["AT","BE","BG","HR","CY","CZ","DK","EE","FI","FR","DE","GR","HU","IE","IT","LV","LT","LU","MT","NL","PL","PT","RO","SK","SI","ES","SE"];
+  const memberCodes = page.match(/data-members="([^"]+)"/)[1].split(" ");
+  assert.deepEqual(memberCodes, expectedMembers);
+  assert.equal(new Set(memberCodes).size, 27);
+  for (const view of [home,page,renderDetailPage({id:"eu",code:"DPNIHH",status:"unverified",addedAt:"2026-11-11",submittedBy:"hoangsvit"})]) {
+    assert.ok(view.includes(source));
+    assert.ok(view.includes("regional launch evidence"));
+  }
+  assert.ok(js.includes('euMembers.has(country.code) ? "EU" : country.code'));
+  assert.ok(js.includes('label: "European Union"'));
 });
