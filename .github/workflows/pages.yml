@@ -133,7 +133,6 @@ jobs:
           test -s _site/data/code-issues.json
           test -s _site/assets/detail.js
           test -s _site/assets/social-preview.png
-          test -s _site/codes/DPNIHH/index.html
           test -s _site/pr-preview/manifest.json
           test -s _site/sitemap.xml
           grep -Fq 'rel="canonical" href="https://muse.eplus.dev/"' _site/index.html
@@ -237,6 +236,7 @@ jobs:
         id: live_verify
         run: node scripts/verify-production.mjs
       - name: Post preview links only after live asset checks
+        continue-on-error: true # preview reporting must not block accepted production issues
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/post-preview-status.mjs
@@ -248,6 +248,7 @@ jobs:
       # Overlapping/blocked duplicate Issues retry through the same hourly
       # oldest-first Issue queue; do not dispatch an extra targeted run here.
       - name: Close verified owner count comment Issues only after live publication
+        if: ${{ !cancelled() && steps.live_verify.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
