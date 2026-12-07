@@ -397,3 +397,35 @@ test("production mapping preflight reports all broken explicit refs before creat
     async()=>[replacement,competing],async()=>{throw Error("Unexpected write");});
   assert.deepEqual(map,{EFWYUL:786});
 });
+
+
+test("production quarantine isolates edited, deleted and ambiguous roots without rebinding",async()=>{
+  const edited={code:"0IG8J6",feedbackIssueNumber:1025};
+  const deleted={code:"5O4D4B",feedbackIssueNumber:937};
+  const ambiguous={code:"ABC123",feedbackIssueNumber:11};
+  const healthy={code:"DEF456",feedbackIssueNumber:12};
+  const unrelated={code:"GHI789"};
+  const issues=[{number:1025,title:"[Invite] YO1RIK",body:"### Invite code\n\nYO1RIK"},
+    {number:77,title:"[Invite] 0IG8J6",body:"### Invite code\n\n0IG8J6"},
+    {number:11,title:"[Invite] ABC123",body:"### Invite code\n\nABC123"},
+    {number:13,title:"[Code] ABC123",body:canonicalThreadBody(ambiguous)},
+    {number:12,title:"[Invite] DEF456",body:"### Invite code\n\nDEF456"}];
+  const quarantined=[], writes=[];
+  const map=await syncCodeIssueMap([edited,deleted,ambiguous,healthy,unrelated],async()=>issues,async fields=>{
+    writes.push(fields);return {...fields,number:99};
+  },{onQuarantine:item=>quarantined.push(item)});
+  assert.deepEqual(map,{DEF456:12,GHI789:99});
+  assert.deepEqual(quarantined.map(x=>x.code),["0IG8J6","5O4D4B","ABC123"]);
+  assert.equal(writes.length,1);
+  assert.ok(writes[0].body.includes(issueMarker("GHI789")));
+  // Restored original source is automatically eligible again.
+  const repaired=await syncCodeIssueMap([edited],async()=>[{number:1025,title:"[Invite] 0IG8J6",body:"### Invite code\n\n0IG8J6"}],async()=>{throw Error("unexpected write");},{onQuarantine:()=>{throw Error("unexpected quarantine");}});
+  assert.deepEqual(repaired,{"0IG8J6":1025});
+});
+
+test("quarantine does not swallow API failures, invalid inputs or write failures",async()=>{
+  const opts={onQuarantine:()=>{throw Error("unexpected quarantine");}};
+  await assert.rejects(syncCodeIssueMap([seeded],async()=>{throw Error("HTTP 403");},async()=>null,opts),/HTTP 403/);
+  await assert.rejects(syncCodeIssueMap([seeded],async()=>[],async()=>{throw Error("HTTP 503");},opts),/HTTP 503/);
+  await assert.rejects(syncCodeIssueMap([seeded,seeded],async()=>[],async()=>null,opts),/Invalid or duplicate/);
+});
