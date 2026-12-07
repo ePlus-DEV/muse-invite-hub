@@ -1,5 +1,5 @@
 /* Muse Invite Hub country map: world boundaries are bundled from Natural Earth (public domain).
- * Blue highlights represent verified rollout markets, including the UK from 24 Nov.
+ * Blue highlights represent verified rollout markets, including Brazil from 3 Dec.
  * A rollout is not an individual account eligibility check. Unknown regions
  * are NEVER labelled unavailable. No analytics or external map SDK. */
 (() => {
@@ -28,6 +28,7 @@
     MX: { longitude: -102, latitude: 24, label: "Mexico", dx: 15, dy: 20 },
     AU: { longitude: 134, latitude: -25, label: "Australia", dx: -15, dy: 20, anchor: "end" },
     BR: { longitude: -52, latitude: -12, label: "Brazil", dx: 15, dy: -10 },
+    KR: { longitude: 127.8, latitude: 36, label: "South Korea", dx: -15, dy: 22, anchor: "end" },
     GB: { longitude: -2.5, latitude: 54, label: "United Kingdom", dx: 15, dy: -10 }
   };
   const views = {
@@ -103,7 +104,7 @@
         class: reportedMarkets.has(code) ? "map-marker map-marker-reported" : "map-marker",
         "data-marker": code, tabindex: "0", role: "button",
         "aria-label": "Select " + marker.label +
-          (reportedMarkets.has(code) ? " — Press-reported rollout" : " — Verified rollout"),
+          (reportedMarkets.has(code) ? " — Reported upcoming launch (unconfirmed)" : " — Verified rollout"),
         "aria-pressed": "false"
       }, markerLayer);
       el("circle", { cx: x, cy: y, r: 11, class: "map-marker-halo" }, group);
@@ -114,7 +115,7 @@
       }, group);
       label.textContent = marker.label;
       el("title", {}, group).textContent = marker.label + (reportedMarkets.has(code)
-        ? " — Press-reported rollout" : " — Verified rollout");
+        ? " — Reported upcoming launch (unconfirmed)" : " — Verified rollout");
       group.addEventListener("click", () => setSelected(code, false));
       group.addEventListener("keydown", event => {
         if (event.key === "Enter" || event.key === " ") {
@@ -156,7 +157,7 @@
           path.addEventListener("click", () => setSelected(code, false));
           el("title", {}, path).textContent =
             markets.get(code).querySelector(".country-copy strong").textContent +
-            (reported ? " — Press-reported rollout" : " — Verified rollout");
+            (reported ? " — Reported upcoming launch (unconfirmed)" : " — Verified rollout");
         }
       }
       countriesLayer.append(fragment);
