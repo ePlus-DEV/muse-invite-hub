@@ -1,20 +1,24 @@
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const ORIGIN = "https://muse.eplus.dev";
-const CODE = "DPNIHH";
-const PATHS = [
+const DEFAULT_CODE = "DPNIHH";
+function pathsFor(CODE) { return [
   "/", "/countries/", "/countries/index.html", "/codes/" + CODE + "/", "/codes/" + CODE + "/index.html",
   "/assets/styles.css", "/assets/detail.js", "/assets/countries.js", "/assets/countries.css",
   "/data/world-countries.json", "/assets/social-preview.png", "/llms.txt",
   "/sitemap.xml", "/404.html"
-];
+]; }
 
 function sitemapHasCountry(xml, root) {
   return xml.includes("<loc>" + root + "/countries/</loc>");
 }
 
-export async function probeProduction({ origin = ORIGIN, get = fetch, nonce = "check" } = {}) {
+export async function probeProduction({ origin = ORIGIN, get = fetch, nonce = "check", code = DEFAULT_CODE } = {}) {
+  if (!/^[A-Z0-9]{6}$/.test(code)) throw Error("Invalid production health-check code");
+  const CODE = code;
+  const PATHS = pathsFor(CODE);
   const results = new Map();
   const root = origin.replace(/\/+$/, "");
   for (const path of PATHS) {
@@ -111,13 +115,14 @@ export async function verifyProduction({
   origin = ORIGIN,
   get = fetch,
   attempts = 8,
+  code = DEFAULT_CODE,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 } = {}) {
   let lastError;
   for (let i = 1; i <= attempts; i++) {
     try {
       const result = await probeProduction({
-        origin, get, nonce: String(i) + "-" + Date.now()
+        origin, get, code, nonce: String(i) + "-" + Date.now()
       });
       return { ...result, attempts: i };
     } catch (error) {
@@ -132,7 +137,10 @@ export async function verifyProduction({
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const result = await verifyProduction();
+    const catalog = JSON.parse(readFileSync("_site/data/invites.json","utf8"));
+    const code = catalog.find(item=>item.code===DEFAULT_CODE)?.code ?? catalog[0]?.code;
+    if (!code) throw Error("No published code available for health check");
+    const result = await verifyProduction({code});
     console.log("Verified " + result.checked + " live production URLs including " +
       result.detailPath + " after " + result.attempts + " attempt(s).");
   } catch (error) {
