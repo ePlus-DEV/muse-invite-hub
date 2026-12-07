@@ -108,8 +108,8 @@ Copying a code is not the same as redeeming it.
 - Update `scripts/seo-aeo.test.mjs` and the README/llms.txt country references when the Meta-source-backed list changes.
 
 ## Country availability map
-- The canonical production map is `/countries/`; keep its dated seven source-backed entries synchronized with the existing trusted homepage disclosure and the generated detail disclosure.
-- Blue map highlights mean a verified supported rollout, not individual signup success. The UK is included from 24 November 2026 based on attributed Meta statements and credible launch coverage. Countries with no announcement are "No verified announcement" rather than "Unavailable"; an invite never bypasses region or account restrictions.
+- The canonical production map is `/countries/`; keep its dated source-backed entries, including the EU regional entry (27 members) synchronized with the existing trusted homepage disclosure and the generated detail disclosure.
+- Blue map highlights mean a verified supported rollout, not individual signup success. EU member polygons represent region-level evidence; do not imply per-country testing or non-EU European availability. The UK is included from 24 November 2026 based on attributed Meta statements and credible launch coverage. Countries with no announcement are "No verified announcement" rather than "Unavailable"; an invite never bypasses region or account restrictions.
 - Keep country-list text/links rendered without JavaScript. Map geography comes from the locally bundled, public-domain Natural Earth 1:110m data, with a separate pin for Singapore (not visible as a polygon at this scale). No paid mapping services or API keys.
 - The map page must support mobile layout, country/region selection, keyboard use, and graceful fallback if boundaries fail to load. New routes and assets must be supported by safe PR previews, the trusted Pages copy, the local server, tests, and production sitemap without changing homepage SEO.
 
