@@ -2,6 +2,7 @@
  * Only a human-submitted, strictly formatted comment on the single mapped Issue is eligible.
  */
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { planIssueChange } from "./issue-to-pr.mjs";
@@ -9,7 +10,7 @@ import { MAX_INVITES_PER_CODE } from "./invite-quota-policy.mjs";
 import { feedbackCodeForIssue, hasForeignCodeReference } from "./reopen-code-feedback.mjs";
 import { REPO, withCanonicalIssueRefs, issueCodes } from "./code-issue-map.mjs";
 import { listedPlatform } from "./source-platform.mjs";
-import { readCatalog, fetchGitHubCatalog, changedRecord } from "./catalog.mjs";
+import { readCatalog, readCommittedCatalog, changedRecord } from "./catalog.mjs";
 import { addReviewedFeedback, ledgerPath, parseReviewableFeedback } from "./feedback-ledger.mjs";
 
 import {parseConfirmedOwnerProse} from "./confirmed-owner-prose.mjs";
@@ -316,8 +317,14 @@ export async function proposeCommentDraft({
   // Reject overlapping unreviewed changes to the SAME entry from other PRs.
   const ref=await api("GET","git/ref/heads/main",token);
   const mainSha=ref.object.sha;
-  const mainCatalog=withCanonicalIssueRefs(await fetchGitHubCatalog(
-    (path,allow404=false)=>api("GET",path,token,undefined,allow404),mainSha),roots);
+  // The workflow already has a trusted checkout of main. Reading committed
+  // Git objects avoids one REST request per catalog record (hundreds today).
+  // If main advanced after checkout, do not fall back to a full API crawl:
+  // the scheduled reconciler can retry on a fresh checkout.
+  const committed=readCommittedCatalog(mainSha);
+  if(!committed)return {outcome:"retry-main-changed",reason:"Main advanced; retry on a fresh trusted checkout."};
+  const committedRoots=JSON.parse(execFileSync("git",["show",mainSha+":data/code-issues.json"],{encoding:"utf8"}));
+  const mainCatalog=withCanonicalIssueRefs(committed,committedRoots);
   const mainReport=parseReviewableFeedback(issue,comment,mainCatalog);
   let current=planCommentProposal(issue,comment,mainCatalog);
   if(mainReport && current.outcome!=="proposal") {
@@ -368,6 +375,7 @@ export async function proposeCommentDraft({
     await addFile(record.path,record.content);
   }
   if(!entriesToCommit.length)throw Error("No reviewed feedback or catalog change to commit");
+  if((await api("GET","git/ref/heads/main",token)).object.sha!==mainSha)return {outcome:"retry-main-changed",reason:"Main advanced before proposal creation."};
   const tree=await api("POST","git/trees",token,{base_tree:parent.tree.sha,
     tree:entriesToCommit});
   const commit=await api("POST","git/commits",token,{

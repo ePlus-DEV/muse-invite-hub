@@ -47,7 +47,7 @@ function completionBaseline(comments) {
   // Only trusted bot publication acknowledgements establish a resolved baseline.
   return Math.max(0,...comments.filter(c=>BOT.has(c.user?.login)&&
     (/^<!-- muse-(?:accepted-contribution|published-comment-pr:)/.test(c.body||"") ||
-      /^<!-- muse-lifecycle-complete:v1:[a-f0-9]+:complete -->/.test(c.body||"") ||
+      /^<!-- muse-lifecycle-complete:v1:[a-f0-9]+:(?:complete|no-new-report) -->/.test(c.body||"") ||
       (/^<!-- muse-lifecycle-complete:v1:[a-f0-9]+:expire -->/.test(c.body||"") &&
         comments.some(h=>human(h)&&time(h)>time(c)))))
     .map(time).filter(Number.isFinite));
@@ -199,14 +199,23 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
   let prs=await pages(api,"pulls?state=open");
   const summary={scanned:0,actions:0,closures:0,recoveries:0,reasons:{},failed:0};
   const retryPrefix="<!-- muse-lifecycle-retry:v1:";
-  for(const issue of issues) {
-    summary.scanned++;
+  // Process closures and contributor reminders first. Expensive proposal
+  // recovery is deferred so a failed PR cannot strand later completed Issues.
+  const queue=issues.map(issue=>({issue,recovery:false}));
+  for(const task of queue) {
+    const {issue,recovery}=task;
+    if(!recovery)summary.scanned++;
     try{
       const comments=await pages(api,"issues/"+issue.number+"/comments");
       const decision=classifyIssue({issue,comments,prs,catalog,live,now,loadLedger:readReviewedFeedback,ledgerPublished});
       let kind=decision.kind;
       const retryMarker=retryPrefix+fingerprint(issue,comments)+" -->";
       if(["recover-comment","recover-issue"].includes(kind)&&comments.some(c=>BOT.has(c.user?.login)&&String(c.body||"").startsWith(retryMarker)&&now-time(c)<6*HOUR))kind="retry-cooldown";
+      if(!recovery&&["recover-comment","recover-issue"].includes(kind)) {
+        queue.push({issue,recovery:true});
+        continue;
+      }
+      if(recovery&&!["recover-comment","recover-issue"].includes(kind))continue;
       let wait;
       if(kind==="contributor"){wait=waitDecision(issue,comments,now);kind=wait.kind;}
       summary.reasons[kind]=(summary.reasons[kind]||0)+1;

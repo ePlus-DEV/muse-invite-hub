@@ -107,3 +107,8 @@ test("a redundant confirmation from the same owner cannot block published closur
   assert.equal(decide({comments:[report,{...follow,user:{login:"other",id:99,type:"User"}}]}).kind,"contributor");
   assert.equal(decide({comments:[follow]}).kind,"contributor");
 });
+
+test("published no-new-report acknowledgement is a safe completion baseline",()=>{
+  const bot={id:110,user:{login:"github-actions[bot]"},created_at:"2026-12-02T00:00:00Z",body:"<!-- muse-lifecycle-complete:v1:abc123:no-new-report -->"};
+  assert.equal(decide({comments:[comment,bot]}).kind,"complete");
+});
