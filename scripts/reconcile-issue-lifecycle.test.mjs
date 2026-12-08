@@ -53,7 +53,7 @@ test("expiry acknowledgement alone does not convert unanswered correction into c
   assert.equal(decide({comments:[invalid,expiry]}).kind,"contributor");
 });
 test("a newer malformed count does not discard an earlier pending valid report",()=>{
-  const older={...comment,body:comment.body.replace("Remaining invites: 23","Remaining invites: 22")};
-  const newer={...comment,id:102,created_at:"2026-12-02T00:00:00Z",updated_at:"2026-12-02T00:00:00Z",body:comment.body.replace("I confirm these figures came from my own Muse invite screen.","yes")};
+  const older={...comment,created_at:"2026-12-02T00:00:00Z",updated_at:"2026-12-02T00:00:00Z",body:comment.body.replace("Remaining invites: 23","Remaining invites: 22")};
+  const newer={...comment,id:102,created_at:"2026-12-03T00:00:00Z",updated_at:"2026-12-03T00:00:00Z",body:comment.body.replace("I confirm these figures came from my own Muse invite screen.","yes")};
   assert.equal(decide({comments:[older,newer]}).kind,"recover-comment");
 });
