@@ -10,7 +10,7 @@ import {planIssueChange,runIssueAutomation,hasRequiredInviteConfirmations} from 
 import {planCommentProposal,proposeCommentDraft} from "./feedback-comment-to-pr.mjs";
 import {matchesPublishedQuota,sameQuota} from "./close-published-comment-counts.mjs";
 import {parseReviewableFeedback,readReviewedFeedback,addReviewedFeedback} from "./feedback-ledger.mjs";
-import {feedbackCodeForIssue,hasForeignCodeReference,hasFeedbackIntent} from "./reopen-code-feedback.mjs";
+import {feedbackCodeForIssue,hasForeignCodeReference,hasFeedbackIntent,isNonActionableFeedback} from "./reopen-code-feedback.mjs";
 
 const HOUR=3600000, DAY=24*HOUR;
 export const WAIT_DAYS=7;
@@ -53,7 +53,7 @@ function completionBaseline(comments) {
 }
 function matchingLive(main,live) {
   return Boolean(main&&live&&sameQuota(main,live)&&main.status===live.status&&
-    main.submittedBy===live.submittedBy&&main.submittedById===live.submittedById);
+    main.submittedBy===live.submittedBy&&main.submittedById===live.submittedById&&main.sourceUrl===live.sourceUrl);
 }
 function actionableCorrection(reason) {
   return /confirmation|confirm|provide|select|choose|duplicate owner-count field|non-negative|whole numbers|quota figure|reconcile|cannot exceed|must be|invalid.*(?:count|quota|code)|remaining invites|owner may report|original github code owner|listing platform/i.test(reason||"") &&
@@ -87,6 +87,7 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
     // Prefer the latest owner count for each code. A newer invalid count cannot
     // silently supersede the last valid one: request correction instead.
     for(const c of [...humans].reverse()) {
+      if(isNonActionableFeedback(c.body))continue;
       const target=reportTarget(issue,c,catalog);
       if(!target)continue;
       const item=catalog.find(x=>x.code===target);
@@ -120,7 +121,10 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
     // a bot acceptance marker. Check all records, attribution and live quota.
     const allLive=codes.every(code=>matchingLive(catalog.find(x=>x.code===code),live.find(x=>x.code===code)));
     if(allLive && (!humans.length || humans.every(c=>!hasFeedbackIntent(c.body)||!reportTarget(issue,c,catalog)))) {
-      if(baseline>0 && humans.length)return {kind:"contributor",reason:"no-actionable-feedback"};
+      if(baseline>0 && humans.length) {
+        if(humans.every(c=>isNonActionableFeedback(c.body)))return {kind:"no-new-report",codes};
+        return {kind:"contributor",reason:"no-actionable-feedback"};
+      }
       if(!humans.length && (baseline>0 || (isShareCodeIssue(issue)&&hasRequiredInviteConfirmations(issue.body)&&
         codes.every(code=>{const x=catalog.find(y=>y.code===code);return x.submittedById===issue.user?.id&&Number.isSafeInteger(x.submittedById);}))))return {kind:"complete",codes};
     }
@@ -191,10 +195,9 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
   if(!Array.isArray(live))throw Error("Invalid live catalog");
   const issues=(await pages(api,"issues?state=open&sort=created&direction=asc")).filter(i=>!i.pull_request);
   let prs=await pages(api,"pulls?state=open");
-  const summary={scanned:0,actions:0,reasons:{},failed:0};
+  const summary={scanned:0,actions:0,closures:0,recoveries:0,reasons:{},failed:0};
   const retryPrefix="<!-- muse-lifecycle-retry:v1:";
   for(const issue of issues) {
-    if(summary.actions>=10)break;
     summary.scanned++;
     try{
       const comments=await pages(api,"issues/"+issue.number+"/comments");
@@ -206,7 +209,12 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
       if(kind==="contributor"){wait=waitDecision(issue,comments,now);kind=wait.kind;}
       summary.reasons[kind]=(summary.reasons[kind]||0)+1;
       console.log("Issue #"+issue.number+": "+kind);
-      if(!["recover-comment","recover-issue","remind","expire","complete"].includes(kind))continue;
+      if(!["recover-comment","recover-issue","remind","expire","complete","no-new-report"].includes(kind))continue;
+      // Closure gets a separate budget; an old backlog of malformed comments
+      // or branch recovery cannot prevent newer published Issues from closing.
+      const closing=["expire","complete","no-new-report"].includes(kind);
+      if(closing?summary.closures>=30:summary.recoveries>=10)continue;
+      if(closing)summary.closures++;else summary.recoveries++;
       summary.actions++;
       if(dryRun)continue;
       // Read both the latest Issue and all comments immediately before mutation.
@@ -229,9 +237,9 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
         await api("POST","issues/"+issue.number+"/comments",{body:MARK+wait.key+" -->\n"+
           "⚠️ **Waiting for contributor correction**\n\n"+guidance(decision.reason)+
           "\n\nIf no contributor update is received within "+WAIT_DAYS+" days, this Issue will close as not planned. You can edit or submit a valid report later. No catalog data or availability status has changed."});
-      } else if(kind==="expire" || kind==="complete"){
+      } else if(kind==="expire" || kind==="complete" || kind==="no-new-report"){
         let links="";
-        if(kind==="complete") {
+        if(kind==="complete" || kind==="no-new-report") {
           // Verify canonical HTML too, not only the public JSON feed.
           for(const code of decision.codes){
             const url=ORIGIN+"/codes/"+code+"/";
@@ -247,7 +255,9 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
         if(!freshComments.some(c=>BOT.has(c.user?.login)&&String(c.body||"").startsWith(marker))){
           await api("POST","issues/"+issue.number+"/comments",{body:marker+"\n"+(kind==="complete"?
             "✅ **Published report reconciled.** The reviewed catalog entry and live detail match. "+links+
-            "\n\nClosing this completed discussion; new valid feedback can reopen it. Publication is not verification by Muse.":
+            "\n\nClosing this completed discussion; new valid feedback can reopen it. Publication is not verification by Muse.":kind==="no-new-report"?
+            "ℹ️ **No new actionable feedback.** The code is already published: "+links+
+            ". Closing this discussion because the latest comments contain only referral promotions, bare codes or acknowledgements. No new availability or quota was verified or changed. Post valid feedback to reopen it.":
             "Closing as **not planned**: no corrected report was received within "+WAIT_DAYS+" days of the reminder. No quota or availability status was changed. For canonical feedback, edit the original comment or post corrected feedback to reopen the discussion. For a submission form, request reopening or use the official form when ready.")});
         }
         // Recheck for human input or an open PR after the acknowledgement.

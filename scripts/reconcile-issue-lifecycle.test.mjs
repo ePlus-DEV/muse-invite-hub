@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {validateCatalog} from "./validate.mjs";
 import {planCommentProposal} from "./feedback-comment-to-pr.mjs";
-import {hasFeedbackIntent,shouldReopen} from "./reopen-code-feedback.mjs";
+import {matchesPublishedQuota} from "./close-published-comment-counts.mjs";
+import {hasFeedbackIntent,shouldReopen,isNonActionableFeedback} from "./reopen-code-feedback.mjs";
 import {classifyIssue,fingerprint,relevantPR,waitDecision,WAIT_DAYS} from "./reconcile-issue-lifecycle.mjs";
 const date="2026-12-01T00:00:00Z", now=Date.parse(date);
 const issue={number:192,title:"[Invite] ABC123",body:"### Invite code\n\nABC123",state:"open",user:{login:"owner",id:4},updated_at:date};
@@ -39,7 +40,7 @@ test("an incomplete confirmation waits for contributor instead of silently modif
 });
 test("bare foreign code after a published acknowledgement does not create a proposal",()=>{
   const bot={id:90,user:{login:"github-actions[bot]"},created_at:"2026-11-30T00:00:00Z",body:"<!-- muse-accepted-contribution -->"};
-  assert.equal(decide({comments:[bot,{...comment,body:"IHXW21"}]}).kind,"contributor");
+  assert.equal(decide({comments:[bot,{...comment,body:"IHXW21"}]}).kind,"no-new-report");
 });
 test("locked issues and explicit keep-open label never close",()=>{
   assert.equal(decide({issue:{...issue,locked:true}}).kind,"skip");
@@ -63,4 +64,38 @@ test("a newer malformed count does not discard an earlier pending valid report",
   assert.equal(planned.data[0].reportedRemaining,22);
   assert.equal(planCommentProposal(issue,newer,[item]).outcome,"needs-review");
   assert.deepEqual(decide({comments:[older,newer]}),{kind:"recover-comment",commentId:older.id});
+});
+
+test("already-published confirmed prose reconciles remaining-only reviewed record",()=>{
+  const report={...comment,body:"Owner update: my invite code ABC123 has now been used 7 times, so 23 of 30 uses remain. Please update the directory listing from 25 remaining to 23 remaining. Thank you!\nOwner confirmation: I confirm these figures came from my own Muse invite screen."};
+  assert.equal(matchesPublishedQuota(report,item),true);
+  assert.equal(decide({comments:[report]}).kind,"complete");
+  assert.equal(decide({comments:[report],live:[{...item,reportedRemaining:25}]}).kind,"pending-publication");
+  assert.equal(matchesPublishedQuota({...report,body:report.body.replace("23 of 30","24 of 30")},item),false);
+  assert.equal(matchesPublishedQuota({...report,user:{...report.user,id:99}},item),false);
+});
+test("confirmed later prose creates a review-only proposal with original provenance",()=>{
+  const report={...comment,created_at:"2026-12-07T08:36:54Z",updated_at:"2026-12-07T08:36:54Z",body:"Update: 24 of 30 redeemed, 6 uses left as of Dec 7, 2026. Code ABC123 still works.\nOwner confirmation: I confirm these figures came from my own Muse invite screen."};
+  const planned=planCommentProposal(issue,report,[item]);
+  assert.equal(planned.outcome,"proposal",planned.reason);
+  assert.equal(planned.data[0].reportedCapacity,30);
+  assert.equal(planned.data[0].reportedUses,24);
+  assert.equal(planned.commentId,report.id);
+  assert.equal(decide({comments:[report]}).kind,"recover-comment");
+  assert.notEqual(planCommentProposal(issue,{...report,body:report.body.replace("Dec 7","Dec 6")},[item]).outcome,"proposal");
+  assert.notEqual(planCommentProposal(issue,{...report,body:report.body.replace("6 uses","8 uses")},[item]).outcome,"proposal");
+  assert.notEqual(planCommentProposal(issue,{...report,user:{...report.user,id:99}},[item]).outcome,"proposal");
+});
+test("repeat advertisements close only on a published thread, never a quota report",()=>{
+  const bot={id:90,user:{login:"github-actions[bot]"},created_at:"2026-11-30T00:00:00Z",body:"<!-- muse-accepted-contribution -->"};
+  for(const body of ["Code ABC123 still active — join at muse.ai/join and redeem within 48 hours, we both get 1 billion tokens","My Muse invite code is still open for new users: ABC123\nRedeem it within 48 hours of creating your account. Spots are limited."]){
+    assert.equal(isNonActionableFeedback(body),true);
+    assert.equal(shouldReopen({...issue,state:"closed"},{...comment,body},[item]),false);
+    assert.equal(decide({comments:[bot,{...comment,body}]}).kind,"no-new-report");
+    assert.notEqual(decide({comments:[bot,{...comment,body}],live:[]}).kind,"no-new-report");
+  }
+  const report="Update: ABC123 still available, 24 uses left in the Muse app. Redeem within 48 hours.";
+  assert.equal(isNonActionableFeedback(report),false);
+  assert.equal(decide({comments:[bot,{...comment,body:report}]}).kind,"contributor");
+  assert.equal(isNonActionableFeedback("ABC123 still works but my friend tried and failed. Redeem within 48 hours."),false);
 });

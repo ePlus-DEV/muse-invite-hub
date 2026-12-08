@@ -69,9 +69,24 @@ export function unrelatedReferralCode(body, canonicalCodes) {
 // Bare codes and promotional/thank-you comments are not actionable feedback.
 // Keep malformed but relevant reports visible for correction, including narrative
 // reports; do not infer ownership or a quota from this intent check.
+// A bare code, thanks, or an unmistakable referral advertisement without a
+// new report is not a reason to keep an already-published discussion open.
+export function isNonActionableFeedback(body) {
+  const text=String(body||"").trim();
+  if(/^[A-Z0-9]{6}$/i.test(text)||/^(?:thanks|thank you|great work)[!. ]*$/i.test(text))return true;
+  if(!text)return false;
+  // Preserve any actual count, result, ownership confirmation, or report of
+  // a redemption problem, even if the comment also contains an advertisement.
+  if(/^(?:\s*(?:Result|Update type|Remaining invites|Total invites|Used invites|Owner confirmation)\s*:)/im.test(text)||
+    /\b(?:tried|worked|failed|rejected|accepted|exhausted|expired|invalid|not work|could not|remaining|redeemed|used|uses? left|invites? left|slots? left|owner count|owner update)\b/i.test(text)||
+    /\b\d+\s+(?:uses?|invites?|slots?|spots?)\b/i.test(text))return false;
+  return /\b(?:still active|still open for new users|still available|still works)\b/i.test(text)&&
+    /\b(?:redeem|join)\b/i.test(text)&&
+    /\b(?:48 hours|billion tokens|muse\.ai\/join)\b/i.test(text);
+}
 export function hasFeedbackIntent(body) {
   const text=String(body||"").trim();
-  if(!text || /^[A-Z0-9]{6}$/i.test(text))return false;
+  if(!text || isNonActionableFeedback(text))return false;
   return /^(?:\s*(?:Result|Update type|Remaining invites|Total invites|Used invites|Owner confirmation)\s*:)/im.test(text) ||
     /\b(?:tried|worked|works|failed|rejected|accepted|exhausted|expired|invalid|not work|could not redeem|remaining|owner update|owner count|redeemed|fully used|uses? left|invites? left|slots? left)\b/i.test(text) ||
     /(?:剩余|剩餘|用完|已满|失效|無效|兑换失败|兌換失敗|残り|期限切れ|利用でき|使え|còn lại|hết lượt|không dùng được|đã dùng|funcionou|falhou|restantes|esgotado|agotado|no funciona|verbleibend|abgelaufen|échoué|restant)/iu.test(text);

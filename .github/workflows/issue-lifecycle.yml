@@ -14,6 +14,9 @@ on:
     paths:
       - 'scripts/reconcile-issue-lifecycle.mjs'
       - 'scripts/reopen-code-feedback.mjs'
+      - 'scripts/confirmed-owner-prose.mjs'
+      - 'scripts/feedback-comment-to-pr.mjs'
+      - 'scripts/close-published-comment-counts.mjs'
       - '.github/workflows/issue-lifecycle.yml'
 
 permissions:
