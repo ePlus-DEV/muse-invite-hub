@@ -12,6 +12,7 @@ import { listedPlatform } from "./source-platform.mjs";
 import { readCatalog, fetchGitHubCatalog, changedRecord } from "./catalog.mjs";
 import { addReviewedFeedback, ledgerPath, parseReviewableFeedback } from "./feedback-ledger.mjs";
 
+import {confirmsOwnerScreen} from "./owner-screen-confirmation.mjs";
 const CODE = /^[A-Z0-9]{6}$/;
 const API = "https://api.github.com/repos/" + REPO + "/";
 const MAX_COMMENT = 3500;
@@ -175,7 +176,7 @@ export function planCommentProposal(issue, comment, catalog) {
   } else if (fields["Update type"] === "Owner count") {
     kind="count";
     title="[Count update] "+code;
-    if (fields["Owner confirmation"] !== "I confirm these figures came from my own Muse invite screen.") {
+    if (!confirmsOwnerScreen(fields["Owner confirmation"])) {
       return {outcome:"needs-review",code,reason:"Owner confirmation is required for quota updates."};
     }
     if (!CODE.test(code) || !fields["Remaining invites"] && !fields["Total invites"]) {
