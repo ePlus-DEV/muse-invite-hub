@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {validateCatalog} from "./validate.mjs";
+import {planCommentProposal} from "./feedback-comment-to-pr.mjs";
 import {hasFeedbackIntent,shouldReopen} from "./reopen-code-feedback.mjs";
 import {classifyIssue,fingerprint,relevantPR,waitDecision,WAIT_DAYS} from "./reconcile-issue-lifecycle.mjs";
 const date="2026-12-01T00:00:00Z", now=Date.parse(date);
 const issue={number:192,title:"[Invite] ABC123",body:"### Invite code\n\nABC123",state:"open",user:{login:"owner",id:4},updated_at:date};
-const item={id:"community-issue-192",code:"ABC123",status:"unverified",feedbackIssueNumber:192,submittedBy:"owner",submittedById:4,reportedRemaining:23,usageReportedAt:"2026-12-01"};
+const item={id:"community-issue-192",code:"ABC123",status:"unverified",addedAt:"2026-12-01",feedbackIssueNumber:192,submittedBy:"owner",submittedById:4,reportedRemaining:23,usageReportedAt:"2026-12-01"};
 const comment={id:101,user:{login:"owner",id:4,type:"User"},created_at:date,updated_at:date,body:"Code: ABC123\nUpdate type: Owner count\nRemaining invites: 23\nOwner confirmation: I confirm these figures came from my own Muse invite screen."};
 const decide=(overrides={})=>classifyIssue({issue,comments:[comment],prs:[],catalog:[item],live:[item],now,...overrides});
 test("bare code and thanks never reopen a canonical discussion",()=>{
@@ -55,5 +57,10 @@ test("expiry acknowledgement alone does not convert unanswered correction into c
 test("a newer malformed count does not discard an earlier pending valid report",()=>{
   const older={...comment,created_at:"2026-12-02T00:00:00Z",updated_at:"2026-12-02T00:00:00Z",body:comment.body.replace("Remaining invites: 23","Remaining invites: 22")};
   const newer={...comment,id:102,created_at:"2026-12-03T00:00:00Z",updated_at:"2026-12-03T00:00:00Z",body:comment.body.replace("I confirm these figures came from my own Muse invite screen.","yes")};
-  assert.equal(decide({comments:[older,newer]}).kind,"recover-comment");
+  assert.deepEqual(validateCatalog([item]),[],"fixture must be a valid catalog record");
+  const planned=planCommentProposal(issue,older,[item]);
+  assert.equal(planned.outcome,"proposal",planned.reason);
+  assert.equal(planned.data[0].reportedRemaining,22);
+  assert.equal(planCommentProposal(issue,newer,[item]).outcome,"needs-review");
+  assert.deepEqual(decide({comments:[older,newer]}),{kind:"recover-comment",commentId:older.id});
 });
