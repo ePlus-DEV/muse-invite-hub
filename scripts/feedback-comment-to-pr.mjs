@@ -12,6 +12,7 @@ import { listedPlatform } from "./source-platform.mjs";
 import { readCatalog, fetchGitHubCatalog, changedRecord } from "./catalog.mjs";
 import { addReviewedFeedback, ledgerPath, parseReviewableFeedback } from "./feedback-ledger.mjs";
 
+import {parseConfirmedOwnerProse} from "./confirmed-owner-prose.mjs";
 import {confirmsOwnerScreen} from "./owner-screen-confirmation.mjs";
 const CODE = /^[A-Z0-9]{6}$/;
 const API = "https://api.github.com/repos/" + REPO + "/";
@@ -158,6 +159,15 @@ export function planCommentProposal(issue, comment, catalog) {
   const item = catalog.find(entry=>entry.code===code);
   if (!item) return {outcome:"ignored"};
   if (fields.Code !== code) {
+    const prose=parseConfirmedOwnerProse(comment,code);
+    if(prose) {
+      // Delegate identity, quota and catalog validation to the same structured
+      // planner. Keep the actual source comment ID and timestamp in the PR.
+      const normalized="Code: "+code+"\nUpdate type: Owner count\nRemaining invites: "+prose.remaining+
+        "\nTotal invites: "+prose.total+"\nUsed invites: "+prose.used+
+        "\nOwner confirmation: "+prose.confirmation;
+      return planCommentProposal(issue,{...comment,body:normalized},catalog);
+    }
     return narrativeOwnerCount(issue,comment,catalog,code,item) || {outcome:"ignored"};
   }
   let kind, body, title;

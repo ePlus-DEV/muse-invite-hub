@@ -12,7 +12,8 @@ import { readCatalog, recordPath } from "./catalog.mjs";
 import { issueCodes, originalIssueNumber } from "./code-issue-map.mjs";
 import { unrelatedReferralCode } from "./reopen-code-feedback.mjs";
 
-import {confirmsOwnerScreen} from "./owner-screen-confirmation.mjs";
+import {parseConfirmedOwnerProse} from "./confirmed-owner-prose.mjs";
+import {confirmsOwnerScreen,isRepeatedOwnerConfirmation} from "./owner-screen-confirmation.mjs";
 const REPO = "ePlus-DEV/muse-invite-hub";
 const ORIGIN = "https://muse.eplus.dev";
 const SHA = /^[a-f0-9]{40}$/;
@@ -87,6 +88,14 @@ export function matchesPublishedQuota(comment,record,{allowNarrative=false}={}) 
       !/^\d{4}-\d{2}-\d{2}T/.test(comment.created_at||"") ||
       record.usageReportedAt !== comment.created_at.slice(0,10)) return false;
   if (!validReportedQuota(record)) return false;
+  const prose=parseConfirmedOwnerProse(comment,record.code);
+  if(prose) {
+    // A previously reviewed batch may have retained only the explicitly
+    // reported remainder. Do not invent or mutate a total during closure.
+    return Number.isInteger(record.reportedRemaining)
+      ? record.reportedRemaining===prose.remaining
+      : record.reportedCapacity===prose.total&&record.reportedUses===prose.used;
+  }
   const f=fieldsFromComment(comment.body);
   if (!f) return false;
   if (f.Code===record.code && f["Update type"]==="Owner count" &&
@@ -274,6 +283,7 @@ export async function closePublishedCommentCounts({
             String(row.body).startsWith("<!-- muse-manual-published-owner-count:"+prNumber+" -->") &&
             String(row.body).includes("**Code:** "+code) &&
             String(row.body).includes("[PR #"+prNumber+"]")) continue;
+        if(isRepeatedOwnerConfirmation(row,source))continue;
         const unrelated=unrelatedReferralCode(row.body,canonicalCodes);
         if (unrelated) {
           // Do not silently discard a different invite pasted into this Issue:
