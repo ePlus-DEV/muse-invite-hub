@@ -1,0 +1,50 @@
+name: Reconcile Issue and feedback lifecycle
+
+on:
+  schedule:
+    - cron: '27 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Report decisions without writes
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/reconcile-issue-lifecycle.mjs'
+      - 'scripts/reopen-code-feedback.mjs'
+      - '.github/workflows/issue-lifecycle.yml'
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: muse-issue-lifecycle-main
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Test lifecycle policy
+        run: node --test scripts/reconcile-issue-lifecycle.test.mjs scripts/code-issue-map.test.mjs scripts/feedback-comment-to-pr.test.mjs
+      - name: Reconcile existing issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EPLUS_BOT_TOKEN: ${{ secrets.EPLUS_BOT_TOKEN }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: node scripts/reconcile-issue-lifecycle.mjs
