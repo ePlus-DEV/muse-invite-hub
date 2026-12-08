@@ -73,7 +73,8 @@ export function hasFeedbackIntent(body) {
   const text=String(body||"").trim();
   if(!text || /^[A-Z0-9]{6}$/i.test(text))return false;
   return /^(?:\s*(?:Result|Update type|Remaining invites|Total invites|Used invites|Owner confirmation)\s*:)/im.test(text) ||
-    /\b(?:tried|worked|works|failed|rejected|accepted|exhausted|expired|invalid|not work|could not redeem|remaining|owner update|owner count|redeemed|fully used|uses? left|invites? left|slots? left)\b/i.test(text);
+    /\b(?:tried|worked|works|failed|rejected|accepted|exhausted|expired|invalid|not work|could not redeem|remaining|owner update|owner count|redeemed|fully used|uses? left|invites? left|slots? left)\b/i.test(text) ||
+    /(?:剩余|剩餘|用完|已满|失效|無效|兑换失败|兌換失敗|残り|期限切れ|利用でき|使え|còn lại|hết lượt|không dùng được|đã dùng|funcionou|falhou|restantes|esgotado|agotado|no funciona|verbleibend|abgelaufen|échoué|restant)/iu.test(text);
 }
 
 export function shouldReopen(issue, comment, catalog) {

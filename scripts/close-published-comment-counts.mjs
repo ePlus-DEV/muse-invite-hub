@@ -12,6 +12,7 @@ import { readCatalog, recordPath } from "./catalog.mjs";
 import { issueCodes, originalIssueNumber } from "./code-issue-map.mjs";
 import { unrelatedReferralCode } from "./reopen-code-feedback.mjs";
 
+import {confirmsOwnerScreen} from "./owner-screen-confirmation.mjs";
 const REPO = "ePlus-DEV/muse-invite-hub";
 const ORIGIN = "https://muse.eplus.dev";
 const SHA = /^[a-f0-9]{40}$/;
@@ -89,7 +90,7 @@ export function matchesPublishedQuota(comment,record,{allowNarrative=false}={}) 
   const f=fieldsFromComment(comment.body);
   if (!f) return false;
   if (f.Code===record.code && f["Update type"]==="Owner count" &&
-      f["Owner confirmation"]==="I confirm these figures came from my own Muse invite screen.") {
+      confirmsOwnerScreen(f["Owner confirmation"])) {
     const remaining=optionalCount(f["Remaining invites"]);
     const capacity=optionalCount(f["Total invites"]);
     const uses=optionalCount(f["Used invites"]);

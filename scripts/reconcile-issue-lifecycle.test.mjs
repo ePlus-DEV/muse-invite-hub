@@ -43,3 +43,17 @@ test("locked issues and explicit keep-open label never close",()=>{
   assert.equal(decide({issue:{...issue,locked:true}}).kind,"skip");
   assert.equal(decide({issue:{...issue,labels:[{name:"keep-open"}]}}).kind,"skip");
 });
+
+test("equivalent explicit owner confirmation is recognized without forging it",()=>{
+  assert.equal(decide({comments:[{...comment,body:comment.body.replace("I confirm these figures came from my own Muse invite screen.","I confirm this figure is from my own Muse invite screen.")}]}).kind,"complete");
+});
+test("expiry acknowledgement alone does not convert unanswered correction into completion",()=>{
+  const invalid={...comment,body:comment.body.replace("I confirm these figures came from my own Muse invite screen.","yes")};
+  const expiry={id:102,user:{login:"github-actions[bot]"},created_at:"2026-12-08T00:00:00Z",body:"<!-- muse-lifecycle-complete:v1:abc123:expire -->"};
+  assert.equal(decide({comments:[invalid,expiry]}).kind,"contributor");
+});
+test("a newer malformed count does not discard an earlier pending valid report",()=>{
+  const older={...comment,body:comment.body.replace("Remaining invites: 23","Remaining invites: 22")};
+  const newer={...comment,id:102,created_at:"2026-12-02T00:00:00Z",updated_at:"2026-12-02T00:00:00Z",body:comment.body.replace("I confirm these figures came from my own Muse invite screen.","yes")};
+  assert.equal(decide({comments:[older,newer]}).kind,"recover-comment");
+});

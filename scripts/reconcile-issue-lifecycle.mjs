@@ -1,5 +1,6 @@
 // Trusted main only. Recover missed feedback; never approve or publish it.
 import {createHash} from "node:crypto";
+import {execFileSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -14,7 +15,6 @@ import {feedbackCodeForIssue,hasForeignCodeReference,hasFeedbackIntent} from "./
 const HOUR=3600000, DAY=24*HOUR;
 export const WAIT_DAYS=7;
 const BOT=new Set(["github-actions[bot]","eplus-bot"]);
-const MAINTAINER=new Set(["hoangsvit"]);
 const ORIGIN="https://muse.eplus.dev";
 const MARK="<!-- muse-lifecycle-wait:v1:";
 const COMPLETE="<!-- muse-lifecycle-complete:v1:";
@@ -45,7 +45,10 @@ export function waitDecision(issue,comments,now) {
 function completionBaseline(comments) {
   // Only trusted bot publication acknowledgements establish a resolved baseline.
   return Math.max(0,...comments.filter(c=>BOT.has(c.user?.login)&&
-    /^(?:<!-- muse-(?:accepted-contribution|published-comment-pr:|lifecycle-complete:v1:))/.test(c.body||""))
+    (/^<!-- muse-(?:accepted-contribution|published-comment-pr:)/.test(c.body||"") ||
+      /^<!-- muse-lifecycle-complete:v1:[a-f0-9]+:complete -->/.test(c.body||"") ||
+      (/^<!-- muse-lifecycle-complete:v1:[a-f0-9]+:expire -->/.test(c.body||"") &&
+        comments.some(h=>human(h)&&time(h)>time(c)))))
     .map(time).filter(Number.isFinite));
 }
 function matchingLive(main,live) {
@@ -71,7 +74,7 @@ function safePlan(issue,catalog) {
   try{return planIssueChange(issue,catalog);}catch{return {outcome:"needs-review",reason:"Correct the required fields in the original Issue form."};}
 }
 // Pure decision. All proposals and closure still require a fresh state check.
-export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now(),loadLedger=()=>null}) {
+export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now(),loadLedger=()=>null,ledgerPublished=false}) {
   if(issue.state!=="open" || issue.pull_request || issue.locked || issue.labels?.some(l=>["do-not-close","keep-open","pinned"].includes(l.name)))return {kind:"skip"};
   if(prs.some(pr=>relevantPR(issue,pr)))return {kind:"pending-pr"};
   const codes=issueCodes(issue);
@@ -90,11 +93,14 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
       const owner=Number.isSafeInteger(item.submittedById)?item.submittedById===c.user.id:item.submittedBy===c.user.login;
       const count=owner&&ownerCountIntent(c.body);
       if(count && seenOwner.has(target))continue;
-      if(count)seenOwner.add(target);
       const planned=planCommentProposal(issue,c,catalog);
       const report=parseReviewableFeedback(issue,c,catalog);
-      if(report && feedbackAlreadyReviewed(report,loadLedger))continue;
+      if(report && feedbackAlreadyReviewed(report,loadLedger)){
+        if(!ledgerPublished)pendingPublication=true;
+        continue;
+      }
       if(matchesPublishedQuota(c,item,{allowNarrative:true})){
+        if(count)seenOwner.add(target);
         if(!matchingLive(item,live.find(x=>x.code===target)))pendingPublication=true;
         continue;
       }
@@ -102,6 +108,7 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
       if(planned.outcome==="proposal" || report)return {kind:"recover-comment",commentId:c.id};
       if(planned.outcome==="needs-review" && !actionableCorrection(planned.reason))return {kind:"maintainer-review"};
       if(planned.outcome==="duplicate") {
+        if(count)seenOwner.add(target);
         if(!matchingLive(item,live.find(x=>x.code===target)))pendingPublication=true;
         continue;
       }
@@ -122,7 +129,17 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
   }
   // Recover abandoned submission PRs through the original trusted planner.
   if(isShareCodeIssue(issue)||/^\[(?:Invite|Count update|Code feedback)\]/.test(issue.title||"")) {
+    if(isShareCodeIssue(issue)&&!hasRequiredInviteConfirmations(issue.body))return {kind:"contributor",reason:"issue-format"};
     const planned=safePlan(issue,catalog);
+    // A separately reviewed quota form may already match a canonical code
+    // owned by the same contributor. Use the original submission timestamp,
+    // never the bot acknowledgement timestamp, to identify an exact replay.
+    if(isShareCodeIssue(issue)&&codes.length===1&&humans.length===0){
+      const original=safePlan({...issue,updated_at:issue.created_at},catalog);
+      const item=catalog.find(x=>x.code===codes[0]);
+      if(original.outcome==="duplicate"&&item?.submittedById===issue.user?.id&&Number.isSafeInteger(item?.submittedById)&&
+        item.usageReportedAt===String(issue.created_at||"").slice(0,10)&&matchingLive(item,live.find(x=>x.code===item.code)))return {kind:"complete",codes};
+    }
     if(["proposal","already-published","already-listed","duplicate"].includes(planned.outcome))return {kind:"recover-issue"};
     if(planned.outcome==="needs-review" && actionableCorrection(planned.reason))return {kind:"contributor",reason:"issue-format"};
     return {kind:"maintainer-review"};
@@ -160,6 +177,14 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
   const api=(method,path,body)=>github(method,path,token,body);
   const roots=JSON.parse(readFileSync(new URL("../data/code-issues.json",import.meta.url),"utf8"));
   const catalog=withCanonicalIssueRefs(readCatalog(),roots);
+  const checkedOut=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
+  const mainUnchanged=async()=>((await api("GET","git/ref/heads/main")).object.sha===checkedOut);
+  if(!await mainUnchanged())throw Error("Main changed before lifecycle reconciliation; retry on a fresh checkout");
+  let ledgerPublished=false;
+  try {
+    const manifest=await fetch(ORIGIN+"/pr-preview/manifest.json?lifecycle="+now,{cache:"no-store",signal:AbortSignal.timeout(12000)});
+    if(manifest.ok)ledgerPublished=(await manifest.json()).production_head===checkedOut;
+  }catch { /* Unknown deployment is not publication evidence. */ }
   const liveResponse=await fetch(ORIGIN+"/data/invites.json?lifecycle="+now,{cache:"no-store",signal:AbortSignal.timeout(20000)});
   if(!liveResponse.ok)throw Error("Cannot verify live catalog; no mutations attempted");
   const live=await liveResponse.json();
@@ -167,13 +192,16 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
   const issues=(await pages(api,"issues?state=open&sort=created&direction=asc")).filter(i=>!i.pull_request);
   let prs=await pages(api,"pulls?state=open");
   const summary={scanned:0,actions:0,reasons:{},failed:0};
+  const retryPrefix="<!-- muse-lifecycle-retry:v1:";
   for(const issue of issues) {
     if(summary.actions>=10)break;
     summary.scanned++;
     try{
       const comments=await pages(api,"issues/"+issue.number+"/comments");
-      const decision=classifyIssue({issue,comments,prs,catalog,live,now,loadLedger:readReviewedFeedback});
+      const decision=classifyIssue({issue,comments,prs,catalog,live,now,loadLedger:readReviewedFeedback,ledgerPublished});
       let kind=decision.kind;
+      const retryMarker=retryPrefix+fingerprint(issue,comments)+" -->";
+      if(["recover-comment","recover-issue"].includes(kind)&&comments.some(c=>BOT.has(c.user?.login)&&String(c.body||"").startsWith(retryMarker)&&now-time(c)<6*HOUR))kind="retry-cooldown";
       let wait;
       if(kind==="contributor"){wait=waitDecision(issue,comments,now);kind=wait.kind;}
       summary.reasons[kind]=(summary.reasons[kind]||0)+1;
@@ -190,9 +218,13 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
       if(kind==="recover-comment"){
         const result=await proposeCommentDraft({repository,token,issueNumber:issue.number,commentId:decision.commentId});
         console.log("Feedback recovery #"+issue.number+": "+JSON.stringify({outcome:result.outcome,reason:result.reason}));
+        if(result.outcome==="needs-review"&&/previous proposal branch|already changes this code/i.test(result.reason||"")){
+          await api("POST","issues/"+issue.number+"/comments",{body:retryMarker+"\n⚠️ **Maintainer review required.** The feedback could not be recovered because a prior proposal branch or another review overlaps this code. No report was overwritten. The queue will retry after six hours or after new contributor activity."});
+        }
       } else if(kind==="recover-issue"){
         if(!proposalToken)throw Error("EPLUS_BOT_TOKEN is required for original Issue proposal recovery");
-        await runIssueAutomation({repository,token:proposalToken,number:issue.number});
+        const result=await runIssueAutomation({repository,token:proposalToken,number:issue.number});
+        if(result.outcome==="needs-review"&&/older automation branch|already changes/i.test(result.reason||""))await api("POST","issues/"+issue.number+"/comments",{body:retryMarker+"\n⚠️ **Maintainer review required.** A prior branch or proposal needs reconciliation. No catalog data changed. Automatic retries are paused for six hours."});
       } else if(kind==="remind"){
         await api("POST","issues/"+issue.number+"/comments",{body:MARK+wait.key+" -->\n"+
           "⚠️ **Waiting for contributor correction**\n\n"+guidance(decision.reason)+
@@ -210,18 +242,19 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
           }
           links=decision.codes.map(code=>"[View "+code+"]("+ORIGIN+"/codes/"+code+"/)").join(" · ");
         }
+        if(!await mainUnchanged())continue;
         const marker=COMPLETE+fingerprint(issue,comments)+":"+kind+" -->";
         if(!freshComments.some(c=>BOT.has(c.user?.login)&&String(c.body||"").startsWith(marker))){
           await api("POST","issues/"+issue.number+"/comments",{body:marker+"\n"+(kind==="complete"?
             "✅ **Published report reconciled.** The reviewed catalog entry and live detail match. "+links+
             "\n\nClosing this completed discussion; new valid feedback can reopen it. Publication is not verification by Muse.":
-            "Closing as **not planned**: no corrected report was received within "+WAIT_DAYS+" days of the reminder. No quota or availability status was changed. Please edit the original report or submit a valid new report when ready.")});
+            "Closing as **not planned**: no corrected report was received within "+WAIT_DAYS+" days of the reminder. No quota or availability status was changed. For canonical feedback, edit the original comment or post corrected feedback to reopen the discussion. For a submission form, request reopening or use the official form when ready.")});
         }
         // Recheck for human input or an open PR after the acknowledgement.
         const last=await api("GET","issues/"+issue.number);
         const lastComments=await pages(api,"issues/"+issue.number+"/comments");
         const lastPrs=await pages(api,"pulls?state=open");
-        if(last.state==="open"&&!last.locked&&fingerprint(last,lastComments)===fingerprint(issue,comments)&&
+        if(last.state==="open"&&!last.locked&&!last.labels?.some(l=>["do-not-close","keep-open","pinned"].includes(l.name))&&await mainUnchanged()&&fingerprint(last,lastComments)===fingerprint(issue,comments)&&
           !lastPrs.some(pr=>relevantPR(last,pr)))await api("PATCH","issues/"+issue.number,{state:"closed",state_reason:kind==="complete"?"completed":"not_planned"});
       }
     }catch(error){
