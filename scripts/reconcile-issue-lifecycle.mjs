@@ -287,7 +287,7 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
     }catch(error){
       // Proposal handlers use their own API wrappers; their 403 bodies include
       // the GitHub message. Distinguish throttling from actual permissions.
-      if(error instanceof RateLimitDeferred || /HTTP 429|HTTP 403[sS]*(?:API rate limit exceeded|secondary rate limit|rate limit exceeded)/i.test(error.message)){
+      if(error instanceof RateLimitDeferred || /HTTP 429\b|HTTP 403[\s\S]*(?:API rate limit exceeded|secondary rate limit|rate limit exceeded)/i.test(error.message)){
         summary.deferred="rate-limit";
         console.warn("::warning::Issue lifecycle deferred at #"+issue.number+": GitHub API capacity exhausted. Scheduled run will retry.");
         break;
