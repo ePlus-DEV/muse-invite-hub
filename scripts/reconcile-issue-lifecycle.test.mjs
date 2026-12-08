@@ -99,3 +99,11 @@ test("repeat advertisements close only on a published thread, never a quota repo
   assert.equal(decide({comments:[bot,{...comment,body:report}]}).kind,"contributor");
   assert.equal(isNonActionableFeedback("ABC123 still works but my friend tried and failed. Redeem within 48 hours."),false);
 });
+
+test("a redundant confirmation from the same owner cannot block published closure",()=>{
+  const report={...comment,body:"Owner update: my invite code ABC123 has now been used 7 times, so 23 of 30 uses remain. Please update the directory listing from 25 remaining to 23 remaining. Thank you!\nOwner confirmation: I confirm these figures came from my own Muse invite screen."};
+  const follow={...comment,id:102,updated_at:"2026-12-01T00:01:00Z",body:"Owner confirmation: I confirm these figures came from my own Muse invite screen."};
+  assert.equal(decide({comments:[report,follow]}).kind,"complete");
+  assert.equal(decide({comments:[report,{...follow,user:{login:"other",id:99,type:"User"}}]}).kind,"contributor");
+  assert.equal(decide({comments:[follow]}).kind,"contributor");
+});

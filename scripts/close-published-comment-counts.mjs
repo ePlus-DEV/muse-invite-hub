@@ -13,7 +13,7 @@ import { issueCodes, originalIssueNumber } from "./code-issue-map.mjs";
 import { unrelatedReferralCode } from "./reopen-code-feedback.mjs";
 
 import {parseConfirmedOwnerProse} from "./confirmed-owner-prose.mjs";
-import {confirmsOwnerScreen} from "./owner-screen-confirmation.mjs";
+import {confirmsOwnerScreen,isRepeatedOwnerConfirmation} from "./owner-screen-confirmation.mjs";
 const REPO = "ePlus-DEV/muse-invite-hub";
 const ORIGIN = "https://muse.eplus.dev";
 const SHA = /^[a-f0-9]{40}$/;
@@ -283,6 +283,7 @@ export async function closePublishedCommentCounts({
             String(row.body).startsWith("<!-- muse-manual-published-owner-count:"+prNumber+" -->") &&
             String(row.body).includes("**Code:** "+code) &&
             String(row.body).includes("[PR #"+prNumber+"]")) continue;
+        if(isRepeatedOwnerConfirmation(row,source))continue;
         const unrelated=unrelatedReferralCode(row.body,canonicalCodes);
         if (unrelated) {
           // Do not silently discard a different invite pasted into this Issue:

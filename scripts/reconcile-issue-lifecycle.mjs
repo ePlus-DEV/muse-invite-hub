@@ -8,6 +8,7 @@ import {REPO,issueCodes,isShareCodeIssue,originalIssueNumber,withCanonicalIssueR
 import {readCatalog} from "./catalog.mjs";
 import {planIssueChange,runIssueAutomation,hasRequiredInviteConfirmations} from "./issue-to-pr.mjs";
 import {planCommentProposal,proposeCommentDraft} from "./feedback-comment-to-pr.mjs";
+import {isRepeatedOwnerConfirmation} from "./owner-screen-confirmation.mjs";
 import {matchesPublishedQuota,sameQuota} from "./close-published-comment-counts.mjs";
 import {parseReviewableFeedback,readReviewedFeedback,addReviewedFeedback} from "./feedback-ledger.mjs";
 import {feedbackCodeForIssue,hasForeignCodeReference,hasFeedbackIntent,isNonActionableFeedback} from "./reopen-code-feedback.mjs";
@@ -91,6 +92,7 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
       const target=reportTarget(issue,c,catalog);
       if(!target)continue;
       const item=catalog.find(x=>x.code===target);
+      if(humans.some(prior=>isRepeatedOwnerConfirmation(c,prior)&&matchesPublishedQuota(prior,item,{allowNarrative:true})))continue;
       const owner=Number.isSafeInteger(item.submittedById)?item.submittedById===c.user.id:item.submittedBy===c.user.login;
       const count=owner&&ownerCountIntent(c.body);
       if(count && seenOwner.has(target))continue;
