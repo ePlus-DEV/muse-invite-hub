@@ -112,3 +112,27 @@ test("published no-new-report acknowledgement is a safe completion baseline",()=
   const bot={id:110,user:{login:"github-actions[bot]"},created_at:"2026-12-02T00:00:00Z",body:"<!-- muse-lifecycle-complete:v1:abc123:no-new-report -->"};
   assert.equal(decide({comments:[comment,bot]}).kind,"complete");
 });
+
+
+test("capacity guard distinguishes exhausted core quota from forbidden access",async()=>{
+  const {capacityDecision,isRateLimited,ensureCoreCapacity,RateLimitDeferred}=await import("./lifecycle-api-capacity.mjs");
+  const core=remaining=>({resources:{core:{remaining,reset:1796706000}}});
+  assert.equal(capacityDecision(core(0)).ready,false);
+  assert.equal(capacityDecision(core(99)).ready,false);
+  assert.equal(capacityDecision(core(100)).ready,true);
+  assert.throws(()=>capacityDecision({}),/Invalid GitHub/);
+  assert.equal(isRateLimited(403,new Headers({"x-ratelimit-remaining":"0"})),true);
+  assert.equal(isRateLimited(403,new Headers(),"API rate limit exceeded for installation"),true);
+  assert.equal(isRateLimited(403,new Headers(),"Resource not accessible by integration"),false);
+  assert.equal(isRateLimited(401,new Headers({"x-ratelimit-remaining":"0"})),false);
+  assert.equal(isRateLimited(429,new Headers()),true);
+  let calls=0;
+  await assert.rejects(ensureCoreCapacity("test-token",async url=>{
+    calls++;
+    assert.equal(url,"https://api.github.com/rate_limit");
+    return new Response(JSON.stringify(core(0)));
+  }),RateLimitDeferred);
+  assert.equal(calls,1);
+  await assert.rejects(ensureCoreCapacity("test-token",async()=>new Response("Resource not accessible by integration",{status:403})),/GitHub rate_limit HTTP 403/);
+  assert.equal((await ensureCoreCapacity("test-token",async()=>new Response(JSON.stringify(core(100))))).ready,true);
+});
