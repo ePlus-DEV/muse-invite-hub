@@ -1,0 +1,237 @@
+// Trusted main only. Recover missed feedback; never approve or publish it.
+import {createHash} from "node:crypto";
+import {readFileSync} from "node:fs";
+import {resolve} from "node:path";
+import {fileURLToPath} from "node:url";
+import {REPO,issueCodes,isShareCodeIssue,originalIssueNumber,withCanonicalIssueRefs} from "./code-issue-map.mjs";
+import {readCatalog} from "./catalog.mjs";
+import {planIssueChange,runIssueAutomation,hasRequiredInviteConfirmations} from "./issue-to-pr.mjs";
+import {planCommentProposal,proposeCommentDraft} from "./feedback-comment-to-pr.mjs";
+import {matchesPublishedQuota,sameQuota} from "./close-published-comment-counts.mjs";
+import {parseReviewableFeedback,readReviewedFeedback,addReviewedFeedback} from "./feedback-ledger.mjs";
+import {feedbackCodeForIssue,hasForeignCodeReference,hasFeedbackIntent} from "./reopen-code-feedback.mjs";
+
+const HOUR=3600000, DAY=24*HOUR;
+export const WAIT_DAYS=7;
+const BOT=new Set(["github-actions[bot]","eplus-bot"]);
+const MAINTAINER=new Set(["hoangsvit"]);
+const ORIGIN="https://muse.eplus.dev";
+const MARK="<!-- muse-lifecycle-wait:v1:";
+const COMPLETE="<!-- muse-lifecycle-complete:v1:";
+const human=c=>c?.user?.login && !BOT.has(c.user.login) && c.user.type!=="Bot" && !c.user.login.endsWith("[bot]");
+const time=c=>Date.parse(c?.updated_at||c?.created_at||"");
+const sorted=cs=>[...cs].sort((a,b)=>time(a)-time(b)||a.id-b.id);
+export function fingerprint(issue,comments) {
+  return createHash("sha256").update(JSON.stringify([issue.title,issue.body,sorted(comments.filter(human)).map(c=>[c.id,c.updated_at||c.created_at,c.body])])).digest("hex").slice(0,24);
+}
+export function relevantPR(issue,pr) {
+  if(pr?.state!=="open" || pr.head?.repo?.full_name!==REPO || pr.base?.ref!=="main")return false;
+  const ref=pr.head.ref||"", n=issue.number;
+  if(new RegExp("^auto/(?:issue|comment)-"+n+"-").test(ref))return true;
+  const body=String(pr.body||"");
+  if(new RegExp("(?:Original Issue:|Tracks Issue|Fixes|Closes|Resolves)\\s*#"+n+"\\b","i").test(body)||
+    body.includes("https://github.com/"+REPO+"/issues/"+n+"#issuecomment-"))return true;
+  // The same code can have another pending update from a different Issue.
+  const codes=issueCodes(issue);
+  return ref.startsWith("auto/") && codes.some(code=>String(pr.title||"").includes("review "+code+" "));
+}
+export function waitDecision(issue,comments,now) {
+  const key=fingerprint(issue,comments);
+  const marker=MARK+key+" -->";
+  const notice=comments.find(c=>BOT.has(c.user?.login)&&String(c.body||"").startsWith(marker));
+  if(!notice || !Number.isFinite(time(notice)))return {kind:"remind",key};
+  return {kind:now-time(notice)>=WAIT_DAYS*DAY?"expire":"waiting",key};
+}
+function completionBaseline(comments) {
+  // Only trusted bot publication acknowledgements establish a resolved baseline.
+  return Math.max(0,...comments.filter(c=>BOT.has(c.user?.login)&&
+    /^(?:<!-- muse-(?:accepted-contribution|published-comment-pr:|lifecycle-complete:v1:))/.test(c.body||""))
+    .map(time).filter(Number.isFinite));
+}
+function matchingLive(main,live) {
+  return Boolean(main&&live&&sameQuota(main,live)&&main.status===live.status&&
+    main.submittedBy===live.submittedBy&&main.submittedById===live.submittedById);
+}
+function actionableCorrection(reason) {
+  return /confirmation|confirm|provide|select|choose|duplicate owner-count field|non-negative|whole numbers|quota figure|reconcile|cannot exceed|must be|invalid.*(?:count|quota|code)|remaining invites|owner may report|original github code owner|listing platform/i.test(reason||"") &&
+    !/special maintainer|featured owner|newer owner report|older than|source review|previous proposal branch|manual review/i.test(reason||"");
+}
+function reportTarget(issue,comment,catalog) {
+  if(hasForeignCodeReference(comment.body,issueCodes(issue)))return null;
+  return feedbackCodeForIssue(issue,catalog,comment.body);
+}
+function ownerCountIntent(body) {
+  return /(?:owner count|owner confirmation|owner update|remaining invites|\b\d+\s+(?:uses?|invites?|slots?)\s+(?:left|remaining)|\b\d+\s+(?:of|\/)\s*\d+\s+(?:uses?|redeemed))/i.test(body||"");
+}
+function feedbackAlreadyReviewed(report,loadLedger) {
+  if(!report)return false;
+  return !addReviewedFeedback(loadLedger(report.code),report).changed;
+}
+function safePlan(issue,catalog) {
+  try{return planIssueChange(issue,catalog);}catch{return {outcome:"needs-review",reason:"Correct the required fields in the original Issue form."};}
+}
+// Pure decision. All proposals and closure still require a fresh state check.
+export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now(),loadLedger=()=>null}) {
+  if(issue.state!=="open" || issue.pull_request || issue.locked || issue.labels?.some(l=>["do-not-close","keep-open","pinned"].includes(l.name)))return {kind:"skip"};
+  if(prs.some(pr=>relevantPR(issue,pr)))return {kind:"pending-pr"};
+  const codes=issueCodes(issue);
+  const canonical=codes.length>0 && codes.every(code=>originalIssueNumber(catalog.find(x=>x.code===code))===issue.number);
+  const baseline=completionBaseline(comments);
+  const humans=sorted(comments.filter(c=>human(c)&&time(c)>baseline));
+  if(canonical) {
+    let correction=false, pendingPublication=false;
+    const seenOwner=new Set();
+    // Prefer the latest owner count for each code. A newer invalid count cannot
+    // silently supersede the last valid one: request correction instead.
+    for(const c of [...humans].reverse()) {
+      const target=reportTarget(issue,c,catalog);
+      if(!target)continue;
+      const item=catalog.find(x=>x.code===target);
+      const owner=Number.isSafeInteger(item.submittedById)?item.submittedById===c.user.id:item.submittedBy===c.user.login;
+      const count=owner&&ownerCountIntent(c.body);
+      if(count && seenOwner.has(target))continue;
+      if(count)seenOwner.add(target);
+      const planned=planCommentProposal(issue,c,catalog);
+      const report=parseReviewableFeedback(issue,c,catalog);
+      if(report && feedbackAlreadyReviewed(report,loadLedger))continue;
+      if(matchesPublishedQuota(c,item,{allowNarrative:true})){
+        if(!matchingLive(item,live.find(x=>x.code===target)))pendingPublication=true;
+        continue;
+      }
+      // Ledger reports and owner counts remain review-only. Never timeout valid work.
+      if(planned.outcome==="proposal" || report)return {kind:"recover-comment",commentId:c.id};
+      if(planned.outcome==="needs-review" && !actionableCorrection(planned.reason))return {kind:"maintainer-review"};
+      if(planned.outcome==="duplicate") {
+        if(!matchingLive(item,live.find(x=>x.code===target)))pendingPublication=true;
+        continue;
+      }
+      if(planned.outcome==="needs-review" || hasFeedbackIntent(c.body))correction=true;
+    }
+    if(pendingPublication)return {kind:"pending-publication"};
+    if(correction)return {kind:"contributor",reason:"feedback-format"};
+    // A manually reviewed batch PR may have published the original form without
+    // a bot acceptance marker. Check all records, attribution and live quota.
+    const allLive=codes.every(code=>matchingLive(catalog.find(x=>x.code===code),live.find(x=>x.code===code)));
+    if(allLive && (!humans.length || humans.every(c=>!hasFeedbackIntent(c.body)||!reportTarget(issue,c,catalog)))) {
+      if(baseline>0 && humans.length)return {kind:"contributor",reason:"no-actionable-feedback"};
+      if(!humans.length && (baseline>0 || (isShareCodeIssue(issue)&&hasRequiredInviteConfirmations(issue.body)&&
+        codes.every(code=>{const x=catalog.find(y=>y.code===code);return x.submittedById===issue.user?.id&&Number.isSafeInteger(x.submittedById);}))))return {kind:"complete",codes};
+    }
+    if(allLive && humans.length && !correction)return {kind:"complete",codes};
+    return {kind:"pending-publication"};
+  }
+  // Recover abandoned submission PRs through the original trusted planner.
+  if(isShareCodeIssue(issue)||/^\[(?:Invite|Count update|Code feedback)\]/.test(issue.title||"")) {
+    const planned=safePlan(issue,catalog);
+    if(["proposal","already-published","already-listed","duplicate"].includes(planned.outcome))return {kind:"recover-issue"};
+    if(planned.outcome==="needs-review" && actionableCorrection(planned.reason))return {kind:"contributor",reason:"issue-format"};
+    return {kind:"maintainer-review"};
+  }
+  if(issue.labels?.some(l=>l.name==="needs-triage") &&
+    /\b(?:muse|invite|referral)\b/i.test(issue.title||"") &&
+    /\b[A-Z0-9]{6}\b/.test(issue.body||""))return {kind:"contributor",reason:"issue-format"};
+  return {kind:"skip"};
+}
+function guidance(reason) {
+  if(reason==="issue-format")return "Please edit your original Issue using the official Share Code / Count update / Code feedback form: https://github.com/"+REPO+"/issues/new/choose . Complete the required source and consent fields yourself; do not create duplicate submissions.";
+  return "Please edit your original comment (or post a corrected report) using this format:\n\n"+
+    "~~~text\nCode: YOUR_CODE\nUpdate type: Owner count\nRemaining invites: NUMBER\nOwner confirmation: I confirm these figures came from my own Muse invite screen.\n~~~\n\n"+
+    "Only confirm a count if you are the owner and checked your own Muse screen. For a redemption experience use:\n\n"+
+    "~~~text\nCode: YOUR_CODE\nResult: Muse accepted my code\n~~~\n\n"+
+    "Or use Result: Muse rejected or could not redeem my code. Unrelated invite promotions are not feedback.";
+}
+async function github(method,path,token,body) {
+  const response=await fetch("https://api.github.com/repos/"+REPO+"/"+path,{method,headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28",...(body===undefined?{}:{"Content-Type":"application/json"})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(25000)});
+  if(!response.ok)throw Error("GitHub "+method+" "+path+" HTTP "+response.status);
+  return response.status===204?null:response.json();
+}
+async function pages(api,path) {
+  const out=[];
+  for(let page=1;page<=20;page++){
+    const chunk=await api("GET",path+(path.includes("?")?"&":"?")+"per_page=100&page="+page);
+    if(!Array.isArray(chunk))throw Error("Expected paginated GitHub list");
+    out.push(...chunk);
+    if(chunk.length<100)return out;
+  }
+  throw Error("Pagination limit reached; refusing partial reconciliation");
+}
+export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITORY,token=process.env.GH_TOKEN,proposalToken=process.env.EPLUS_BOT_TOKEN,now=Date.now(),dryRun=process.env.DRY_RUN==="true"}={}) {
+  if(repository!==REPO||!token)throw Error("Trusted repository and token required");
+  const api=(method,path,body)=>github(method,path,token,body);
+  const roots=JSON.parse(readFileSync(new URL("../data/code-issues.json",import.meta.url),"utf8"));
+  const catalog=withCanonicalIssueRefs(readCatalog(),roots);
+  const liveResponse=await fetch(ORIGIN+"/data/invites.json?lifecycle="+now,{cache:"no-store",signal:AbortSignal.timeout(20000)});
+  if(!liveResponse.ok)throw Error("Cannot verify live catalog; no mutations attempted");
+  const live=await liveResponse.json();
+  if(!Array.isArray(live))throw Error("Invalid live catalog");
+  const issues=(await pages(api,"issues?state=open&sort=created&direction=asc")).filter(i=>!i.pull_request);
+  let prs=await pages(api,"pulls?state=open");
+  const summary={scanned:0,actions:0,reasons:{},failed:0};
+  for(const issue of issues) {
+    if(summary.actions>=10)break;
+    summary.scanned++;
+    try{
+      const comments=await pages(api,"issues/"+issue.number+"/comments");
+      const decision=classifyIssue({issue,comments,prs,catalog,live,now,loadLedger:readReviewedFeedback});
+      let kind=decision.kind;
+      let wait;
+      if(kind==="contributor"){wait=waitDecision(issue,comments,now);kind=wait.kind;}
+      summary.reasons[kind]=(summary.reasons[kind]||0)+1;
+      console.log("Issue #"+issue.number+": "+kind);
+      if(!["recover-comment","recover-issue","remind","expire","complete"].includes(kind))continue;
+      summary.actions++;
+      if(dryRun)continue;
+      // Read both the latest Issue and all comments immediately before mutation.
+      const latest=await api("GET","issues/"+issue.number);
+      const freshComments=await pages(api,"issues/"+issue.number+"/comments");
+      prs=await pages(api,"pulls?state=open");
+      if(latest.state!=="open"||latest.locked||latest.updated_at!==issue.updated_at||
+        fingerprint(latest,freshComments)!==fingerprint(issue,comments)||prs.some(pr=>relevantPR(latest,pr)))continue;
+      if(kind==="recover-comment"){
+        const result=await proposeCommentDraft({repository,token,issueNumber:issue.number,commentId:decision.commentId});
+        console.log("Feedback recovery #"+issue.number+": "+JSON.stringify({outcome:result.outcome,reason:result.reason}));
+      } else if(kind==="recover-issue"){
+        if(!proposalToken)throw Error("EPLUS_BOT_TOKEN is required for original Issue proposal recovery");
+        await runIssueAutomation({repository,token:proposalToken,number:issue.number});
+      } else if(kind==="remind"){
+        await api("POST","issues/"+issue.number+"/comments",{body:MARK+wait.key+" -->\n"+
+          "⚠️ **Waiting for contributor correction**\n\n"+guidance(decision.reason)+
+          "\n\nIf no contributor update is received within "+WAIT_DAYS+" days, this Issue will close as not planned. You can edit or submit a valid report later. No catalog data or availability status has changed."});
+      } else if(kind==="expire" || kind==="complete"){
+        let links="";
+        if(kind==="complete") {
+          // Verify canonical HTML too, not only the public JSON feed.
+          for(const code of decision.codes){
+            const url=ORIGIN+"/codes/"+code+"/";
+            const response=await fetch(url+"?lifecycle="+now,{cache:"no-store",signal:AbortSignal.timeout(12000)});
+            const html=response.ok?await response.text():"";
+            if(!html.includes("<title>"+code+" Muse Invite Code | Muse Invite Hub</title>")||
+              !html.includes('rel="canonical" href="'+url+'"')||html.includes('name="robots" content="noindex'))throw Error("Live detail not confirmed for "+code);
+          }
+          links=decision.codes.map(code=>"[View "+code+"]("+ORIGIN+"/codes/"+code+"/)").join(" · ");
+        }
+        const marker=COMPLETE+fingerprint(issue,comments)+":"+kind+" -->";
+        if(!freshComments.some(c=>BOT.has(c.user?.login)&&String(c.body||"").startsWith(marker))){
+          await api("POST","issues/"+issue.number+"/comments",{body:marker+"\n"+(kind==="complete"?
+            "✅ **Published report reconciled.** The reviewed catalog entry and live detail match. "+links+
+            "\n\nClosing this completed discussion; new valid feedback can reopen it. Publication is not verification by Muse.":
+            "Closing as **not planned**: no corrected report was received within "+WAIT_DAYS+" days of the reminder. No quota or availability status was changed. Please edit the original report or submit a valid new report when ready.")});
+        }
+        // Recheck for human input or an open PR after the acknowledgement.
+        const last=await api("GET","issues/"+issue.number);
+        const lastComments=await pages(api,"issues/"+issue.number+"/comments");
+        const lastPrs=await pages(api,"pulls?state=open");
+        if(last.state==="open"&&!last.locked&&fingerprint(last,lastComments)===fingerprint(issue,comments)&&
+          !lastPrs.some(pr=>relevantPR(last,pr)))await api("PATCH","issues/"+issue.number,{state:"closed",state_reason:kind==="complete"?"completed":"not_planned"});
+      }
+    }catch(error){
+      summary.failed++;
+      console.error("Issue #"+issue.number+": "+error.message);
+      if(/HTTP (?:401|403|429)\b/.test(error.message))break;
+    }
+  }
+  console.log("Issue lifecycle: "+JSON.stringify(summary));
+  if(summary.failed)process.exitCode=1;
+  return summary;
+}
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))await reconcileLifecycle();
