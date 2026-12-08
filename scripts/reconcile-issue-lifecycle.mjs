@@ -1,5 +1,6 @@
 // Trusted main only. Recover missed feedback; never approve or publish it.
 import {createHash} from "node:crypto";
+import {ensureCoreCapacity,isRateLimited,RateLimitDeferred} from "./lifecycle-api-capacity.mjs";
 import {execFileSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
@@ -165,7 +166,11 @@ function guidance(reason) {
 }
 async function github(method,path,token,body) {
   const response=await fetch("https://api.github.com/repos/"+REPO+"/"+path,{method,headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28",...(body===undefined?{}:{"Content-Type":"application/json"})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(25000)});
-  if(!response.ok)throw Error("GitHub "+method+" "+path+" HTTP "+response.status);
+  if(!response.ok){
+    const message=await response.text();
+    if(isRateLimited(response.status,response.headers,message))throw new RateLimitDeferred("GitHub throttled "+method+" "+path);
+    throw Error("GitHub "+method+" "+path+" HTTP "+response.status);
+  }
   return response.status===204?null:response.json();
 }
 async function pages(api,path) {
@@ -180,6 +185,7 @@ async function pages(api,path) {
 }
 export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITORY,token=process.env.GH_TOKEN,proposalToken=process.env.EPLUS_BOT_TOKEN,now=Date.now(),dryRun=process.env.DRY_RUN==="true"}={}) {
   if(repository!==REPO||!token)throw Error("Trusted repository and token required");
+  await ensureCoreCapacity(token);
   const api=(method,path,body)=>github(method,path,token,body);
   const roots=JSON.parse(readFileSync(new URL("../data/code-issues.json",import.meta.url),"utf8"));
   const catalog=withCanonicalIssueRefs(readCatalog(),roots);
@@ -279,6 +285,13 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
           !lastPrs.some(pr=>relevantPR(last,pr)))await api("PATCH","issues/"+issue.number,{state:"closed",state_reason:kind==="complete"?"completed":"not_planned"});
       }
     }catch(error){
+      // Proposal handlers use their own API wrappers; their 403 bodies include
+      // the GitHub message. Distinguish throttling from actual permissions.
+      if(error instanceof RateLimitDeferred || /HTTP 429|HTTP 403[sS]*(?:API rate limit exceeded|secondary rate limit|rate limit exceeded)/i.test(error.message)){
+        summary.deferred="rate-limit";
+        console.warn("::warning::Issue lifecycle deferred at #"+issue.number+": GitHub API capacity exhausted. Scheduled run will retry.");
+        break;
+      }
       summary.failed++;
       console.error("Issue #"+issue.number+": "+error.message);
       if(/HTTP (?:401|403|429)\b/.test(error.message))break;
@@ -288,4 +301,11 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
   if(summary.failed)process.exitCode=1;
   return summary;
 }
-if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))await reconcileLifecycle();
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+  try{await reconcileLifecycle();}
+  catch(error){
+    if(!(error instanceof RateLimitDeferred))throw error;
+    console.warn("::warning::Issue lifecycle deferred: "+error.message+". No additional mutations attempted. Scheduled run will retry.");
+    console.log("Issue lifecycle: "+JSON.stringify({deferred:"rate-limit",scanned:0,actions:0}));
+  }
+}
