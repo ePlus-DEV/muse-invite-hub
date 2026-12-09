@@ -362,3 +362,11 @@ test("Issue #14 owner comment is mapped and reviewed, never silently ignored",()
   assert.equal(proposal.data[0].reportedCapacity,30);
   assert.equal(proposal.data[0].feedbackIssueNumber,14);
 });
+
+
+test("anonymous Telegram envelope cannot create a catalog proposal under the service account",()=>{
+  const body=["<!-- muse-telegram-feedback-update:123456 -->","Code: DPNIHH","Result: Muse accepted my code","Source: Telegram community report (anonymous; not verified)","","A user reported this result through Telegram. This bot-authored comment","is for **maintainer review only**. It does not validate redemption,","verify ownership or update the published catalog automatically."].join("\n");
+  assert.equal(planCommentProposal(issue,member(body,{user:{login:"hoangsvit",id:11882322,type:"User"}}),[item]).outcome,"ignored");
+  assert.equal(planCommentProposal(issue,member(body.replace("Muse accepted my code","Muse rejected or could not redeem my code"),{user:{login:"hoangsvit",id:11882322,type:"User"}}),[item]).outcome,"ignored");
+  assert.equal(planCommentProposal(issue,member(worked,{user:{login:"hoangsvit",id:11882322,type:"User"}}),[item]).outcome,"proposal");
+});

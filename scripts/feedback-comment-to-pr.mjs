@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { planIssueChange } from "./issue-to-pr.mjs";
 import { MAX_INVITES_PER_CODE } from "./invite-quota-policy.mjs";
-import { feedbackCodeForIssue, hasForeignCodeReference } from "./reopen-code-feedback.mjs";
+import { feedbackCodeForIssue, hasForeignCodeReference, isAnonymousTelegramFeedback } from "./reopen-code-feedback.mjs";
 import { REPO, withCanonicalIssueRefs, issueCodes } from "./code-issue-map.mjs";
 import { listedPlatform } from "./source-platform.mjs";
 import { readCatalog, readCommittedCatalog, changedRecord } from "./catalog.mjs";
@@ -133,6 +133,7 @@ function narrativeOwnerCount(issue, comment, catalog, code, item) {
 
 // This parser never promotes an informal conversation into a verified report.
 export function planCommentProposal(issue, comment, catalog) {
+  if (isAnonymousTelegramFeedback(comment)) return {outcome:"ignored",reason:"Anonymous Telegram feedback is manual-review only."};
   if (!Array.isArray(catalog) || typeof comment?.body !== "string" ||
       comment.body.length > MAX_COMMENT || !comment.user?.login ||
       comment.user?.type === "Bot" || comment.user?.login.endsWith("[bot]") ||

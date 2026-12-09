@@ -136,3 +136,17 @@ test("capacity guard distinguishes exhausted core quota from forbidden access",a
   await assert.rejects(ensureCoreCapacity("test-token",async()=>new Response("Resource not accessible by integration",{status:403})),/GitHub rate_limit HTTP 403/);
   assert.equal((await ensureCoreCapacity("test-token",async()=>new Response(JSON.stringify(core(100))))).ready,true);
 });
+
+
+test("legacy Telegram-only reopening reconciles without losing anonymous reports or suppressing real feedback (#1428)",()=>{
+  const accepted={id:90,user:{login:"github-actions[bot]"},created_at:"2026-11-30T00:00:00Z",body:"<!-- muse-accepted-contribution -->"};
+  const anonymous={...comment,id:110,user:{login:"hoangsvit",id:11882322,type:"User"},body:["<!-- muse-telegram-feedback-update:123456 -->","Code: ABC123","Result: Muse accepted my code","Source: Telegram community report (anonymous; not verified)","","A user reported this result through Telegram. This bot-authored comment","is for **maintainer review only**. It does not validate redemption,","verify ownership or update the published catalog automatically."].join("\n")};
+  const reopened={id:111,user:{login:"github-actions[bot]"},created_at:date,body:"<!-- muse-code-feedback-reopened -->"};
+  const comments=[accepted,anonymous,reopened];
+  assert.equal(decide({comments}).kind,"complete");
+  assert.equal(decide({comments,live:[]}).kind,"pending-publication");
+  assert.equal(fingerprint(issue,comments),fingerprint(issue,[accepted,reopened]));
+  const humanReport={...comment,id:112,body:comment.body.replace("Remaining invites: 23","Remaining invites: 22")};
+  assert.deepEqual(decide({comments:[...comments,humanReport]}),{kind:"recover-comment",commentId:112});
+  assert.notEqual(fingerprint(issue,[...comments,{...anonymous,user:{login:"member",id:22,type:"User"}}]),fingerprint(issue,comments));
+});

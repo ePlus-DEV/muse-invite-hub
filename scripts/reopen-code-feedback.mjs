@@ -92,7 +92,18 @@ export function hasFeedbackIntent(body) {
     /(?:剩余|剩餘|用完|已满|失效|無效|兑换失败|兌換失敗|残り|期限切れ|利用でき|使え|còn lại|hết lượt|không dùng được|đã dùng|funcionou|falhou|restantes|esgotado|agotado|no funciona|verbleibend|abgelaufen|échoué|restant)/iu.test(text);
 }
 
+// Anonymous Telegram reports are preserved on the canonical Issue for manual
+// review. The service credential is not the identity of the reporting user.
+// Match the existing bot envelope AND an authorized GitHub author, not a
+// user-controlled marker alone. Ordinary maintainer comments stay actionable.
+export function isAnonymousTelegramFeedback(comment) {
+  if (!["hoangsvit","eplus-bot"].includes(comment?.user?.login) ||
+      typeof comment.body !== "string") return false;
+  return /^<!-- muse-telegram-feedback-update:\d+ -->\r?\nCode: [A-Z0-9]{6}\r?\nResult: (?:Muse accepted my code|Muse rejected or could not redeem my code)\r?\nSource: Telegram community report \(anonymous; not verified\)\r?\n\r?\nA user reported this result through Telegram\. This bot-authored comment\r?\nis for \*\*maintainer review only\*\*\. It does not validate redemption,\r?\nverify ownership or update the published catalog automatically\.\s*$/.test(comment.body);
+}
+
 export function shouldReopen(issue, comment, catalog) {
+  if (isAnonymousTelegramFeedback(comment)) return false;
   if (!comment || !Number.isSafeInteger(comment.id) ||
       !comment.body?.trim() || !comment.user?.login ||
       comment.user.type === "Bot" ||
@@ -138,6 +149,10 @@ export async function reopenOnFeedback({
   const comment = await api("GET", "issues/comments/" + commentId);
   if (comment.issue_url?.split("/").at(-1) !== String(issueNumber)) {
     return {outcome:"ignored",reason:"Comment does not belong to this Issue."};
+  }
+  if (isAnonymousTelegramFeedback(comment)) {
+    console.log("Anonymous Telegram report retained for manual review on Issue #" + issueNumber);
+    return {outcome:"ignored",reason:"Anonymous Telegram feedback; no automated lifecycle or catalog change."};
   }
   // Moderate only unmistakably unrelated referral promotions (single labelled
   // code + official Muse join URL, excluding the canonical Issue's code).

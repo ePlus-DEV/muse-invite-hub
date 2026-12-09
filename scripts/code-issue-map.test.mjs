@@ -429,3 +429,13 @@ test("quarantine does not swallow API failures, invalid inputs or write failures
   await assert.rejects(syncCodeIssueMap([seeded],async()=>[],async()=>{throw Error("HTTP 503");},opts),/HTTP 503/);
   await assert.rejects(syncCodeIssueMap([seeded,seeded],async()=>[],async()=>null,opts),/Invalid or duplicate/);
 });
+
+
+test("anonymous Telegram reports do not reopen a published canonical Issue",()=>{
+  const body=["<!-- muse-telegram-feedback-update:123456 -->","Code: IY56PP","Result: Muse accepted my code","Source: Telegram community report (anonymous; not verified)","","A user reported this result through Telegram. This bot-authored comment","is for **maintainer review only**. It does not validate redemption,","verify ownership or update the published catalog automatically."].join("\n");
+  const report={...regularComment,body,user:{login:"hoangsvit",type:"User"}};
+  assert.equal(shouldReopen(oldIssue,report,[contributor]),false);
+  assert.equal(shouldReopen(oldIssue,{...report,body:body.replace("Muse accepted my code","Muse rejected or could not redeem my code")},[contributor]),false);
+  assert.equal(shouldReopen(oldIssue,{...report,user:{login:"member",type:"User"}},[contributor]),true,"a copied marker cannot bypass ordinary feedback handling");
+  assert.equal(shouldReopen(oldIssue,{...report,body:"Code: IY56PP\nResult: Muse accepted my code"},[contributor]),true,"a genuine maintainer comment is still actionable");
+});
