@@ -12,7 +12,7 @@ import {planCommentProposal,proposeCommentDraft} from "./feedback-comment-to-pr.
 import {isRepeatedOwnerConfirmation} from "./owner-screen-confirmation.mjs";
 import {matchesPublishedQuota,sameQuota} from "./close-published-comment-counts.mjs";
 import {parseReviewableFeedback,readReviewedFeedback,addReviewedFeedback} from "./feedback-ledger.mjs";
-import {feedbackCodeForIssue,hasForeignCodeReference,hasFeedbackIntent,isNonActionableFeedback} from "./reopen-code-feedback.mjs";
+import {feedbackCodeForIssue,hasForeignCodeReference,hasFeedbackIntent,isNonActionableFeedback,isAnonymousTelegramFeedback} from "./reopen-code-feedback.mjs";
 
 const HOUR=3600000, DAY=24*HOUR;
 export const WAIT_DAYS=7;
@@ -20,7 +20,7 @@ const BOT=new Set(["github-actions[bot]","eplus-bot"]);
 const ORIGIN="https://muse.eplus.dev";
 const MARK="<!-- muse-lifecycle-wait:v1:";
 const COMPLETE="<!-- muse-lifecycle-complete:v1:";
-const human=c=>c?.user?.login && !BOT.has(c.user.login) && c.user.type!=="Bot" && !c.user.login.endsWith("[bot]");
+const human=c=>c?.user?.login && !BOT.has(c.user.login) && c.user.type!=="Bot" && !c.user.login.endsWith("[bot]") && !isAnonymousTelegramFeedback(c);
 const time=c=>Date.parse(c?.updated_at||c?.created_at||"");
 const sorted=cs=>[...cs].sort((a,b)=>time(a)-time(b)||a.id-b.id);
 export function fingerprint(issue,comments) {

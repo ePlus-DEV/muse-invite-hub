@@ -79,6 +79,8 @@ A `do-not-merge` label, `/automerge off` from @hoangsvit, Draft status, outstand
 
 The website uses `data/code-issues.json` to keep **one canonical GitHub Issue per published code**. A new form should be used for a new invite, not a duplicate feedback thread for an existing code.
 
+**Anonymous Telegram feedback:** bot-authored redemption reports are retained as comments on the canonical Issue for manual review, even when it is closed. They do not reopen a published Issue, generate an automatic status or feedback-ledger PR, or block completion of a separately reviewed report. The bot's GitHub identity is not the Telegram user's identity. Previously reopened Issues containing only these anonymous reports may be reconciled after live publication checks; the comments remain intact. Genuine GitHub feedback continues to use the normal review flow.
+
 ## 4. Existing-code feedback example
 
 ```mermaid

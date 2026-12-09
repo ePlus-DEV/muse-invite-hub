@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { readCatalog, recordPath } from "./catalog.mjs";
 import { issueCodes, originalIssueNumber } from "./code-issue-map.mjs";
-import { unrelatedReferralCode } from "./reopen-code-feedback.mjs";
+import { unrelatedReferralCode, isAnonymousTelegramFeedback } from "./reopen-code-feedback.mjs";
 
 import {parseConfirmedOwnerProse} from "./confirmed-owner-prose.mjs";
 import {confirmsOwnerScreen,isRepeatedOwnerConfirmation} from "./owner-screen-confirmation.mjs";
@@ -276,7 +276,7 @@ export async function closePublishedCommentCounts({
       let pendingFeedback=false;
       for (const row of comments) {
         if (row.id<=commentId || BOT_LOGINS.has(row.user?.login) ||
-            row.user?.type==="Bot" || !String(row.body||"").trim()) continue;
+            row.user?.type==="Bot" || isAnonymousTelegramFeedback(row) || !String(row.body||"").trim()) continue;
         // An earlier human-authored completion note for THIS reviewed PR is
         // not new feedback. This marker is specific and never general-purpose.
         if (row.user?.login==="hoangsvit" &&
