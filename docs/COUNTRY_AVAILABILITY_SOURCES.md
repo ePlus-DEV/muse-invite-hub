@@ -45,7 +45,7 @@ The maintainer supplied a screenshot of Wang's X launch announcement for Taiwan.
 
 ## Press-reported rollout
 
-No additional markets are classified as press-reported at this review.
+Hong Kong (HK) — press-reported rollout: [TechRitual](https://www.techritual.com/ai/news/hk-910488485/) reported on 10 December 2026 that Muse appeared in the Hong Kong App Store on 9 December and that local users reported successful access. No dedicated Meta launch announcement has been independently located. Hong Kong is tracked separately and excluded from the 38 verified countries and regions.
 
 ## No verified announcement
 

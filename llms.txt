@@ -25,6 +25,8 @@ Brazil launched on 3 December 2026 ([Meta Brazil](https://about.fb.com/br/news/2
 
 Taiwan (TW) and South Korea (KR) launched on 10 December 2026. [INSIDE](https://www.inside.com.tw/article/43131-meta-muse-taiwan-hands-on-free-cloud-computer-agent) reported Meta chief AI officer Alexandr Wang's announcement and successful registration and use in Taiwan. [Digital Today](https://www.digitaltoday.co.kr/en/view/137309/meta-muse-launches-in-south-korea-intensifying-ai-agent-race) reported Wang's Korea launch announcement and availability on Android, iOS and web. The announcements establish market rollout, not eligibility for every account.
 
+Hong Kong (HK) — press-reported rollout: [TechRitual](https://www.techritual.com/ai/news/hk-910488485/) reported on 10 December 2026 that Muse appeared in the Hong Kong App Store on 9 December and that local users reported successful access. No dedicated Meta launch announcement has been independently located. Hong Kong is tracked separately and excluded from the 38 verified countries and regions.
+
 ## Optional
 
 - [Sitemap](https://muse.eplus.dev/sitemap.xml): Lists Home, the country map and every published code-detail page (including unverified community reports); listing does not mean Muse has accepted any code.

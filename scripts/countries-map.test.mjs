@@ -195,3 +195,18 @@ test("Taiwan and South Korea are independently documented launches", () => {
   }
   assert.match(page, /<strong>38<\/strong><span>Countries and regions in rollout scope/);
 });
+
+test("Hong Kong is separately reported and excluded from verified totals", () => {
+  const source = "https://www.techritual.com/ai/news/hk-910488485/";
+  const detail = renderDetailPage({id:"hk",code:"DPNIHH",status:"unverified",addedAt:"2026-11-11",submittedBy:"hoangsvit"});
+  for (const view of [home, page, detail]) {
+    assert.ok(view.includes(source));
+    assert.ok(view.includes('datetime="2026-12-09"'));
+  }
+  assert.match(page, /class="country-card reported-card" data-code="HK"/);
+  assert.match(page, /data-select="HK"/);
+  assert.match(js, /label: "Hong Kong"/);
+  assert.ok(!expected.includes("HK"));
+  assert.match(page, /<strong>38<\/strong><span>Countries and regions in rollout scope/);
+  assert.match(home, /12 supported markets/);
+});
