@@ -341,6 +341,7 @@ test("Telegram contributions keep closed Issues distinct and require human sourc
     assert.equal(writes[0].title,"[Invite] NEW123");
     assert.match(writes[0].body,/### Invite code\n\nNEW123/);
     assert.match(writes[0].body,/### Code source\n\nTelegram \(community code shared through bot\)/);
+    assert.match(writes[0].body,/### Social post or profile URL \(optional\)\n\n_No response_/);
     assert.match(writes[0].body,/### Contributor checklist\n\n- \[x\]/);
     assert.match(writes[0].body,/### Notes \(optional\)\n\nSubmitted via Telegram by @alice_dev/);
     assert.match(writes[0].body,/Community report; public profile is not proof/);

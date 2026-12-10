@@ -91,7 +91,7 @@ test("public and preview build allow the llms.txt file safely", () => {
 });
 
 
-test("country availability panel lists fourteen supported markets with exact sources", () => {
+test("country availability panel lists twenty-three supported markets with exact sources", () => {
   const html = read("index.html");
   const expected = [
   {
@@ -173,6 +173,60 @@ test("country availability panel lists fourteen supported markets with exact sou
     "source": "https://x.com/Muse/status/2130847074552103313"
   },
   {
+    "code": "NO",
+    "country": "Norway",
+    "iso": "2026-12-10",
+    "source": "https://x.com/Muse/status/2130922773182923013"
+  },
+  {
+    "code": "IS",
+    "country": "Iceland",
+    "iso": "2026-12-10",
+    "source": "https://x.com/Muse/status/2130924056975478895"
+  },
+  {
+    "code": "LI",
+    "country": "Liechtenstein",
+    "iso": "2026-12-10",
+    "source": "https://x.com/Muse/status/2130924056975478895"
+  },
+  {
+    "code": "AE",
+    "country": "United Arab Emirates",
+    "iso": "2026-12-10",
+    "source": "https://x.com/Muse/status/2130922118519128415"
+  },
+  {
+    "code": "SA",
+    "country": "Saudi Arabia",
+    "iso": "2026-12-10",
+    "source": "https://x.com/Muse/status/2130922118519128415"
+  },
+  {
+    "code": "QA",
+    "country": "Qatar",
+    "iso": "2026-12-10",
+    "source": "https://x.com/Muse/status/2130922118519128415"
+  },
+  {
+    "code": "KW",
+    "country": "Kuwait",
+    "iso": "2026-12-10",
+    "source": "https://x.com/Muse/status/2130922118519128415"
+  },
+  {
+    "code": "OM",
+    "country": "Oman",
+    "iso": "2026-12-10",
+    "source": "https://x.com/Muse/status/2130922118519128415"
+  },
+  {
+    "code": "BH",
+    "country": "Bahrain",
+    "iso": "2026-12-10",
+    "source": "https://x.com/Muse/status/2130922118519128415"
+  },
+  {
     "code": "EU",
     "country": "European Union",
     "iso": "2026-12-07",
@@ -199,7 +253,7 @@ test("country availability panel lists fourteen supported markets with exact sou
   }
   assert.match(html, /Vietnam is not among these announced launch markets/);
   assert.match(html, /An invite code does not override geographic restrictions or guarantee signup or rewards/);
-  assert.match(html, /14 supported markets · Updated 10 Dec 2026/);
+  assert.match(html, /23 supported markets · Updated 10 Dec 2026/);
   assert.match(html, /As of <time datetime="2026-12-10">10 Dec 2026<\/time>/);
   assert.doesNotMatch(html, /FAQPage|guaranteed access|available everywhere/i);
 });
