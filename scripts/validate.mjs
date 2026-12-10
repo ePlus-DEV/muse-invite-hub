@@ -6,7 +6,7 @@ import { readCatalog } from "./catalog.mjs";
 import { MAX_INVITES_PER_CODE, displayQuota } from "./invite-quota-policy.mjs";
 
 const statuses = new Set(["unverified", "reported-working", "reported-not-working"]);
-const allowedKeys = new Set(["id", "code", "status", "addedAt", "submittedBy", "note", "sourceUrl", "checkedAt", "reportedUses", "reportedCapacity", "reportedRemaining", "usageReportedAt", "quotaUpdateCount", "submittedById", "featured", "ownerConfirmed", "feedbackIssueNumber", "quotaDisplay"]);
+const allowedKeys = new Set(["id", "code", "status", "addedAt", "submittedBy", "note", "sourceUrl", "checkedAt", "reportedUses", "reportedCapacity", "reportedRemaining", "usageReportedAt", "quotaUpdateCount", "submittedById", "featured", "ownerConfirmed", "feedbackIssueNumber", "quotaDisplay", "reporterOnly"]);
 
 function validDate(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -58,6 +58,7 @@ export function validateCatalog(data) {
             group.some(other => !groupedCode(other,issueNo) ||
               other.submittedBy !== item.submittedBy ||
               other.submittedById !== item.submittedById ||
+              other.reporterOnly !== item.reporterOnly ||
               other.sourceUrl !== item.sourceUrl))) {
           errors.push(at + ": duplicate feedback Issue #"+issueNo+".");
         } else if (group.length >= 10) {
@@ -80,6 +81,11 @@ export function validateCatalog(data) {
     const fullPresent = item.reportedUses !== undefined || item.reportedCapacity !== undefined;
     const remainingPresent = item.reportedRemaining !== undefined;
     const usagePresent = fullPresent || remainingPresent || item.usageReportedAt !== undefined;
+    if (item.reporterOnly !== undefined && typeof item.reporterOnly !== "boolean") errors.push(at + ": reporterOnly must be a boolean.");
+    if (item.reporterOnly === true && (!item.submittedBy || item.submittedById !== undefined ||
+        item.sourceUrl !== undefined || item.ownerConfirmed === true || usagePresent || item.featured === true)) {
+      errors.push(at + ": reporter-only attribution cannot establish ownership, quota or social source.");
+    }
     if (usagePresent) {
       if (!validDate(item.usageReportedAt)) errors.push(at + ": usageReportedAt must be YYYY-MM-DD when usage data exists.");
       if (fullPresent && remainingPresent) errors.push(at + ": use either full counts or remaining-only, not both.");

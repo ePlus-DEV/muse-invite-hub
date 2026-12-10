@@ -9,7 +9,7 @@ body:
 
         **Prefer Telegram?** [Open @muse_invite_hub_bot](https://t.me/muse_invite_hub_bot) to submit a code or report feedback without GitHub sign-in.
 
-        Using GitHub? Share 1–10 codes (6 letters or digits each). For a code found on Threads or X, include its original public post link. For Facebook, any safe HTTPS Facebook source reference is accepted; prefer the original post. Issues are public. Share only codes you are allowed to publish; never include passwords, OTPs or private data.
+        Using GitHub? Share 1–10 codes (6 letters or digits each). For a code found on social media, prefer the original public post link when available. Without a usable reference, your GitHub profile is credited as reporter only and a maintainer reviews the submission. Issues are public. Share only codes you are allowed to publish; never include passwords, OTPs or private data.
   - type: textarea
     id: invite_code
     attributes:
@@ -34,8 +34,8 @@ body:
   - type: input
     id: social_url
     attributes:
-      label: Social post or profile URL (required for Threads, X or Facebook)
-      description: "Prefer the original public post. Facebook group, share, profile and other Facebook link formats are accepted for review."
+      label: Social post or profile URL (optional)
+      description: "Prefer the original public post. Leave blank if unavailable. Missing, invalid or mismatched references fall back to GitHub reporter attribution for review, not verified ownership."
       placeholder: "https://x.com/username/status/123456789..."
     validations:
       required: false
