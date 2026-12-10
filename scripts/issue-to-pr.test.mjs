@@ -551,11 +551,11 @@ test("public Threads post creates only an unverified attributed draft, not a Git
 
 test("profile-only or malformed Threads sources and false source selections need review", () => {
   const base=updatedShare("Threads (public code I found)","https://www.threads.com/@baijiling2");
-  assert.equal(planIssueChange(issue(67,"[Invite]",base),[item]).outcome,"needs-review");
+  assert.equal(planIssueChange(issue(67,"[Invite]",base),[item]).data.find(x=>x.code==="18I70N").reporterOnly,true);
   const invalid=updatedShare("Threads (public code I found)","https://threads.com.evil.example/@baijiling2/post/x");
-  assert.equal(planIssueChange(issue(67,"[Invite]",invalid),[item]).outcome,"needs-review");
+  assert.equal(planIssueChange(issue(67,"[Invite]",invalid),[item]).data.find(x=>x.code==="18I70N").reporterOnly,true);
   const foreign=updatedShare("GitHub (my own code)","https://www.threads.com/@baijiling2/post/abc");
-  assert.equal(planIssueChange(issue(67,"[Invite]",foreign),[item]).outcome,"needs-review");
+  assert.equal(planIssueChange(issue(67,"[Invite]",foreign),[item]).data.find(x=>x.code==="18I70N").reporterOnly,true);
   const unknown=updatedShare("Discord (my own code)");
   assert.equal(planIssueChange(issue(67,"[Invite]",unknown),[item]).outcome,"needs-review");
   const legacy=share.replace("PNSMZZ","18I70N")
@@ -777,8 +777,8 @@ test("all-listed multi-code reports resolve as duplicates, mixed batches remain 
 test("reject wrong social source, profile-only links and third-party quota claims", () => {
   const link = "https://x.com/sameperson/status/1234567890";
   const xBody = updatedShare("X (Twitter) (public code I found)",link);
-  assert.equal(planIssueChange(issue(86,"[Invite]",xBody.replace(link,"https://x.com/sameperson")),[item]).outcome,"needs-review");
-  assert.equal(planIssueChange(issue(87,"[Invite]",xBody.replace(link,"https://www.facebook.com/sameperson/posts/pfbid12345")),[item]).outcome,"needs-review");
+  assert.equal(planIssueChange(issue(86,"[Invite]",xBody.replace(link,"https://x.com/sameperson")),[item]).data.find(x=>x.code==="18I70N").reporterOnly,true);
+  assert.equal(planIssueChange(issue(87,"[Invite]",xBody.replace(link,"https://www.facebook.com/sameperson/posts/pfbid12345")),[item]).data.find(x=>x.code==="18I70N").reporterOnly,true);
   assert.equal(planIssueChange(issue(88,"[Invite]",updatedShare("X (Twitter) (public code I found)",link,true)),[item]).outcome,"needs-review");
   assert.equal(planIssueChange(issue(89,"[Invite]",updatedShare("Facebook (public code I found)","https://www.facebook.com/share/p/example")),[item]).outcome,"proposal");
 });
@@ -1011,7 +1011,7 @@ test("GitHub-own social URL still cannot be smuggled as an absence statement", (
     "Found on Threads without a URL", "https://www.threads.com/@user/post/123"
   ]) {
     const input=updatedShare("GitHub (my own code)",description);
-    assert.equal(planIssueChange(issue(209, "[Invite]", input),[item]).outcome, "needs-review");
+    assert.equal(planIssueChange(issue(209, "[Invite]", input),[item]).data.find(x=>x.code==="18I70N").reporterOnly,true);
   }
   const invalidQuota=updatedShare("GitHub (my own code)").replace(
     "### Invite limit (optional; self-reported)\n\n_No response_",
@@ -1062,4 +1062,39 @@ test("canonical issue reopened after publication remains available for feedback 
   assert.equal(await wasIssueReopened(922, "test", request), true);
   assert.deepEqual(requests, ["issues/922/events?per_page=100&page=1", "issues/922/events?per_page=100&page=2"]);
   assert.equal(await wasIssueReopened(922, "test", async () => [{event: "labeled"}]), false);
+});
+
+test("Issue #1635: literal No response and optional heading preserve GitHub submission",()=>{
+  for (const placeholder of ["No response","_No response_","N/A",""]) {
+    for (const optional of [false,true]) {
+      let body=updatedShare("GitHub (my own code)",placeholder).replace("18I70N","FMIU9L")
+        .replace("### Remaining invites (optional; self-reported)\n\n_No response_","### Remaining invites (optional; self-reported)\n\n30");
+      if(optional)body=body.replace("Social post or profile URL (required for Threads, X or Facebook)","Social post or profile URL (optional)");
+      const source=issue(1635,"[Invite] FMIU9L",body,"kumanamu");
+      const result=planIssueChange(source,[item]);
+      const record=result.data.find(x=>x.code==="FMIU9L");
+      assert.equal(result.outcome,"proposal");
+      assert.equal(record.submittedBy,"kumanamu");
+      assert.equal(record.reportedRemaining,30);
+      assert.equal(record.reporterOnly,undefined);
+      assert.equal(isAutoPublishableNewGithubInvite(source,result),true);
+      assert.deepEqual(validateCatalog(result.data),[]);
+    }
+  }
+});
+test("missing or invalid public source credits reporter without owner quota or auto-publish",()=>{
+  for(const [platform,url] of [["Threads (public code I found)","No response"],["X (Twitter) (public code I found)","https://evil.example/post"],["Facebook (public code I found)","N/A"]]){
+    const source=issue(1635,"[Invite]",updatedShare(platform,url,true),"reporter");
+    const result=planIssueChange(source,[item]);
+    assert.equal(result.outcome,"proposal");
+    const entry=result.data.find(x=>x.code==="18I70N");
+    assert.equal(entry.reporterOnly,true);
+    assert.equal(entry.submittedBy,"reporter");
+    for(const key of ["sourceUrl","submittedById","reportedRemaining","reportedCapacity","reportedUses"]) assert.equal(entry[key],undefined,key);
+    assert.equal(isAutoPublishableNewGithubInvite(source,result),false);
+    assert.equal(isAutoPublishableNewSocialInvite(source,result),false);
+    assert.deepEqual(validateCatalog(result.data),[]);
+    assert.equal(planIssueChange(source,result.data).outcome,"already-published");
+    assert.equal(planIssueChange(issue(1636,"[Count update]",count().replace("DPNIHH","18I70N"),"reporter"),result.data).outcome,"needs-review");
+  }
 });

@@ -42,6 +42,7 @@ function narrativeOwnerCount(issue, comment, catalog, code, item) {
   const review = reason => ({outcome:"needs-review",kind:"count",code,reason});
   if (header[1].toUpperCase() !== code) return review("Owner count header does not match the canonical Issue code.");
   if (listedPlatform(item) !== "GitHub") return review("Social-source ownership cannot be established from a GitHub comment.");
+  if (item.reporterOnly === true || /GitHub reporter is not a verified code owner/.test(item.note || "")) return review("Reporter-only attribution cannot authorize owner quota.");
   const sameOwner = Number.isSafeInteger(item.submittedById)
     ? item.submittedById === comment.user?.id
     : Boolean(item.submittedBy) && item.submittedBy.toLowerCase() === comment.user.login.toLowerCase();
