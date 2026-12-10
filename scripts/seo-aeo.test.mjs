@@ -91,18 +91,93 @@ test("public and preview build allow the llms.txt file safely", () => {
 });
 
 
-test("country availability panel lists eight supported markets with exact sources", () => {
+test("country availability panel lists twelve supported markets with exact sources", () => {
   const html = read("index.html");
-  const expected = [{"code":"US","country":"United States","iso":"2026-09-08","source":"https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/"},{"code":"CA","country":"Canada","iso":"2026-09-29","source":"https://about.fb.com/news/2026/09/introducing-muse-small-business/"},{"code":"JP","country":"Japan","iso":"2026-10-23","source":"https://about.fb.com/ja/news/2026/10/muse-personal-ai-agent-launches-in-japan/"},{"code":"SG","country":"Singapore","iso":"2026-10-27","source":"https://about.fb.com/news/2026/10/muse-is-now-available-in-singapore-the-worlds-first-personal-ai-agent-built-for-everyone/"},{"code":"MX","country":"Mexico","iso":"2026-11-05","source":"https://about.fb.com/ltam/news/2026/09/presentamos-muse-el-primer-agente-de-ia-personal-del-mundo-creado-para-todos/"},{"code":"AU","country":"Australia","iso":"2026-11-17","source":"https://about.fb.com/news/2026/11/muse-is-now-available-in-australia/"},{"code":"GB","country":"United Kingdom","iso":"2026-11-24","source":"https://www.thesun.co.uk/tech/41117674/meta-muse-uk-ai-agent-app/"},{"code":"EU","country":"European Union","iso":"2026-12-07","source":"https://www.reuters.com/technology/meta-launches-muse-ai-agent-eu-2026-12-07/"}];
+  const expected = [
+  {
+    "code": "US",
+    "country": "United States",
+    "iso": "2026-09-08",
+    "source": "https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/"
+  },
+  {
+    "code": "CA",
+    "country": "Canada",
+    "iso": "2026-09-29",
+    "source": "https://about.fb.com/news/2026/09/introducing-muse-small-business/"
+  },
+  {
+    "code": "JP",
+    "country": "Japan",
+    "iso": "2026-10-23",
+    "source": "https://about.fb.com/ja/news/2026/10/muse-personal-ai-agent-launches-in-japan/"
+  },
+  {
+    "code": "SG",
+    "country": "Singapore",
+    "iso": "2026-10-27",
+    "source": "https://about.fb.com/news/2026/10/muse-is-now-available-in-singapore-the-worlds-first-personal-ai-agent-built-for-everyone/"
+  },
+  {
+    "code": "MX",
+    "country": "Mexico",
+    "iso": "2026-11-05",
+    "source": "https://about.fb.com/ltam/news/2026/09/presentamos-muse-el-primer-agente-de-ia-personal-del-mundo-creado-para-todos/"
+  },
+  {
+    "code": "AU",
+    "country": "Australia",
+    "iso": "2026-11-17",
+    "source": "https://about.fb.com/news/2026/11/muse-is-now-available-in-australia/"
+  },
+  {
+    "code": "GB",
+    "country": "United Kingdom",
+    "iso": "2026-11-24",
+    "source": "https://www.thesun.co.uk/tech/41117674/meta-muse-uk-ai-agent-app/"
+  },
+  {
+    "code": "BR",
+    "country": "Brazil",
+    "iso": "2026-12-03",
+    "source": "https://about.fb.com/br/news/2026/12/muse-o-agente-pessoal-de-ia-da-meta-chega-ao-brasil/"
+  },
+  {
+    "code": "CH",
+    "country": "Switzerland",
+    "iso": "2026-12-07",
+    "source": "https://en.hespress.com/150703-metas-muse-launches-in-eu.html"
+  },
+  {
+    "code": "TW",
+    "country": "Taiwan",
+    "iso": "2026-12-10",
+    "source": "https://www.inside.com.tw/article/43131-meta-muse-taiwan-hands-on-free-cloud-computer-agent"
+  },
+  {
+    "code": "KR",
+    "country": "South Korea",
+    "iso": "2026-12-10",
+    "source": "https://www.digitaltoday.co.kr/en/view/137309/meta-muse-launches-in-south-korea-intensifying-ai-agent-race"
+  },
+  {
+    "code": "EU",
+    "country": "European Union",
+    "iso": "2026-12-07",
+    "source": "https://www.reuters.com/technology/meta-launches-muse-ai-agent-eu-2026-12-07/"
+  }
+];
   assert.match(html, /<section class="availability-section" id="availability"/);
   assert.match(html, /Where is Muse available\?/);
-  assert.match(html, /8 supported markets/);
+  assert.match(html, new RegExp(expected.length + " supported markets"));
   const listed = [...html.matchAll(/<li data-country="([A-Z]{2})">/g)].map(match => match[1]);
   assert.deepEqual(listed, expected.map(entry => entry.code));
   for (const item of expected) {
-    assert.ok(html.includes(item.country));
-    assert.ok(html.includes('datetime="' + item.iso + '"'));
-    assert.ok(html.includes('href="' + item.source + '"'));
+    const row = html.match(new RegExp('<li data-country="' + item.code + '">[\\s\\S]*?</li>'))?.[0];
+    assert.ok(row, "Missing row for " + item.code);
+    assert.ok(row.includes(item.country));
+    assert.ok(row.includes('datetime="' + item.iso + '"'));
+    assert.ok(row.includes('href="' + item.source + '"'));
     const flagPath = "assets/flags/" + item.code.toLowerCase() + ".svg";
     assert.equal(html.split('src="./' + flagPath + '"').length - 1, 2,
       "Country flag should appear in the heading and its market row");
@@ -112,7 +187,7 @@ test("country availability panel lists eight supported markets with exact source
   }
   assert.match(html, /Vietnam is not among these announced launch markets/);
   assert.match(html, /An invite code does not override geographic restrictions or guarantee signup or rewards/);
-  assert.match(html, /8 supported markets · Updated 7 Dec 2026/);
-  assert.match(html, /As of <time datetime="2026-12-07">7 Dec 2026<\/time>/);
+  assert.match(html, /12 supported markets · Updated 10 Dec 2026/);
+  assert.match(html, /As of <time datetime="2026-12-10">10 Dec 2026<\/time>/);
   assert.doesNotMatch(html, /FAQPage|guaranteed access|available everywhere/i);
 });
