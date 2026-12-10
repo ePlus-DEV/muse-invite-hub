@@ -1,10 +1,10 @@
 # Muse country availability — source audit
 
-Last checked: **7 December 2026** (Asia/Ho_Chi_Minh).
+Last checked: **10 December 2026** (Asia/Ho_Chi_Minh).
 
 This file records **publicly announced Muse rollout markets**. It is not a live signup, waitlist, account-region, invite-redemption or token-reward eligibility checker. A country not yet announced is not necessarily blocked.
 
-## Supported rollout entries (8: seven countries + EU)
+## Supported rollout entries (10: nine countries + EU)
 
 | Country | ISO 3166-1 alpha-2 | Date supported by the source | Rollout source |
 | --- | --- | --- | --- |
@@ -16,11 +16,13 @@ This file records **publicly announced Muse rollout markets**. It is not a live 
 | Australia | AU | 17 November 2026 | [Meta Australia launch](https://about.fb.com/news/2026/11/muse-is-now-available-in-australia/) |
 | United Kingdom | GB | 24 November 2026 | [The Sun — Meta executive interview](https://www.thesun.co.uk/tech/41117674/meta-muse-uk-ai-agent-app/) |
 
+| Brazil | BR | 3 December 2026 | [Meta Brazil](https://about.fb.com/br/news/2026/12/muse-o-agente-pessoal-de-ia-da-meta-chega-ao-brasil/) |
+| Switzerland | CH | 7 December 2026 | [AFP — Meta statement](https://en.hespress.com/150703-metas-muse-launches-in-eu.html) · [Swiss coverage](https://www.watson.ch/digital/datenschutz/223230983-meta-bringt-persoenlichen-ki-assistenten-muse-in-die-schweiz) |
 | European Union (regional scope) | EU | 7 December 2026 | [Reuters — Meta confirmation](https://www.reuters.com/technology/meta-launches-muse-ai-agent-eu-2026-12-07/) |
 
 ## EU launch evidence — 7 December 2026
 
-EU-wide rollout confirmed by Meta to Reuters on 7 December 2026 for adults (18+) on iOS, Android and muse.ai. The 27 member states are Austria, Belgium, Bulgaria, Croatia, Cyprus, Czechia, Denmark, Estonia, Finland, France, Germany, Greece, Hungary, Ireland, Italy, Latvia, Lithuania, Luxembourg, Malta, Netherlands, Poland, Portugal, Romania, Slovakia, Slovenia, Spain and Sweden. This is regional launch evidence, not individual country or account testing. Non-EU European countries are not implied. [Official EU member list](https://european-union.europa.eu/principles-countries-history/eu-countries_en) · [MacRumors](https://www.macrumors.com/2026/12/07/meta-muse-ai-agent-ios-app-eu/). The EU is shown as one regional entry covering 27 members, with 34 countries in total rollout scope. Small countries without polygons at Natural Earth 1:110m remain represented in the static member list.
+EU-wide rollout confirmed by Meta to Reuters on 7 December 2026 for adults (18+) on iOS, Android and muse.ai. The 27 member states are Austria, Belgium, Bulgaria, Croatia, Cyprus, Czechia, Denmark, Estonia, Finland, France, Germany, Greece, Hungary, Ireland, Italy, Latvia, Lithuania, Luxembourg, Malta, Netherlands, Poland, Portugal, Romania, Slovakia, Slovenia, Spain and Sweden. This is regional launch evidence, not individual country or account testing. Non-EU European countries are not implied. [Official EU member list](https://european-union.europa.eu/principles-countries-history/eu-countries_en) · [MacRumors](https://www.macrumors.com/2026/12/07/meta-muse-ai-agent-ios-app-eu/). The EU is shown as one regional entry covering 27 members, with 36 countries in total rollout scope. Small countries without polygons at Natural Earth 1:110m remain represented in the static member list.
 
 ## UK launch evidence — 24 November 2026
 
@@ -28,9 +30,14 @@ EU-wide rollout confirmed by Meta to Reuters on 7 December 2026 for adults (18+)
 - [Muse on Threads](https://www.threads.com/@muse/post/DgHSJbukY4c) is the direct @muse post URL supplied by the maintainer. Its body could not be independently retrieved; the supported status rests on the independently accessible launch evidence above, not an assumed quote from this post.
 - The UK is the seventh supported rollout market and uses the same blue map status as the other six. A dedicated Newsroom article was not located at review time. Individual eligibility remains unverified.
 
+## Brazil and Switzerland launch evidence
+
+- Brazil (BR): [Meta Brazil](https://about.fb.com/br/news/2026/12/muse-o-agente-pessoal-de-ia-da-meta-chega-ao-brasil/) announced availability on 3 December 2026, corroborating [UOL](https://www.uol.com.br/tilt/noticias/redacao/2026/12/03/meta-muse-brasil.ghtm). The previous press-reported status is superseded.
+- Switzerland (CH): [AFP](https://en.hespress.com/150703-metas-muse-launches-in-eu.html) reported Meta's statement of availability in Switzerland on 7 December 2026, independently corroborated by [Swiss agency coverage](https://www.watson.ch/digital/datenschutz/223230983-meta-bringt-persoenlichen-ki-assistenten-muse-in-die-schweiz). This is a separate country entry, not part of the 27 EU members.
+
 ## Press-reported rollout
 
-Brazil (BR) · On 3 December 2026, [UOL](https://www.uol.com.br/tilt/noticias/redacao/2026/12/03/meta-muse-brasil.ghtm) reported that Muse began rolling out in Brazil on the web and in the app. Brazil is marked as press-reported pending corroboration.
+No additional launched markets currently meet this category. [ETNews](https://en.etnews.com/20261203200001) reported a possible South Korea launch in December; this is a future plan, not rollout evidence.
 
 ## No verified announcement
 
@@ -41,7 +48,7 @@ Brazil (BR) · On 3 December 2026, [UOL](https://www.uol.com.br/tilt/noticias/re
 
 1. Check the [official Meta Muse newsroom feed](https://about.fb.com/news/tag/muse/) and regional Meta newsroom posts for a new country-specific launch, not a generic product announcement, rumor, app-store presence or user anecdote.
 2. Include a supported market when an official Meta/Muse announcement or multiple credible contemporaneous reports with attributable Meta statements establish actual rollout. Record the precise evidence type and date. Never treat future plans as a launch.
-3. Keep the eight supported rollout entries and their source links synchronized across `index.html`, `countries/index.html`, generated detail disclosures from `scripts/site-pages.mjs`, `README.md`, `llms.txt` and `docs/PROJECT_GUIDE.md`. Update count, flags, map behavior and relevant tests if a new country is added.
+3. Keep the ten supported rollout entries and their source links synchronized across `index.html`, `countries/index.html`, generated detail disclosures from `scripts/site-pages.mjs`, `README.md`, `llms.txt` and `docs/PROJECT_GUIDE.md`. Update count, flags, map behavior and relevant tests if a new country is added.
 4. Keep confirmed, press-reported and speculative countries visually and textually distinct, and keep an explicit **last checked** date. The date reflects source review, **not** a new launch or live Muse verification.
 5. Run `node --test scripts/countries-map.test.mjs scripts/market-layout.test.mjs` and the repository pre-deploy test suite before merging.
 
