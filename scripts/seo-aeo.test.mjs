@@ -91,7 +91,7 @@ test("public and preview build allow the llms.txt file safely", () => {
 });
 
 
-test("country availability panel lists twelve supported markets with exact sources", () => {
+test("country availability panel lists fourteen supported markets with exact sources", () => {
   const html = read("index.html");
   const expected = [
   {
@@ -152,13 +152,25 @@ test("country availability panel lists twelve supported markets with exact sourc
     "code": "TW",
     "country": "Taiwan",
     "iso": "2026-12-10",
-    "source": "https://www.inside.com.tw/article/43131-meta-muse-taiwan-hands-on-free-cloud-computer-agent"
+    "source": "https://x.com/Muse/status/2130781897156403306"
   },
   {
     "code": "KR",
     "country": "South Korea",
     "iso": "2026-12-10",
-    "source": "https://www.digitaltoday.co.kr/en/view/137309/meta-muse-launches-in-south-korea-intensifying-ai-agent-race"
+    "source": "https://x.com/Muse/status/2130780735736807506"
+  },
+  {
+    "code": "NZ",
+    "country": "New Zealand",
+    "iso": "2026-12-10",
+    "source": "https://x.com/Muse/status/2130783056785232035"
+  },
+  {
+    "code": "HK",
+    "country": "Hong Kong",
+    "iso": "2026-12-10",
+    "source": "https://x.com/Muse/status/2130847074552103313"
   },
   {
     "code": "EU",
@@ -187,7 +199,7 @@ test("country availability panel lists twelve supported markets with exact sourc
   }
   assert.match(html, /Vietnam is not among these announced launch markets/);
   assert.match(html, /An invite code does not override geographic restrictions or guarantee signup or rewards/);
-  assert.match(html, /12 supported markets · Updated 10 Dec 2026/);
+  assert.match(html, /14 supported markets · Updated 10 Dec 2026/);
   assert.match(html, /As of <time datetime="2026-12-10">10 Dec 2026<\/time>/);
   assert.doesNotMatch(html, /FAQPage|guaranteed access|available everywhere/i);
 });
