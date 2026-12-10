@@ -197,6 +197,18 @@ export function getMaintainerAuthorization({headSha,comments=[],reviews=[]}) {
 // checklist summary, patch text, or bot marker alone.
 // A closed source cannot authorize a new automated submission, even with
 // a previously cached validation or maintainer approval.
+// A source may disappear between any two reads. A 404 does not prove deletion;
+// fail closed for this candidate but do not stop unrelated queue entries.
+export async function readMergeSourceIssue(read, onUnavailable = () => {}) {
+  try {
+    return await read();
+  } catch (error) {
+    if (error?.status !== 404 && error?.status !== 410) throw error;
+    onUnavailable(error.status);
+    return null;
+  }
+}
+
 export function sourceIssueAllowsMerge(issue) {
   return issue?.state === "open" && !issue.pull_request &&
     !/^\s*\[withdrawn\]/i.test(String(issue.title || ""));
