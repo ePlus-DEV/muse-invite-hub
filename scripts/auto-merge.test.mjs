@@ -7,7 +7,7 @@ import {
   AUTO_MERGE_MAINTAINER, AUTO_MERGE_BLOCK_LABEL,
   getMaintainerAuthorization, ciHasPassed, autoMergeDecision,
   qualifiesForDefaultAutoMerge, AUTO_MERGE_DEFAULT_AUTHOR, AUTO_MERGE_MAX_DOC_FILES, verifyNewGithubInvitePR, verifyNewSocialInvitePR, verifyNewTelegramInvitePR, needsEplusBotReview,
-  isTransientMergeError, confirmedMergeAfterError, shouldDispatchPagesRecovery, dispatchBotValidation, updateBranchWithBotToken, awaitMergeability, orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, canReuseInviteValidation, sourceIssueAllowsMerge
+  isTransientMergeError, confirmedMergeAfterError, shouldDispatchPagesRecovery, dispatchBotValidation, updateBranchWithBotToken, awaitMergeability, orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, canReuseInviteValidation, sourceIssueAllowsMerge, readMergeSourceIssue
 } from "./auto-merge.mjs";
 
 const HEAD="a".repeat(40);
@@ -760,4 +760,30 @@ test("cached exact-head CI can only cross independent append-only invite additio
   }
   const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
   assert.equal(workflow.split("if (!sourceIssueAllowsMerge(source))").length-1,2);
+});
+
+test("missing source issue skips only that candidate, including a 404 race before review or merge", async () => {
+  const unavailable = [];
+  const accepted = [];
+  for (const [number, status] of [[1613,404],[1614,410],[1615,200]]) {
+    const issue = await readMergeSourceIssue(async () => {
+      if (status !== 200) throw Object.assign(new Error("Not Found"), {status});
+      return {...newCodeIssue(),number};
+    }, code => unavailable.push([number,code]));
+    if (!sourceIssueAllowsMerge(issue)) continue;
+    accepted.push(issue.number);
+  }
+  assert.deepEqual(unavailable, [[1613,404],[1614,410]]);
+  assert.deepEqual(accepted, [1615]);
+  for (const status of [401,403,429,500,502]) {
+    await assert.rejects(readMergeSourceIssue(async () => {
+      throw Object.assign(new Error("API failure"), {status});
+    }), error => error.status === status);
+  }
+  await assert.rejects(readMergeSourceIssue(async () => {
+    throw Error("Merge queue API budget exhausted");
+  }), /Merge queue API budget exhausted/);
+  const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
+  assert.equal((workflow.match(/await readSourceIssue\(/g)||[]).length,5);
+  assert.equal((workflow.match(/github\.rest\.issues\.get\(/g)||[]).length,1);
 });
