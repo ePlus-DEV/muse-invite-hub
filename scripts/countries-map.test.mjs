@@ -228,3 +228,23 @@ test("Nine new markets use official Muse posts and count separately from EU27",(
   assert.match(page,/<strong>49<\/strong><span>Countries and regions in rollout scope/);
   assert.match(home,/23 supported markets/);
 });
+
+test("map dashboard provides responsive controls and preserves source-linked static listings",()=>{
+  for(const id of ["map-controls","inspector-name","inspector-date","inspector-source","inspector-list-link","market-search","market-search-clear","market-search-count","market-search-empty"])
+    assert.equal((page.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
+  for(const region of ["world","americas","europe","middle-east","asia","oceania"])
+    assert.ok(page.includes('data-region="'+region+'"'),region);
+  for(const action of ["in","out","reset"]) assert.ok(page.includes('data-map-zoom="'+action+'"'),action);
+  assert.match(js,/function setViewport\(/);
+  assert.match(js,/function zoomBy\(/);
+  assert.match(js,/function updateInspector\(/);
+  assert.match(js,/function filterMarkets\(/);
+  assert.ok(js.includes('["AE", "SA", "QA", "KW", "OM", "BH"].includes(code) ? "middle-east"'));
+  assert.ok(js.includes('card.hidden = !visible'));
+  assert.match(css,/\.country-card\[hidden\]/);
+  assert.match(css,/\.map-dashboard\{display:grid/);
+  assert.match(css,/\.map-dashboard\{display:block/);
+  assert.match(css,/\.map-marker-text\{display:none/);
+  const codes=[...page.matchAll(/<article class="country-card(?: is-selected)?" data-code="([A-Z]{2})"/g)].map(x=>x[1]);
+  assert.deepEqual(codes,expected);
+});

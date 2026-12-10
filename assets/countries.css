@@ -142,3 +142,78 @@
   .country-reported-detail{padding-inline:14px}
   .country-reported-sources{padding-inline:14px}
 }
+
+/* Refined rollout dashboard: source-linked inspector, compact interactive map,
+   responsive search and low-noise labels. Existing static listings remain intact. */
+.map-panel{border-radius:24px;box-shadow:0 16px 44px #152b4b0d}
+.map-panel-head{align-items:flex-start;flex-wrap:wrap;padding:22px 24px 16px}
+.map-zoom{flex-wrap:wrap;max-width:100%;background:#f1f5f9;padding:4px}
+.map-zoom button{white-space:nowrap;min-height:34px;padding:7px 10px}
+.map-dashboard{display:grid;grid-template-columns:minmax(0,1fr) 250px;align-items:stretch;border-top:1px solid #e6edf5}
+.map-visual{isolation:isolate;min-width:0;overflow:hidden;background:#eef5fc}
+.map-visual svg{width:100%;min-height:320px;max-width:100%;aspect-ratio:2/1;touch-action:pan-y;cursor:grab}
+.map-visual svg.is-dragging,.map-visual svg.is-dragging *{cursor:grabbing}
+.map-ocean{fill:#edf5fc}
+.map-gridline{stroke:#ceddea;stroke-dasharray:2 9;opacity:.65}
+.map-land{fill:#d9e4ee;stroke:#f9fcff;stroke-width:.85}
+.map-land-confirmed{fill:#71a9f3;stroke:#f5faff}
+.map-land-confirmed:hover,.map-land-confirmed.is-focused{fill:#276bd5}
+.map-marker-halo{r:7;fill:#fff;stroke-width:1.6}
+.map-marker-pin{r:3.4;fill:#1765d1}
+.map-marker-text{display:none;font-size:13px;stroke:#f5faff;stroke-width:3px}
+.map-marker.is-selected .map-marker-text,.map-marker:hover .map-marker-text,.map-marker:focus-visible .map-marker-text{display:block}
+.map-marker.is-selected .map-marker-halo{r:9;stroke-width:2.8}
+.map-marker.is-selected .map-marker-pin{r:4.5;fill:#1c67d4;stroke:#fff;stroke-width:1.5}
+.map-controls{position:absolute;right:14px;bottom:14px;display:grid;gap:1px;padding:3px;border:1px solid #cbd9e8;border-radius:12px;background:#fff;box-shadow:0 5px 18px #1939591a}
+.map-controls button{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:8px;background:#fff;color:#324764;font-size:14px;cursor:pointer}
+.map-controls button:hover:not(:disabled){background:#eaf2ff;color:#195ac5}
+.map-controls button:disabled{opacity:.35;cursor:default}
+.map-controls button:focus-visible,.market-search-clear:focus-visible,.market-search-field:focus-within{outline:2px solid #387ce8;outline-offset:2px}
+.map-instruction{position:absolute;left:14px;bottom:14px;margin:0;background:#fffdfd;color:#54667b;padding:7px 10px;border-radius:8px;font-size:10px;pointer-events:none}
+.map-instruction i{margin-right:5px}
+.map-inspector{display:flex;flex-direction:column;gap:13px;min-width:0;padding:23px 20px;border-left:1px solid #e4ecf5;background:#fff}
+.inspector-top{display:flex;justify-content:space-between;align-items:center;gap:5px}
+.inspector-top .section-kicker{margin:0;font-size:10px;letter-spacing:1.25px}
+.inspector-iso{font-size:10px;font-weight:800;color:#62738b;background:#eef2f7;border-radius:7px;padding:4px 7px}
+.inspector-identity{display:flex;align-items:center;gap:12px}
+.inspector-flag{display:grid;place-items:center;width:60px;height:46px;flex:none;background:#f3f6fa;border:1px solid #e5eaf0;border-radius:10px}
+.inspector-flag img{display:block;max-width:48px;object-fit:contain;border-radius:3px}
+.inspector-identity h3{margin:0;color:var(--ink);font-size:19px;line-height:1.15;letter-spacing:-.45px;overflow-wrap:anywhere}
+.inspector-status{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:750;color:#1962b7}
+.inspector-status.is-reported{color:#96600b}
+.inspector-date{border-block:1px solid #edf1f6;padding:12px 0;display:grid;gap:4px}
+.inspector-date span{color:var(--muted);font-size:11px}
+.inspector-date strong{color:var(--ink);font-size:13px}
+.inspector-detail{font-size:11.5px;line-height:1.65;color:var(--muted);margin:0;max-height:125px;overflow:auto}
+.inspector-source{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;background:#1764d6;color:white;border-radius:10px;font-weight:750;font-size:12px}
+.inspector-source:hover{background:#124fab;color:white}
+.inspector-list-link{display:flex;align-items:center;justify-content:space-between;color:#546781;font-size:11px;font-weight:700;padding:2px 0}
+.inspector-list-link:hover{color:var(--blue)}
+.market-search{display:flex;align-items:center;gap:10px;margin:0 0 18px;flex-wrap:wrap}
+.market-search-field{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 235px;max-width:440px;border:1px solid #dce5ef;border-radius:11px;background:#fff;padding:0 12px;color:#8190a5}
+.market-search-field input{width:100%;min-width:0;min-height:42px;border:0;background:transparent;outline:none;color:var(--ink);font:inherit;font-size:13px}
+.market-search-clear{padding:9px 12px;background:#f2f5f9;border:1px solid #e0e7ef;border-radius:9px;color:#4f6075;font-size:12px;font-weight:700;cursor:pointer}
+.market-search [role="status"]{font-size:12px;color:var(--muted);margin-left:auto}
+.market-search-empty{border:1px dashed #d5e0ec;padding:20px;border-radius:12px;text-align:center;color:var(--muted);font-size:13px}
+.country-card:not(.reported-card) .country-reported-detail{color:var(--muted)}
+.country-card[hidden],.countries-results[hidden],.map-controls[hidden],.map-instruction[hidden],.market-search[hidden],.market-search-empty[hidden],.inspector-source[hidden],.inspector-flag img[hidden]{display:none!important}
+@media(max-width:900px){
+ .map-dashboard{grid-template-columns:minmax(0,1fr) 210px}
+ .map-inspector{padding:18px 14px}
+ .map-visual svg{min-height:300px}
+}
+@media(max-width:680px){
+ .map-dashboard{display:block}
+ .map-inspector{border-left:0;border-top:1px solid #e4ecf5;padding:16px;display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+ .inspector-top,.inspector-identity,.inspector-detail{grid-column:1/-1}
+ .inspector-date{padding:0;border:0;text-align:right}
+ .inspector-source{margin-top:0}
+ .inspector-list-link{justify-content:flex-end;gap:6px}
+ .map-visual svg{width:100%;max-width:100%;min-height:210px;aspect-ratio:1.65/1}
+ .map-instruction{font-size:9px;bottom:9px;left:9px}
+ .map-controls{right:9px;bottom:9px}
+ .map-controls button{width:33px;height:33px}
+ .map-zoom button{flex:1 0 28%;font-size:11px}
+ .market-search [role="status"]{margin-left:0;flex-basis:100%}
+}
+@media(prefers-reduced-motion:reduce){.map-marker,.map-land{transition:none}}
