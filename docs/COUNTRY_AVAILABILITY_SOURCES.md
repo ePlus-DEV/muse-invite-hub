@@ -4,7 +4,7 @@ Last checked: **10 December 2026** (Asia/Ho_Chi_Minh).
 
 This file records **publicly announced Muse rollout markets**. It is not a live signup, waitlist, account-region, invite-redemption or token-reward eligibility checker. A country not yet announced is not necessarily blocked.
 
-## Supported rollout entries (14: thirteen individual markets + EU)
+## Supported rollout entries (23: twenty-two individual markets + EU)
 
 | Country | ISO 3166-1 alpha-2 | Date supported by the source | Rollout source |
 | --- | --- | --- | --- |
@@ -22,11 +22,20 @@ This file records **publicly announced Muse rollout markets**. It is not a live 
 | South Korea | KR | 10 December 2026 | [Digital Today — Meta announcement](https://www.digitaltoday.co.kr/en/view/137309/meta-muse-launches-in-south-korea-intensifying-ai-agent-race) |
 | New Zealand | NZ | 10 December 2026 (local time) | [Muse on X](https://x.com/Muse/status/2130783056785232035) |
 | Hong Kong | HK | 10 December 2026 | [Muse on X](https://x.com/Muse/status/2130847074552103313) |
+| Norway | NO | 10 December 2026 | [Muse on X](https://x.com/Muse/status/2130922773182923013) |
+| Iceland | IS | 10 December 2026 | [Muse on X](https://x.com/Muse/status/2130924056975478895) |
+| Liechtenstein | LI | 10 December 2026 | [Muse on X](https://x.com/Muse/status/2130924056975478895) |
+| United Arab Emirates | AE | 10 December 2026 | [Muse on X](https://x.com/Muse/status/2130922118519128415) |
+| Saudi Arabia | SA | 10 December 2026 | [Muse on X](https://x.com/Muse/status/2130922118519128415) |
+| Qatar | QA | 10 December 2026 | [Muse on X](https://x.com/Muse/status/2130922118519128415) |
+| Kuwait | KW | 10 December 2026 | [Muse on X](https://x.com/Muse/status/2130922118519128415) |
+| Oman | OM | 10 December 2026 | [Muse on X](https://x.com/Muse/status/2130922118519128415) |
+| Bahrain | BH | 10 December 2026 | [Muse on X](https://x.com/Muse/status/2130922118519128415) |
 | European Union (regional scope) | EU | 7 December 2026 | [Reuters — Meta confirmation](https://www.reuters.com/technology/meta-launches-muse-ai-agent-eu-2026-12-07/) |
 
 ## EU launch evidence — 7 December 2026
 
-EU-wide rollout confirmed by Meta to Reuters on 7 December 2026 for adults (18+) on iOS, Android and muse.ai. The 27 member states are Austria, Belgium, Bulgaria, Croatia, Cyprus, Czechia, Denmark, Estonia, Finland, France, Germany, Greece, Hungary, Ireland, Italy, Latvia, Lithuania, Luxembourg, Malta, Netherlands, Poland, Portugal, Romania, Slovakia, Slovenia, Spain and Sweden. This is regional launch evidence, not individual country or account testing. Non-EU European countries are not implied. [Official EU member list](https://european-union.europa.eu/principles-countries-history/eu-countries_en) · [MacRumors](https://www.macrumors.com/2026/12/07/meta-muse-ai-agent-ios-app-eu/). The EU is shown as one regional entry covering 27 members, with 40 countries and regions in total rollout scope. Small countries without polygons at Natural Earth 1:110m remain represented in the static member list.
+EU-wide rollout confirmed by Meta to Reuters on 7 December 2026 for adults (18+) on iOS, Android and muse.ai. The 27 member states are Austria, Belgium, Bulgaria, Croatia, Cyprus, Czechia, Denmark, Estonia, Finland, France, Germany, Greece, Hungary, Ireland, Italy, Latvia, Lithuania, Luxembourg, Malta, Netherlands, Poland, Portugal, Romania, Slovakia, Slovenia, Spain and Sweden. This is regional launch evidence, not individual country or account testing. Non-EU European countries are not implied. [Official EU member list](https://european-union.europa.eu/principles-countries-history/eu-countries_en) · [MacRumors](https://www.macrumors.com/2026/12/07/meta-muse-ai-agent-ios-app-eu/). The EU is shown as one regional entry covering 27 members, with 49 countries and regions in total rollout scope. Small countries without polygons at Natural Earth 1:110m remain represented in the static member list.
 
 ## UK launch evidence — 24 November 2026
 
@@ -49,13 +58,16 @@ The maintainer supplied a screenshot of Wang's X launch announcement for Taiwan.
 
 Hong Kong (HK) and New Zealand (NZ) were confirmed on 10 December 2026 (local market dates) by the official Muse account: [Hong Kong](https://x.com/Muse/status/2130847074552103313) (02:08 UTC on 10 December), [New Zealand](https://x.com/Muse/status/2130783056785232035) (21:54 UTC on 9 December). The original posts were read through public mirrors: [HK](https://nitter.cf/Muse/status/2130847074552103313) and [NZ](https://nitter.cf/Muse/status/2130783056785232035). Official launch posts also confirm [Taiwan](https://x.com/Muse/status/2130781897156403306) and [South Korea](https://x.com/Muse/status/2130780735736807506) (21:49 and 21:44 UTC on 9 December, respectively). These are announcements, not account-level eligibility tests.
 
+## Norway, Iceland, Liechtenstein and Gulf launches — 10 December 2026
+
+On 10 December 2026, official Muse posts announced [Norway](https://x.com/Muse/status/2130922773182923013) (07:09 UTC), [Iceland and Liechtenstein](https://x.com/Muse/status/2130924056975478895) (07:14 UTC), and [United Arab Emirates, Saudi Arabia, Qatar, Kuwait, Oman and Bahrain](https://x.com/Muse/status/2130922118519128415) (07:06 UTC). The posts were read through public mirrors ([Norway](https://nitter.cf/Muse/status/2130922773182923013), [Iceland and Liechtenstein](https://nitter.cf/Muse/status/2130924056975478895), [Gulf countries](https://nitter.cf/Muse/status/2130922118519128415)); direct X access was unavailable. These nine separately announced markets supersede the earlier Norway watchlist and are not counted within EU27. Rollout announcements do not establish account-level eligibility.
+
 ## Press-reported rollout
 
 No additional markets are classified as press-reported at this review.
 
 ## No verified announcement
 
-- **Norway (NO):** community-requested watchlist, reviewed 10 December 2026. [TipAI](https://tipai.se/en/artiklar/meta-muse-sverige) reported that its 8 December check found no Norwegian App Store listing. Norway is outside the EU; [Meta's EU announcement](https://about.fb.com/news/2026/12/meet-muse-your-personal-ai-agent-now-in-the-eu/) does not establish a Norway launch. No later country-specific launch was independently located in the reviewed [Muse](https://nitter.cf/Muse) or [Alexandr Wang](https://nitter.cf/alexandr_wang) public timeline mirrors. Direct X and Norwegian App Store access were unavailable during this review. No launch date is assigned; Norway is excluded from the 40 verified countries and regions.
 - **Vietnam (VN):** no Meta-announced Muse rollout was identified by this audit. Do not claim that its residents are permanently blocked or that changing regions bypasses requirements.
 - Other places without qualifying evidence should be labelled **“No verified announcement”**, not “Unavailable”.
 
@@ -63,7 +75,7 @@ No additional markets are classified as press-reported at this review.
 
 1. Check the [official Meta Muse newsroom feed](https://about.fb.com/news/tag/muse/) and regional Meta newsroom posts for a new country-specific launch, not a generic product announcement, rumor, app-store presence or user anecdote.
 2. Include a supported market when an official Meta/Muse announcement or multiple credible contemporaneous reports with attributable Meta statements establish actual rollout. Record the precise evidence type and date. Never treat future plans as a launch.
-3. Keep the fourteen supported rollout entries and their source links synchronized across `index.html`, `countries/index.html`, generated detail disclosures from `scripts/site-pages.mjs`, `README.md`, `llms.txt` and `docs/PROJECT_GUIDE.md`. Update count, flags, map behavior and relevant tests if a new country is added.
+3. Keep the twenty-three supported rollout entries and their source links synchronized across `index.html`, `countries/index.html`, generated detail disclosures from `scripts/site-pages.mjs`, `README.md`, `llms.txt` and `docs/PROJECT_GUIDE.md`. Update count, flags, map behavior and relevant tests if a new country is added.
 4. Keep confirmed, press-reported and speculative countries visually and textually distinct, and keep an explicit **last checked** date. The date reflects source review, **not** a new launch or live Muse verification.
 5. Run `node --test scripts/countries-map.test.mjs scripts/market-layout.test.mjs` and the repository pre-deploy test suite before merging.
 
