@@ -26,6 +26,8 @@
     CA: { longitude: -108, latitude: 57, label: "Canada", dx: 15, dy: -10 },
     JP: { longitude: 138, latitude: 36, label: "Japan", dx: -17, dy: -10, anchor: "end" },
     KR: { longitude: 127.8, latitude: 36.5, label: "South Korea", dx: -16, dy: -14, anchor: "end" },
+    NZ: { longitude: 173, latitude: -41, label: "New Zealand", dx: -16, dy: 18, anchor: "end" },
+    HK: { longitude: 114.17, latitude: 22.32, label: "Hong Kong", dx: -16, dy: -12, anchor: "end" },
     TW: { longitude: 120.95, latitude: 23.7, label: "Taiwan", dx: 14, dy: 18 },
     SG: { longitude: 103.82, latitude: 1.35, label: "Singapore", dx: 15, dy: -10 },
     MX: { longitude: -102, latitude: 24, label: "Mexico", dx: 15, dy: 20 },
