@@ -55,6 +55,7 @@ No additional markets are classified as press-reported at this review.
 
 ## No verified announcement
 
+- **Norway (NO):** community-requested watchlist, reviewed 10 December 2026. [TipAI](https://tipai.se/en/artiklar/meta-muse-sverige) reported that its 8 December check found no Norwegian App Store listing. Norway is outside the EU; [Meta's EU announcement](https://about.fb.com/news/2026/12/meet-muse-your-personal-ai-agent-now-in-the-eu/) does not establish a Norway launch. No later country-specific launch was independently located in the reviewed [Muse](https://nitter.cf/Muse) or [Alexandr Wang](https://nitter.cf/alexandr_wang) public timeline mirrors. Direct X and Norwegian App Store access were unavailable during this review. No launch date is assigned; Norway is excluded from the 40 verified countries and regions.
 - **Vietnam (VN):** no Meta-announced Muse rollout was identified by this audit. Do not claim that its residents are permanently blocked or that changing regions bypasses requirements.
 - Other places without qualifying evidence should be labelled **“No verified announcement”**, not “Unavailable”.
 

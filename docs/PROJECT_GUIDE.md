@@ -80,6 +80,8 @@ Taiwan (TW) and South Korea (KR) launched on 10 December 2026. [INSIDE](https://
 
 Hong Kong (HK) and New Zealand (NZ) were confirmed on 10 December 2026 (local market dates) by the official Muse account: [Hong Kong](https://x.com/Muse/status/2130847074552103313) (02:08 UTC on 10 December), [New Zealand](https://x.com/Muse/status/2130783056785232035) (21:54 UTC on 9 December). The original posts were read through public mirrors: [HK](https://nitter.cf/Muse/status/2130847074552103313) and [NZ](https://nitter.cf/Muse/status/2130783056785232035). Official launch posts also confirm [Taiwan](https://x.com/Muse/status/2130781897156403306) and [South Korea](https://x.com/Muse/status/2130780735736807506) (21:49 and 21:44 UTC on 9 December, respectively). These are announcements, not account-level eligibility tests.
 
+Norway (NO) — community-requested watchlist, reviewed 10 December 2026. [TipAI](https://tipai.se/en/artiklar/meta-muse-sverige) reported that its 8 December check found no Norwegian App Store listing. Norway is outside the EU; [Meta's EU announcement](https://about.fb.com/news/2026/12/meet-muse-your-personal-ai-agent-now-in-the-eu/) does not establish a Norway launch. No later country-specific launch was independently located in the reviewed [Muse](https://nitter.cf/Muse) or [Alexandr Wang](https://nitter.cf/alexandr_wang) public timeline mirrors. Direct X and Norwegian App Store access were unavailable during this review. No launch date is assigned; Norway is excluded from the 40 verified countries and regions.
+
 ## Project layout
 
 | Path | Purpose |

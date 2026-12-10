@@ -210,3 +210,18 @@ test("Hong Kong and New Zealand are verified through official Muse launch announ
   assert.match(page, /<strong>40<\/strong><span>Countries and regions in rollout scope/);
   assert.match(home, /14 supported markets/);
 });
+
+test("Norway watchlist is distinct from verified and press-reported markets",()=> {
+  const source="https://tipai.se/en/artiklar/meta-muse-sverige";
+  const detail=renderDetailPage({id:"no",code:"DPNIHH",status:"unverified",addedAt:"2026-11-11",submittedBy:"hoangsvit"});
+  for(const view of [home,page,detail]) {
+    assert.ok(view.includes(source));
+    assert.match(view,/Norway/);
+  }
+  assert.match(page,/class="country-card watchlist-card" id="watchlist-no"/);
+  assert.doesNotMatch(page,/data-code="NO"|data-select="NO"/);
+  assert.doesNotMatch(home,/<li data-country="NO">/);
+  assert.match(page,/<strong>40<\/strong><span>Countries and regions in rollout scope/);
+  assert.match(home,/14 supported markets/);
+  assert.match(read("assets/flags/no.svg"),/<svg\s[^>]*viewBox=/);
+});
