@@ -183,7 +183,7 @@ async function submitNewCodeUnlocked(code,token,username) {
       "",
       "Telegram (community code shared through bot)",
       "",
-      "### Social post or profile URL (required for Threads, X or Facebook)",
+      "### Social post or profile URL (optional)",
       "",
       "_No response_",
       "",

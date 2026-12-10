@@ -35,6 +35,15 @@
     BR: { longitude: -52, latitude: -12, label: "Brazil", dx: 15, dy: -10 },
     GB: { longitude: -2.5, latitude: 54, label: "United Kingdom", dx: -12, dy: -10, anchor: "end" },
     CH: { longitude: 8.2, latitude: 46.8, label: "Switzerland", dx: -15, dy: 22, anchor: "end" },
+    NO: { longitude: 10.5, latitude: 62, label: "Norway", dx: 10, dy: -12 },
+    IS: { longitude: -19, latitude: 65, label: "Iceland", dx: -12, dy: -10, anchor: "end" },
+    LI: { longitude: 9.55, latitude: 47.16, label: "Liechtenstein", dx: 15, dy: -22 },
+    AE: { longitude: 54.4, latitude: 24.4, label: "United Arab Emirates", dx: 15, dy: 18 },
+    SA: { longitude: 45, latitude: 24, label: "Saudi Arabia", dx: -18, dy: 18, anchor: "end" },
+    QA: { longitude: 51.2, latitude: 25.3, label: "Qatar", dx: 10, dy: -26 },
+    KW: { longitude: 47.5, latitude: 29.3, label: "Kuwait", dx: -12, dy: -12, anchor: "end" },
+    OM: { longitude: 57, latitude: 20, label: "Oman", dx: 17, dy: 14 },
+    BH: { longitude: 50.55, latitude: 26, label: "Bahrain", dx: 13, dy: -12 },
     EU: { longitude: 16, latitude: 49, label: "European Union", dx: 15, dy: 15 }
   };
   const views = {
@@ -92,7 +101,7 @@
       marker.classList.toggle("is-selected", active);
       marker.setAttribute("aria-pressed", String(active));
     }
-    if (adjustRegion) setRegion(["GB", "CH", "EU"].includes(code) ? "europe" : ["US", "CA", "MX", "BR"].includes(code) ? "americas" : "asia");
+    if (adjustRegion) setRegion(["GB", "CH", "EU", "NO", "IS", "LI"].includes(code) ? "europe" : ["US", "CA", "MX", "BR"].includes(code) ? "americas" : "asia");
   }
   function buildGraticule() {
     for (const x of [125, 250, 375, 500, 625, 750, 875]) {
