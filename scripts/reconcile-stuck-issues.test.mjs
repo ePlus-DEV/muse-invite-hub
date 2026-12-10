@@ -197,3 +197,9 @@ test("published listing reopened for feedback does not consume a submission slot
   comments[1].user.login = "contributor";
   assert.equal(stuckReason(inviteIssue(), comments, NOW), "never-processed");
 });
+
+test("old social-source verdicts retry after an hour rather than a week",()=> {
+  const reason = "Choose the matching social code source when supplying a social URL";
+  const issue=inviteIssue({updated_at:iso(NOW-HOUR)});
+  assert.equal(stuckReason(issue,[botComment("No automatic Draft PR was created for this Issue: "+reason,NOW-HOUR)],NOW),"source-policy-retry");
+});

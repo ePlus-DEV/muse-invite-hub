@@ -75,6 +75,10 @@ export function stuckReason(issue, comments, now = Date.now(), wake = {}) {
       body.includes("Keeping this Issue open until a published")) {
     return now - botAt >= HOUR ? "publication-retry" : null;
   }
+  if (body.includes("No automatic Draft PR was created") &&
+      /Choose the matching social code source when supplying a social URL|Provide an HTTPS public profile or post URL matching the selected social platform|A social profile alone cannot prove a code was posted/.test(body)) {
+    return now - botAt >= HOUR ? "source-policy-retry" : null;
+  }
   if (body.includes("No automatic Draft PR was created")) {
     // Deliberate planner verdicts (needs-review) are retried only on a
     // weekly cadence, in case planner rules changed since (for example
