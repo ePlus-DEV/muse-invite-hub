@@ -11,9 +11,9 @@ const home = read("index.html");
 const page = read("countries/index.html");
 const js = read("assets/countries.js");
 const css = read("assets/countries.css");
-const expected = ["US", "CA", "JP", "SG", "MX", "AU", "GB", "BR", "CH", "TW", "KR", "NZ", "HK", "EU"];
+const expected = ["US", "CA", "JP", "SG", "MX", "AU", "GB", "BR", "CH", "TW", "KR", "NZ", "HK", "NO", "IS", "LI", "AE", "SA", "QA", "KW", "OM", "BH", "EU"];
 
-test("map page and homepage retain the same fourteen documented rollout entries", () => {
+test("map page and homepage retain the same twenty-three documented rollout entries", () => {
   const homeCodes = [...home.matchAll(/<li data-country="([A-Z]{2})">/g)].map(x => x[1]);
   const pageCodes = [...page.matchAll(/<article class="country-card(?: is-selected)?" data-code="([A-Z]{2})"/g)].map(x => x[1]);
   assert.deepEqual(homeCodes, expected);
@@ -41,7 +41,7 @@ test("country recheck date and source list remain synchronized", () => {
   const readme=read("README.md");
   const llms=read("llms.txt");
   const audit=read("docs/COUNTRY_AVAILABILITY_SOURCES.md");
-  assert.ok(home.includes("14 supported markets · Updated 10 Dec 2026"));
+  assert.ok(home.includes("23 supported markets · Updated 10 Dec 2026"));
   assert.ok(home.includes('As of <time datetime="2026-12-10">10 Dec 2026</time>'));
   assert.ok(page.includes('Last reviewed <time datetime="2026-12-10">10 Dec 2026</time>'));
   assert.ok(page.includes("Updated 10 Dec 2026"));
@@ -60,7 +60,7 @@ test("country recheck date and source list remain synchronized", () => {
 test("UK is included in the supported markets with launch evidence", () => {
   const sources = ["https://www.thesun.co.uk/tech/41117674/meta-muse-uk-ai-agent-app/", "https://www.theguardian.com/technology/2026/nov/24/meta-launches-muse-uk-ai-agent-do-christmas-shopping", "https://www.thetimes.com/uk/technology-uk/article/meta-muse-ai-agent-pk020505v", "https://www.threads.com/@muse/post/DgHSJbukY4c"];
   const detail=renderDetailPage({id:"uk",code:"DPNIHH",status:"unverified",addedAt:"2026-11-11",submittedBy:"hoangsvit"});
-  assert.match(home, /14 supported markets · Updated 10 Dec 2026/);
+  assert.match(home, /23 supported markets · Updated 10 Dec 2026/);
   for (const source of sources) {
     assert.ok(home.includes(source), source);
     assert.ok(page.includes(source), source);
@@ -69,16 +69,16 @@ test("UK is included in the supported markets with launch evidence", () => {
   assert.match(page, /class="country-card" data-code="GB"/);
   assert.match(page, /Launched · <time datetime="2026-11-24">24 Nov 2026<\/time>/);
   assert.equal((page.match(/data-code="GB"/g)||[]).length,1);
-  assert.equal((home.match(/<li data-country="[A-Z]{2}">/g)||[]).length,14);
-  assert.equal((page.match(/class="country-card(?: is-selected)?"/g)||[]).length,14);
-  assert.match(page, /<strong>40<\/strong><span>Countries and regions in rollout scope/);
+  assert.equal((home.match(/<li data-country="[A-Z]{2}">/g)||[]).length,23);
+  assert.equal((page.match(/class="country-card(?: is-selected)?"/g)||[]).length,23);
+  assert.match(page, /<strong>49<\/strong><span>Countries and regions in rollout scope/);
   assert.doesNotMatch(page, /class="country-card reported-card" data-code="GB"/);
   assert.match(page, /map-legend-reported/);
   assert.match(page, /src="\.\.\/assets\/flags\/gb\.svg"/);
   assert.match(read("assets/flags/gb.svg"), /<svg\s[^>]*viewBox=/);
   assert.match(js, /const confirmedMarkets = new Map/);
   assert.match(js, /label: "United Kingdom"/);
-  assert.ok(js.includes('["GB", "CH", "EU"].includes(code) ? "europe"'));
+  assert.ok(js.includes('["GB", "CH", "EU", "NO", "IS", "LI"].includes(code) ? "europe"'));
   assert.match(css, /\.map-land-confirmed\{/);
 });
 
@@ -193,7 +193,7 @@ test("Taiwan and South Korea are independently documented launches", () => {
     assert.ok(!page.includes('class="country-card reported-card" data-code="' + code + '"'));
     assert.match(read("assets/flags/" + code.toLowerCase() + ".svg"), /<svg\s[^>]*viewBox=/);
   }
-  assert.match(page, /<strong>40<\/strong><span>Countries and regions in rollout scope/);
+  assert.match(page, /<strong>49<\/strong><span>Countries and regions in rollout scope/);
 });
 
 test("Hong Kong and New Zealand are verified through official Muse launch announcements", () => {
@@ -207,6 +207,44 @@ test("Hong Kong and New Zealand are verified through official Muse launch announ
     assert.ok(!page.includes('class="country-card reported-card" data-code="' + code + '"'));
     assert.match(read("assets/flags/" + code.toLowerCase() + ".svg"), /<svg\s[^>]*viewBox=/);
   }
-  assert.match(page, /<strong>40<\/strong><span>Countries and regions in rollout scope/);
-  assert.match(home, /14 supported markets/);
+  assert.match(page, /<strong>49<\/strong><span>Countries and regions in rollout scope/);
+  assert.match(home, /23 supported markets/);
+});
+
+
+test("Nine new markets use official Muse posts and count separately from EU27",()=>{
+  const detail=renderDetailPage({id:"new-rollout",code:"DPNIHH",status:"unverified",addedAt:"2026-11-11",submittedBy:"hoangsvit"});
+  const entries=[{"code":"NO","country":"Norway","source":"https://x.com/Muse/status/2130922773182923013"},{"code":"IS","country":"Iceland","source":"https://x.com/Muse/status/2130924056975478895"},{"code":"LI","country":"Liechtenstein","source":"https://x.com/Muse/status/2130924056975478895"},{"code":"AE","country":"United Arab Emirates","source":"https://x.com/Muse/status/2130922118519128415"},{"code":"SA","country":"Saudi Arabia","source":"https://x.com/Muse/status/2130922118519128415"},{"code":"QA","country":"Qatar","source":"https://x.com/Muse/status/2130922118519128415"},{"code":"KW","country":"Kuwait","source":"https://x.com/Muse/status/2130922118519128415"},{"code":"OM","country":"Oman","source":"https://x.com/Muse/status/2130922118519128415"},{"code":"BH","country":"Bahrain","source":"https://x.com/Muse/status/2130922118519128415"}];
+  for(const {code,country,source} of entries){
+    for(const view of [home,page,detail])assert.ok(view.includes(source),source);
+    assert.ok(expected.includes(code));
+    assert.ok(page.includes('class="country-card" data-code="'+code+'"'));
+    assert.ok(page.includes('data-select="'+code+'"'));
+    assert.ok(js.includes(code+": { longitude:"));
+    assert.ok(js.includes('label: "'+country+'"'));
+    assert.match(read("assets/flags/"+code.toLowerCase()+".svg"),/<svg\s[^>]*viewBox=/);
+  }
+  assert.doesNotMatch(page,/watchlist-no/);
+  assert.match(page,/<strong>49<\/strong><span>Countries and regions in rollout scope/);
+  assert.match(home,/23 supported markets/);
+});
+
+test("map dashboard provides responsive controls and preserves source-linked static listings",()=>{
+  for(const id of ["map-controls","inspector-name","inspector-date","inspector-source","inspector-list-link","market-search","market-search-clear","market-search-count","market-search-empty"])
+    assert.equal((page.match(new RegExp('id="'+id+'"','g'))||[]).length,1,id);
+  for(const region of ["world","americas","europe","middle-east","asia","oceania"])
+    assert.ok(page.includes('data-region="'+region+'"'),region);
+  for(const action of ["in","out","reset"]) assert.ok(page.includes('data-map-zoom="'+action+'"'),action);
+  assert.match(js,/function setViewport\(/);
+  assert.match(js,/function zoomBy\(/);
+  assert.match(js,/function updateInspector\(/);
+  assert.match(js,/function filterMarkets\(/);
+  assert.ok(js.includes('["AE", "SA", "QA", "KW", "OM", "BH"].includes(code) ? "middle-east"'));
+  assert.ok(js.includes('card.hidden = !visible'));
+  assert.match(css,/\.country-card\[hidden\]/);
+  assert.match(css,/\.map-dashboard\{display:grid/);
+  assert.match(css,/\.map-dashboard\{display:block/);
+  assert.match(css,/\.map-marker-text\{display:none/);
+  const codes=[...page.matchAll(/<article class="country-card(?: is-selected)?" data-code="([A-Z]{2})"/g)].map(x=>x[1]);
+  assert.deepEqual(codes,expected);
 });

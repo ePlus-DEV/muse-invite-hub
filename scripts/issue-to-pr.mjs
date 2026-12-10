@@ -40,10 +40,11 @@ export function readIssueFields(body) {
   for (const section of sections) {
     const firstBreak = section.indexOf("\n");
     if (firstBreak < 0) continue;
-    const title = section.slice(0, firstBreak).trim();
+    const heading = section.slice(0, firstBreak).trim();
+    const title = heading === "Social post or profile URL (optional)" ? SOCIAL_FIELD : heading;
     const value = section.slice(firstBreak + 1).trim();
     if (!title || Object.hasOwn(values, title)) continue;
-    values[title] = !value || value === "_No response_" ? "" : value;
+    values[title] = !value || /^(?:_No response_|No response)$/i.test(value) ? "" : value;
   }
   return values;
 }
@@ -185,6 +186,7 @@ function actualQuota(fields, date, labels) {
   return null;
 }
 function ownerMatches(existing, issue) {
+  if (existing.reporterOnly === true || /GitHub reporter is not a verified code owner/.test(existing.note || "")) return false;
   if (Number.isSafeInteger(existing.submittedById)) return existing.submittedById === issue.user?.id;
   return String(existing.submittedBy || "").toLowerCase() === issue.user?.login?.toLowerCase();
 }
@@ -443,14 +445,23 @@ export function planIssueChange(issue, current, {deferValidation=false}={}) {
       return {outcome:"needs-review",kind,code,
         reason:"Choose GitHub, Threads, X (Twitter) or Facebook as the code source."};
     }
-    const githubFallback = isUnattributedHumanTelegramIssue(issue,f);
-    const sourcePlatform = githubFallback ? "GitHub" :
-      SUBMISSION_PLATFORMS.get(selectedSource) || "GitHub";
+    const telegramFallback = isUnattributedHumanTelegramIssue(issue,f);
+    const requestedPlatform = SUBMISSION_PLATFORMS.get(selectedSource) || "GitHub";
+    const urlField = field(f,SOCIAL_FIELD).trim() || field(f,THREADS_FIELD).trim();
+    const hasSocialClaim = Boolean(urlField && !explicitlyNoSocialSource(urlField));
+    const suppliedSocial = hasSocialClaim ? parsePublicSource(urlField) : null;
+    const publicPlatform = ["Threads","X (Twitter)","Facebook"].includes(requestedPlatform);
+    const socialFallback = publicPlatform && (!suppliedSocial ||
+      suppliedSocial.platform !== requestedPlatform ||
+      (!suppliedSocial.post && suppliedSocial.platform !== "Facebook"));
+    const githubFallback = telegramFallback || socialFallback ||
+      (requestedPlatform === "GitHub" && hasSocialClaim);
+    const sourcePlatform = githubFallback ? "GitHub" : requestedPlatform;
     if (sourcePlatform === "Telegram") {
       return {outcome:"needs-review",kind,code,
         reason:"A GitHub Issue selecting Telegram with a Telegram handle or link needs manual source review; submit through the bot for confirmed Telegram attribution."};
     }
-    if (githubFallback && (
+    if (telegramFallback && (
       ["Invite limit (optional; self-reported)", "Uses so far (optional; self-reported)",
         "Remaining invites (optional; self-reported)"].some(name => field(f,name).trim()) ||
       /\b[0-9]+\s+(?:uses?|invites?)\s+(?:left|remaining)\b/i.test(field(f,"Notes (optional)"))
@@ -479,7 +490,6 @@ export function planIssueChange(issue, current, {deferValidation=false}={}) {
       }
     }
     const socialSubmission = sourcePlatform !== "GitHub";
-    const urlField = field(f,SOCIAL_FIELD).trim() || field(f,THREADS_FIELD).trim();
     // Legacy issues omitted source selection; never claim public social URLs
     // belong to a GitHub Issue reporter simply because the handles match.
     const legacyUrl = field(f,"Public confirmation or context (optional)").trim();
@@ -487,22 +497,10 @@ export function planIssueChange(issue, current, {deferValidation=false}={}) {
       return {outcome:"needs-review",kind,code,
         reason:"Legacy social-source Issues require platform selection and maintainer review."};
     }
-    // The social URL input is not applicable for "GitHub (my own code)".
-    // A contributor may explicitly say that they have no social source.
-    // Never treat an actual pasted link, handle or unrecognized claim as
-    // an absence statement: those still need manual source review.
-    if (!socialSubmission && urlField && !explicitlyNoSocialSource(urlField)) {
-      return {outcome:"needs-review",kind,code,
-        reason:"Choose the matching social code source when supplying a social URL."};
-    }
-    const social = socialSubmission ? parsePublicSource(urlField) : null;
-    if (socialSubmission && (!social || social.platform !== sourcePlatform)) {
-      return {outcome:"needs-review",kind,code,
-        reason:"Provide an HTTPS public profile or post URL matching the selected social platform."};
-    }
-    if (socialSubmission && !social.post && social.platform !== "Facebook") {
-      return {outcome:"needs-review",kind,code,
-        reason:"A social profile alone cannot prove a code was posted. Supply the original public post URL for maintainer review."};
+    const social = socialSubmission ? suppliedSocial : null;
+    if (githubFallback && !telegramFallback &&
+        (issue.user?.type === "Bot" || ["eplus-bot","github-actions[bot]"].includes(issue.user?.login))) {
+      return {outcome:"needs-review",kind,code,reason:"Bot source attribution requires manual review."};
     }
     if (socialSubmission && ["Invite limit (optional; self-reported)",
         "Uses so far (optional; self-reported)",
@@ -523,6 +521,14 @@ export function planIssueChange(issue, current, {deferValidation=false}={}) {
           reason:"The submitted code and source are already in the main catalog from this Issue."};
       }
       const canonicalIssueNumber=originalIssueNumber(existing);
+      if (githubFallback && canonicalIssueNumber===issue.number &&
+          existing.reporterOnly===true && existing.submittedBy===issue.user.login) {
+        return {outcome:"already-published",kind,code,canonicalIssueNumber,
+          reason:"The original reporter-only submission is already published; quota remains unverified."};
+      }
+      if (githubFallback && canonicalIssueNumber===issue.number) {
+        return {outcome:"needs-review",kind,code,reason:"Original Issue source changed; maintainer review required."};
+      }
       // Different-source submissions are duplicates only when they do not
       // attempt to supply owner-only quota figures. Never discard claims
       // needing human validation by silently closing their Issues.
@@ -530,11 +536,11 @@ export function planIssueChange(issue, current, {deferValidation=false}={}) {
         "Uses so far (optional; self-reported)",
         "Remaining invites (optional; self-reported)"].some(label=>field(f,label).trim());
       if (!socialSubmission && hasQuotaClaim &&
-          (parsePublicSource(existing.sourceUrl) || !ownerMatches(existing,issue))) {
+          (githubFallback || parsePublicSource(existing.sourceUrl) || !ownerMatches(existing,issue))) {
         return {outcome:"needs-review",kind,code,
           reason:"A different source or owner reported quota numbers; manual review is required."};
       }
-      if (socialSubmission || parsePublicSource(existing.sourceUrl) || !ownerMatches(existing,issue)) {
+      if (githubFallback || socialSubmission || parsePublicSource(existing.sourceUrl) || !ownerMatches(existing,issue)) {
         // A second submission of an existing CODE does not replace attribution
         // or ownership. Give its author the existing listing/Issue link and
         // close the duplicate; do not publish a competing record.
@@ -604,17 +610,18 @@ export function planIssueChange(issue, current, {deferValidation=false}={}) {
           ? {sourceUrl:social.url, note:"Public "+social.platform+" code reported in issue #"+issue.number+
               "; original post content and Muse redemption are unverified community reports."}
           : {submittedBy:issue.user.login,
+              ...(githubFallback ? {reporterOnly:true} : {}),
               note:githubFallback
-                ? "Reported in GitHub Issue #"+issue.number+" with Telegram selected but no public Telegram sender/source. GitHub reporter is not a verified code owner; redemption and quota are unverified."
+                ? "Reported in GitHub Issue #"+issue.number+". GitHub reporter is not a verified code owner; social source, redemption and quota are unverified."
                 : "Community-submitted in issue #"+issue.number+
                     "; redemption not independently verified."})
       };
       if (!socialSubmission) {
         if (githubFallback) {
-          notice="Telegram was selected without a public sender or source. "+
+          notice="Optional source is missing, invalid or requires attribution review. "+
             "Attribution falls back to GitHub Issue reporter @"+issue.user.login+
             " (not a verified code owner). A review-only Draft PR is required; "+
-            "no owner quotas or Muse redemption have been verified.";
+            "The supplied source and any quota figures are not published. Muse redemption remains unverified.";
         } else {
           rememberOwnerId(entry,issue);
           const reported=actualQuota(f,date,{
@@ -758,6 +765,7 @@ export function isAutoPublishableNewGithubInvite(issue,proposal) {
       item.feedbackIssueNumber === issue.number &&
       item.status === "unverified" &&
       item.submittedBy === issue.user?.login &&
+       item.reporterOnly !== true &&
       item.sourceUrl === undefined &&
       item.ownerConfirmed !== true &&
       item.featured !== true;

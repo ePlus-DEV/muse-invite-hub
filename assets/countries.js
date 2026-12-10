@@ -35,15 +35,91 @@
     BR: { longitude: -52, latitude: -12, label: "Brazil", dx: 15, dy: -10 },
     GB: { longitude: -2.5, latitude: 54, label: "United Kingdom", dx: -12, dy: -10, anchor: "end" },
     CH: { longitude: 8.2, latitude: 46.8, label: "Switzerland", dx: -15, dy: 22, anchor: "end" },
+    NO: { longitude: 10.5, latitude: 62, label: "Norway", dx: 10, dy: -12 },
+    IS: { longitude: -19, latitude: 65, label: "Iceland", dx: -12, dy: -10, anchor: "end" },
+    LI: { longitude: 9.55, latitude: 47.16, label: "Liechtenstein", dx: 15, dy: -22 },
+    AE: { longitude: 54.4, latitude: 24.4, label: "United Arab Emirates", dx: 15, dy: 18 },
+    SA: { longitude: 45, latitude: 24, label: "Saudi Arabia", dx: -18, dy: 18, anchor: "end" },
+    QA: { longitude: 51.2, latitude: 25.3, label: "Qatar", dx: 10, dy: -26 },
+    KW: { longitude: 47.5, latitude: 29.3, label: "Kuwait", dx: -12, dy: -12, anchor: "end" },
+    OM: { longitude: 57, latitude: 20, label: "Oman", dx: 17, dy: 14 },
+    BH: { longitude: 50.55, latitude: 26, label: "Bahrain", dx: 13, dy: -12 },
     EU: { longitude: 16, latitude: 49, label: "European Union", dx: 15, dy: 15 }
   };
   const views = {
     world: "0 0 1000 500",
     americas: "0 45 500 400",
     europe: "405 42 250 260",
-    asia: "525 40 470 410"
+    "middle-east": "552 125 148 100",
+    asia: "525 40 470 410",
+    oceania: "770 240 230 200"
   };
   let selected = "US";
+  let viewport = [0, 0, 1000, 500];
+  const zoomControls = document.getElementById("map-controls");
+  const mapInstruction = document.getElementById("map-instruction");
+  const searchControls = document.getElementById("market-search-controls");
+  const search = document.getElementById("market-search");
+  const searchCount = document.getElementById("market-search-count");
+  const searchEmpty = document.getElementById("market-search-empty");
+  const euSection = document.getElementById("market-eu")?.closest("section");
+  let dragging = null, dragged = false;
+  const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+  function setViewport([x, y, w, h]) {
+    w = clamp(w, 70, 1000);
+    h = clamp(h, 35, 500);
+    viewport = [clamp(x, 0, 1000 - w), clamp(y, 0, 500 - h), w, h];
+    svg.setAttribute("viewBox", viewport.map(n => n.toFixed(2)).join(" "));
+    svg.classList.toggle("is-zoomed", w < 500);
+    const zoomIn = zoomControls?.querySelector('[data-map-zoom="in"]');
+    const zoomOut = zoomControls?.querySelector('[data-map-zoom="out"]');
+    if (zoomIn) zoomIn.disabled = w <= 70 || h <= 35;
+    if (zoomOut) zoomOut.disabled = w >= 1000 && h >= 500;
+  }
+  function zoomBy(factor) {
+    const [x, y, w, h] = viewport;
+    const nextW = clamp(w * factor, 70, 1000), nextH = clamp(h * factor, 35, 500);
+    setViewport([x + (w - nextW) / 2, y + (h - nextH) / 2, nextW, nextH]);
+  }
+  function updateInspector(code) {
+    const card = markets.get(code);
+    if (!card) return;
+    const name = card.querySelector(".country-copy strong")?.textContent || code;
+    const date = card.querySelector("time")?.textContent || "Not dated";
+    const flag = card.querySelector(".country-flag img")?.getAttribute("src");
+    const source = card.querySelector("a.country-source");
+    const detail = card.querySelector(".country-reported-detail")?.textContent;
+    const set = (id, text) => {const node = document.getElementById(id); if (node) node.textContent = text;};
+    set("inspector-code", code);
+    set("inspector-name", name);
+    set("inspector-date", date);
+    set("inspector-status-text", reportedMarkets.has(code) ? "Press-reported rollout" : "Verified rollout");
+    set("inspector-detail", detail || "Source-linked rollout evidence. Individual account eligibility may vary.");
+    const badge = document.getElementById("inspector-status");
+    badge?.classList.toggle("is-reported", reportedMarkets.has(code));
+    const image = document.getElementById("inspector-flag");
+    if (image) {image.hidden = !flag; if (flag) image.setAttribute("src", flag);}
+    const sourceLink = document.getElementById("inspector-source");
+    if (sourceLink) {sourceLink.hidden = !source; if (source) sourceLink.href = source.href;}
+    const listLink = document.getElementById("inspector-list-link");
+    if (listLink) listLink.href = "#" + card.id;
+  }
+  function filterMarkets() {
+    const q = (search?.value || "").trim().toLocaleLowerCase();
+    let count = 0;
+    for (const card of cards) {
+      const name = card.querySelector(".country-copy strong")?.textContent || "";
+      const haystack = [name, card.dataset.code, card.dataset.members || "",
+        card.dataset.code === "EU" ? card.querySelector(".country-reported-detail")?.textContent || "" : ""].join(" ").toLocaleLowerCase();
+      const visible = !q || haystack.includes(q);
+      card.hidden = !visible;
+      if (visible) count += 1;
+    }
+    if (euSection) euSection.hidden = markets.get("EU")?.hidden === true;
+    if (searchCount) searchCount.textContent = count + " of " + cards.length + " entries";
+    if (searchEmpty) searchEmpty.hidden = count !== 0;
+    return count;
+  }
   const project = ([longitude, latitude]) => [
     ((longitude + 180) / 360) * 1000,
     ((90 - latitude) / 180) * 500
@@ -69,7 +145,7 @@
   }
   function setRegion(region) {
     if (!Object.hasOwn(views, region)) return;
-    svg.setAttribute("viewBox", views[region]);
+    setViewport(views[region].split(" ").map(Number));
     for (const button of document.querySelectorAll("[data-region]")) {
       const active = button.dataset.region === region;
       button.classList.toggle("is-current", active);
@@ -92,7 +168,11 @@
       marker.classList.toggle("is-selected", active);
       marker.setAttribute("aria-pressed", String(active));
     }
-    if (adjustRegion) setRegion(["GB", "CH", "EU"].includes(code) ? "europe" : ["US", "CA", "MX", "BR"].includes(code) ? "americas" : "asia");
+    updateInspector(code);
+    if (adjustRegion) setRegion(["GB", "CH", "EU", "NO", "IS", "LI"].includes(code) ? "europe" :
+      ["US", "CA", "MX", "BR"].includes(code) ? "americas" :
+      ["AE", "SA", "QA", "KW", "OM", "BH"].includes(code) ? "middle-east" :
+      ["AU", "NZ"].includes(code) ? "oceania" : "asia");
   }
   function buildGraticule() {
     for (const x of [125, 250, 375, 500, 625, 750, 875]) {
@@ -137,6 +217,60 @@
   for (const button of document.querySelectorAll("[data-region]")) {
     button.addEventListener("click", () => setRegion(button.dataset.region));
   }
+  // Mouse/pen drag is opt-in by interaction. Touch scrolling remains native;
+  // region and zoom buttons also work on touch and keyboard.
+  svg.addEventListener("pointerdown", event => {
+    dragged = false;
+    if (event.button !== 0 || event.pointerType === "touch") return;
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return;
+    dragging = {id:event.pointerId, x:event.clientX, y:event.clientY, start:viewport.slice(),
+      inverse:matrix.inverse()};
+  });
+  svg.addEventListener("pointermove", event => {
+    if (!dragging || dragging.id !== event.pointerId) return;
+    const dx = event.clientX - dragging.x, dy = event.clientY - dragging.y;
+    if (!dragged && Math.hypot(dx, dy) < 5) return;
+    if (!dragged) {
+      dragged = true;
+      svg.setPointerCapture(event.pointerId);
+      svg.classList.add("is-dragging");
+    }
+    const m = dragging.inverse;
+    const [x,y,w,h] = dragging.start;
+    setViewport([x - (dx*m.a + dy*m.c), y - (dx*m.b + dy*m.d), w, h]);
+  });
+  function stopDrag() {
+    dragging = null;
+    svg.classList.remove("is-dragging");
+  }
+  svg.addEventListener("pointerup", stopDrag);
+  svg.addEventListener("pointercancel", stopDrag);
+  svg.addEventListener("lostpointercapture", stopDrag);
+  svg.addEventListener("pointerleave", () => {if (!dragged) stopDrag();});
+  svg.addEventListener("click", event => {
+    if (dragged) {event.preventDefault(); event.stopPropagation(); dragged = false;}
+  }, true);
+  zoomControls?.addEventListener("click", event => {
+    const action = event.target.closest("[data-map-zoom]")?.dataset.mapZoom;
+    if (action === "in") zoomBy(.75);
+    if (action === "out") zoomBy(1 / .75);
+    if (action === "reset") setRegion("world");
+  });
+  search?.addEventListener("input", filterMarkets);
+  search?.addEventListener("keydown", event => {
+    if (event.key === "Escape") {search.value = ""; filterMarkets();}
+    if (event.key === "Enter" && filterMarkets() === 1) {
+      const card = cards.find(card => !card.hidden);
+      if (card) setSelected(card.dataset.code, true);
+    }
+  });
+  document.getElementById("market-search-clear")?.addEventListener("click", () => {
+    if (!search) return;
+    search.value = ""; filterMarkets(); search.focus();
+  });
+  if (searchControls && search) {searchControls.hidden = false; filterMarkets();}
+  updateInspector(selected);
   async function renderMap() {
     try {
       const response = await fetch("../data/world-countries.json", { cache: "force-cache" });
@@ -170,6 +304,9 @@
       buildMarkers();
       setSelected(selected);
       status.hidden = true;
+      if (zoomControls) zoomControls.hidden = false;
+      if (mapInstruction) mapInstruction.hidden = false;
+      setViewport(viewport);
     } catch {
       status.textContent = "The map could not load. The country listings and sources are still listed below.";
     }
