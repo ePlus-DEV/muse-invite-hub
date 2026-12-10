@@ -44,7 +44,7 @@ const issue=(number,title,body,login="YHresearcher")=>({
 const telegramBody=(code="ABC123",handle="alice_dev") => [
   "### Invite code","",code,"",
   "### Code source","","Telegram (community code shared through bot)","",
-  "### Social post or profile URL (required for Threads, X or Facebook)","","_No response_","",
+  "### Social post or profile URL (optional)","","_No response_","",
   "### Public confirmation or context (optional)","","https://t.me/"+handle,"",
   "### Remaining invites (optional; self-reported)","","_No response_","",
   "### Notes (optional)","","Submitted via Telegram by @"+handle+
