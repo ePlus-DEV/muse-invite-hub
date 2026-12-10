@@ -108,7 +108,7 @@
         class: reportedMarkets.has(code) ? "map-marker map-marker-reported" : "map-marker",
         "data-marker": code, tabindex: "0", role: "button",
         "aria-label": "Select " + marker.label +
-          (reportedMarkets.has(code) ? " — Reported store availability" : " — Verified rollout"),
+          (reportedMarkets.has(code) ? " — Press-reported rollout" : " — Verified rollout"),
         "aria-pressed": "false"
       }, markerLayer);
       el("circle", { cx: x, cy: y, r: 11, class: "map-marker-halo" }, group);
@@ -119,7 +119,7 @@
       }, group);
       label.textContent = marker.label;
       el("title", {}, group).textContent = marker.label + (reportedMarkets.has(code)
-        ? " — Reported store availability" : " — Verified rollout");
+        ? " — Press-reported rollout" : " — Verified rollout");
       group.addEventListener("click", () => setSelected(code, false));
       group.addEventListener("keydown", event => {
         if (event.key === "Enter" || event.key === " ") {
@@ -161,7 +161,7 @@
           path.addEventListener("click", () => setSelected(code, false));
           el("title", {}, path).textContent =
             (code === "EU" ? (country.name || country.code) + " — EU regional scope" : markets.get(code).querySelector(".country-copy strong").textContent) +
-            (reported ? " — Reported store availability" : " — Verified rollout");
+            (reported ? " — Press-reported rollout" : " — Verified rollout");
         }
       }
       countriesLayer.append(fragment);
