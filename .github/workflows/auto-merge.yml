@@ -67,7 +67,7 @@ jobs:
               ciHasPassed, getMaintainerAuthorization, qualifiesForDefaultAutoMerge,
               needsEplusBotReview, dispatchBotValidation, updateBranchWithBotToken, isTransientMergeError,
               confirmedMergeAfterError, awaitMergeability,
-              orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, canReuseInviteValidation, sourceIssueAllowsMerge } = await import(
+              orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, canReuseInviteValidation, sourceIssueAllowsMerge, readMergeSourceIssue } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/auto-merge.mjs"
             );
             const { readCatalog } = await import(
@@ -87,6 +87,11 @@ jobs:
               cwd:process.env.GITHUB_WORKSPACE,encoding:"utf8"
             }).trim();
             const fullName = owner + "/" + repo;
+            const readSourceIssue = (issueNumber, prNumber) => readMergeSourceIssue(
+              async () => (await github.rest.issues.get({owner,repo,issue_number:issueNumber})).data,
+              status => core.warning("PR #"+prNumber+" source Issue #"+issueNumber+
+                " unavailable (HTTP "+status+"); skipping this candidate.")
+            );
             // Reserve installation capacity for production/acceptance work.
             const quota = (await github.rest.rateLimit.get()).data.resources.core;
             if (!hasMergeApiReserve(quota.remaining,1000)) {
@@ -160,19 +165,10 @@ jobs:
               // bot data PRs; never let an orphan merge before cleanup runs.
               const originalIssue=automatedSourceIssueNumber(pr,fullName);
               if(originalIssue !== null){
-                try{
-                  const source = (await github.rest.issues.get({owner,repo,issue_number:originalIssue})).data;
-                  if (!sourceIssueAllowsMerge(source)) {
-                    core.info("PR source Issue is closed or withdrawn; skipping even with approval.");
-                    continue;
-                  }
-                }catch(error){
-                  if(error.status===410){
-                    core.info("PR #"+number+" source Issue #"+originalIssue+
-                      " was deleted; orphan cleanup will close it.");
-                    continue;
-                  }
-                  throw error;
+                const source = await readSourceIssue(originalIssue, number);
+                if (!sourceIssueAllowsMerge(source)) {
+                  core.info("PR source Issue is unavailable, closed or withdrawn; skipping even with approval.");
+                  continue;
                 }
               }
               let newInviteEligible = false;
@@ -189,9 +185,8 @@ jobs:
                     /^data\/invite-records\/community-issue-[a-z0-9-]+\.json$/.test(f.filename))) {
                 try {
                   const issue_number=Number(inviteMatch[1]);
-                  const issue=(await github.rest.issues.get({
-                    owner,repo,issue_number
-                  })).data;
+                  const issue=await readSourceIssue(issue_number, number);
+                  if (!sourceIssueAllowsMerge(issue)) continue;
                   const fileContents={};
                   for (const file of files) {
                     const result=(await github.rest.repos.getContent({
@@ -412,10 +407,8 @@ jobs:
                     continue;
                   }
                   if(sourceIssueNo!==null) {
-                    const latestIssue=(await github.rest.issues.get({
-                      owner,repo,issue_number:sourceIssueNo
-                    })).data;
-                    if(latestIssue.state!=="open" ||
+                    const latestIssue=await readSourceIssue(sourceIssueNo, number);
+                    if(!sourceIssueAllowsMerge(latestIssue) ||
                         latestIssue.updated_at!==sourceIssueUpdatedAt) {
                       core.info("PR #"+number+" source Issue changed before bot review.");
                       continue;
@@ -464,25 +457,15 @@ jobs:
                 continue;
               }
               if (originalIssue !== null) {
-                try{
-                  const source = (await github.rest.issues.get({owner,repo,issue_number:originalIssue})).data;
-                  if (!sourceIssueAllowsMerge(source)) {
-                    core.info("Source Issue closed or withdrawn before merge.");
-                    continue;
-                  }
-                }catch(error){
-                  if(error.status===410){
-                    core.info("Source Issue #"+originalIssue+" was deleted before merge.");
-                    continue;
-                  }
-                  throw error;
+                const source = await readSourceIssue(originalIssue, number);
+                if (!sourceIssueAllowsMerge(source)) {
+                  core.info("Source Issue unavailable, closed or withdrawn before merge.");
+                  continue;
                 }
               }
               if (sourceIssueNo !== null) {
-                const issueNow=(await github.rest.issues.get({
-                  owner,repo,issue_number:sourceIssueNo
-                })).data;
-                if (issueNow.state !== "open" ||
+                const issueNow=await readSourceIssue(sourceIssueNo, number);
+                if (!sourceIssueAllowsMerge(issueNow) ||
                     issueNow.updated_at !== sourceIssueUpdatedAt) {
                   core.info("PR #" + number +
                     " source Issue changed since validation; retry after re-check.");
