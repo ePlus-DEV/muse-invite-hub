@@ -47,10 +47,10 @@
       <div>
         <p class="eyebrow"><i class="fa-solid fa-earth-americas" aria-hidden="true"></i> MUSE GLOBAL ROLLOUT</p>
         <h1 id="countries-title">Where is Muse available<span class="heading-period">?</span></h1>
-        <p class="countries-lead">Explore ten verified rollout entries: nine individual countries and the EU (27 member states). Each listing links to rollout evidence; individual account eligibility may vary.</p>
+        <p class="countries-lead">Explore ten verified rollout entries: nine individual countries and the EU (27 member states). Two additional markets have reported app-store listings, separately marked below. Individual account eligibility may vary.</p>
         <p class="countries-update"><i class="fa-regular fa-calendar-check" aria-hidden="true"></i> Last reviewed <time datetime="2026-12-10">10 Dec 2026</time> · <a href="https://about.fb.com/news/tag/muse/" target="_blank" rel="noopener noreferrer">Meta Newsroom</a> · Not a real-time account eligibility checker</p>
       </div>
-      <div class="countries-stat"><strong>36</strong><span>Countries in rollout scope</span><small>9 individual countries + 27 EU members</small></div>
+      <div class="countries-stat"><strong>36</strong><span>Countries in rollout scope</span><small>9 individual countries + 27 EU members; 2 additional store listings reported</small></div>
     </section>
     <section class="map-panel" aria-labelledby="map-title">
       <div class="map-panel-head">
@@ -63,7 +63,7 @@
         </div>
       </div>
       <div class="map-visual">
-        <svg id="availability-map" viewBox="0 0 1000 500" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Map showing nine individual Muse launch countries and the European Union (27 member states; region-level evidence). Brazil and Switzerland are individually documented. Source-linked listings are below." preserveAspectRatio="xMidYMid meet">
+        <svg id="availability-map" viewBox="0 0 1000 500" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Map showing nine individual Muse launch countries and the European Union (27 member states; region-level evidence). Brazil and Switzerland are individually documented. Taiwan and South Korea are marked as store availability reported. Source-linked listings are below." preserveAspectRatio="xMidYMid meet">
           <rect width="1000" height="500" class="map-ocean"></rect>
           <g id="map-graticule" aria-hidden="true"></g>
           <g id="map-countries" aria-hidden="true"></g>
@@ -72,7 +72,7 @@
         <p id="map-loading" class="map-loading" role="status">Loading world map… The country list below is always available.</p>
       </div>
       <div class="map-panel-foot">
-        <div class="map-legend"><span><i class="map-legend-dot map-legend-confirmed"></i> Confirmed rollout</span><span><i class="map-legend-dot map-legend-reported"></i> Press-reported rollout</span><span><i class="map-legend-dot map-legend-unknown"></i> No verified announcement</span></div>
+        <div class="map-legend"><span><i class="map-legend-dot map-legend-confirmed"></i> Confirmed rollout</span><span><i class="map-legend-dot map-legend-reported"></i> Reported store availability</span><span><i class="map-legend-dot map-legend-unknown"></i> No verified announcement</span></div>
         <p>Map boundaries: <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a> (public domain, 1:110m). Singapore is displayed with a location marker.</p>
       </div>
     </section>
@@ -171,10 +171,33 @@
         <a class="country-source" href="https://european-union.europa.eu/principles-countries-history/eu-countries_en" target="_blank" rel="noopener noreferrer">Official EU member list</a>
       </article>
     </section>
+    <section class="countries-reported" aria-labelledby="reported-title">
+      <h2 id="reported-title">Reported store availability (2 additional markets)</h2>
+      <article class="country-card reported-card" data-code="TW" id="market-tw">
+        <button type="button" class="country-select" data-select="TW" aria-pressed="false" aria-controls="availability-map">
+          <span class="country-flag reported-flag" aria-hidden="true">🇹🇼</span>
+          <span class="country-copy"><strong>Taiwan</strong><span>Store listing reported · <time datetime="2026-12-10">10 Dec 2026</time></span></span>
+          <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
+        </button>
+        <p class="country-reported-detail">ABMedia reported that Muse appeared in Taiwan's App Store and Google Play. A full Meta-confirmed rollout has not been independently established.</p>
+        <a class="country-source" href="https://abmedia.io/meta-muse-taiwan-launch-guide" target="_blank" rel="noopener noreferrer">ABMedia — local store availability</a>
+      </article>
+
+      <article class="country-card reported-card" data-code="KR" id="market-kr">
+        <button type="button" class="country-select" data-select="KR" aria-pressed="false" aria-controls="availability-map">
+          <span class="country-flag reported-flag" aria-hidden="true">🇰🇷</span>
+          <span class="country-copy"><strong>South Korea</strong><span>Store listing reported · <time datetime="2026-12-10">10 Dec 2026</time></span></span>
+          <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
+        </button>
+        <p class="country-reported-detail">Korean reporting identified Muse in the local Apple App Store; registration and full feature availability remain unconfirmed.</p>
+        <a class="country-source" href="https://tradx.co.kr/news/tokenpost/edcc57ddf753eb1a" target="_blank" rel="noopener noreferrer">TRADX / TokenPost — local store listing</a>
+      </article>
+
+    </section>
     <aside class="country-disclaimer">
       <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
       <div><strong>Availability ≠ eligibility</strong>
-        <p>Blue highlights show verified country launches and EU-wide rollout scope. EU member states are highlighted based on regional evidence, not independently tested country-by-country. A market launch does not confirm that your account can sign up, skip a waitlist, redeem an invite, or receive rewards. Countries without a confirmed announcement are not necessarily blocked. Vietnam is not on the announced launch list as of 10 Dec 2026. <a href="https://muse.ai/join" target="_blank" rel="noopener noreferrer">Check with Muse <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>.</p>
+        <p>Blue highlights show verified country launches and EU-wide rollout scope. Amber highlights show reported store listings, not verified service launches. EU member states are highlighted based on regional evidence, not independently tested country-by-country. A market launch does not confirm that your account can sign up, skip a waitlist, redeem an invite, or receive rewards. Countries without a confirmed announcement are not necessarily blocked. Vietnam is not on the announced launch list as of 10 Dec 2026. <a href="https://muse.ai/join" target="_blank" rel="noopener noreferrer">Check with Muse <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>.</p>
       </div>
     </aside>
   </main>

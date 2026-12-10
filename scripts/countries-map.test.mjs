@@ -180,3 +180,19 @@ test("trusted preview supports deep country route with noindex and nested relati
   assert.ok(js.includes('euMembers.has(country.code) ? "EU" : country.code'));
   assert.ok(js.includes('label: "European Union"'));
 });
+
+test("Taiwan and South Korea store reports are visible but excluded from the confirmed count", () => {
+  const detail = renderDetailPage({id:"new-markets",code:"DPNIHH",status:"unverified",addedAt:"2026-11-11",submittedBy:"hoangsvit"});
+  const reported = [...page.matchAll(/<article class="country-card reported-card" data-code="([A-Z]{2})"/g)].map(x => x[1]);
+  assert.deepEqual(reported, ["TW", "KR"]);
+  for (const source of ["https://abmedia.io/meta-muse-taiwan-launch-guide", "https://tradx.co.kr/news/tokenpost/edcc57ddf753eb1a"]) {
+    for (const view of [home,page,detail]) assert.ok(view.includes(source), source);
+  }
+  for (const code of reported) {
+    assert.ok(!expected.includes(code));
+    assert.ok(js.includes(code + ": { longitude:"));
+    assert.ok(page.includes('data-select="' + code + '"'));
+  }
+  assert.match(page, /<strong>36<\/strong><span>Countries in rollout scope/);
+  assert.match(page, /Reported store availability/);
+});

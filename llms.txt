@@ -23,6 +23,8 @@ Meta Newsroom confirmed rollouts in the United States, Canada, Japan, Singapore,
 
 Brazil launched on 3 December 2026 ([Meta Brazil](https://about.fb.com/br/news/2026/12/muse-o-agente-pessoal-de-ia-da-meta-chega-ao-brasil/), [UOL](https://www.uol.com.br/tilt/noticias/redacao/2026/12/03/meta-muse-brasil.ghtm)). Switzerland launched on 7 December 2026 ([AFP / Meta](https://en.hespress.com/150703-metas-muse-launches-in-eu.html), [Swiss coverage](https://www.watson.ch/digital/datenschutz/223230983-meta-bringt-persoenlichen-ki-assistenten-muse-in-die-schweiz)); it is not an EU member. Total rollout scope: 36 countries.
 
+On 10 December 2026, [ABMedia](https://abmedia.io/meta-muse-taiwan-launch-guide) reported Muse appearing in Taiwan's App Store and Google Play, and [TRADX / TokenPost](https://tradx.co.kr/news/tokenpost/edcc57ddf753eb1a) reported a South Korean Apple App Store listing. These are two additional store-reported markets, not verified service launches; they are excluded from the 36-country verified total.
+
 ## Optional
 
 - [Sitemap](https://muse.eplus.dev/sitemap.xml): Lists Home, the country map and every published code-detail page (including unverified community reports); listing does not mean Muse has accepted any code.

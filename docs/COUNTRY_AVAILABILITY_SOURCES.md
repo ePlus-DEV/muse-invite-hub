@@ -37,7 +37,12 @@ EU-wide rollout confirmed by Meta to Reuters on 7 December 2026 for adults (18+)
 
 ## Press-reported rollout
 
-No additional launched markets currently meet this category. [ETNews](https://en.etnews.com/20261203200001) reported a possible South Korea launch in December; this is a future plan, not rollout evidence.
+On 10 December 2026, [ABMedia](https://abmedia.io/meta-muse-taiwan-launch-guide) reported Muse appearing in Taiwan's App Store and Google Play, and [TRADX / TokenPost](https://tradx.co.kr/news/tokenpost/edcc57ddf753eb1a) reported a South Korean Apple App Store listing. These are two additional store-reported markets, not verified service launches; they are excluded from the 36-country verified total.
+
+- Taiwan (TW): local iOS and Android store listings reported.
+- South Korea (KR): local iOS listing reported; the earlier [ETNews](https://en.etnews.com/20261203200001) report described plans, not an actual launch.
+
+Neither is classified as a verified service launch. Direct store pages and actual account eligibility have not been independently verified.
 
 ## No verified announcement
 

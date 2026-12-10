@@ -25,6 +25,8 @@
     US: { longitude: -99, latitude: 38, label: "United States", dx: 15, dy: -10 },
     CA: { longitude: -108, latitude: 57, label: "Canada", dx: 15, dy: -10 },
     JP: { longitude: 138, latitude: 36, label: "Japan", dx: -17, dy: -10, anchor: "end" },
+    KR: { longitude: 127.8, latitude: 36.5, label: "South Korea", dx: -16, dy: -14, anchor: "end" },
+    TW: { longitude: 120.95, latitude: 23.7, label: "Taiwan", dx: 14, dy: 18 },
     SG: { longitude: 103.82, latitude: 1.35, label: "Singapore", dx: 15, dy: -10 },
     MX: { longitude: -102, latitude: 24, label: "Mexico", dx: 15, dy: 20 },
     AU: { longitude: 134, latitude: -25, label: "Australia", dx: -15, dy: 20, anchor: "end" },
@@ -106,7 +108,7 @@
         class: reportedMarkets.has(code) ? "map-marker map-marker-reported" : "map-marker",
         "data-marker": code, tabindex: "0", role: "button",
         "aria-label": "Select " + marker.label +
-          (reportedMarkets.has(code) ? " — Press-reported rollout" : " — Verified rollout"),
+          (reportedMarkets.has(code) ? " — Reported store availability" : " — Verified rollout"),
         "aria-pressed": "false"
       }, markerLayer);
       el("circle", { cx: x, cy: y, r: 11, class: "map-marker-halo" }, group);
@@ -117,7 +119,7 @@
       }, group);
       label.textContent = marker.label;
       el("title", {}, group).textContent = marker.label + (reportedMarkets.has(code)
-        ? " — Press-reported rollout" : " — Verified rollout");
+        ? " — Reported store availability" : " — Verified rollout");
       group.addEventListener("click", () => setSelected(code, false));
       group.addEventListener("keydown", event => {
         if (event.key === "Enter" || event.key === " ") {
@@ -159,7 +161,7 @@
           path.addEventListener("click", () => setSelected(code, false));
           el("title", {}, path).textContent =
             (code === "EU" ? (country.name || country.code) + " — EU regional scope" : markets.get(code).querySelector(".country-copy strong").textContent) +
-            (reported ? " — Press-reported rollout" : " — Verified rollout");
+            (reported ? " — Reported store availability" : " — Verified rollout");
         }
       }
       countriesLayer.append(fragment);
