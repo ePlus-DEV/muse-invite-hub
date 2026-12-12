@@ -4,9 +4,19 @@ name = "muse-invite-hub-telegram"
 main = "worker.mjs"
 compatibility_date = "2025-11-01"
 
-# Durable update-ID deduplication + per-chat rate-limit state.
-# Create the namespace once and replace the id below:
-#   npx wrangler kv namespace create BOT_STATE
+# Primary bot state (dedup, rate limits, profiles, notify markers) in D1:
+# KV's free tier allows only 1,000 puts/day, D1 allows ~100,000 rows/day.
+# Create the database once, then set its ID as the MUSE_BOT_DB_ID build
+# variable (prepare-deploy.mjs substitutes the placeholder, fail-closed):
+#   npx wrangler d1 create muse-invite-hub-bot-db
+[[d1_databases]]
+binding = "BOT_DB"
+database_name = "muse-invite-hub-bot-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+# Legacy state namespace, READ-ONLY fallback during the KV→D1 cutover
+# (see d1-state.mjs). Never write to it again; remove this binding in a
+# follow-up once legacy reads have drained.
 [[kv_namespaces]]
 binding = "BOT_STATE"
 id = "REPLACE_WITH_KV_NAMESPACE_ID"
