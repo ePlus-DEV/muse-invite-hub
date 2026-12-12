@@ -1,12 +1,13 @@
 {
   "id": "community-issue-1320",
   "code": "KMIM1U",
-  "status": "unverified",
+  "status": "reported-not-working",
   "addedAt": "2026-12-06",
   "feedbackIssueNumber": 1320,
   "submittedBy": "wakas-ahmad",
-  "note": "Community-submitted in issue #1320; redemption not independently verified.",
+  "note": "Original contributor reports fully redeemed and not working in Issue #1320 on 2026-12-09; prior remaining count is historical, not current.",
   "submittedById": 43578337,
   "reportedRemaining": 24,
-  "usageReportedAt": "2026-12-06"
+  "usageReportedAt": "2026-12-06",
+  "checkedAt": "2026-12-09"
 }
