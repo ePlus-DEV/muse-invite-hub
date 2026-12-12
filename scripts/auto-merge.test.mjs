@@ -424,7 +424,7 @@ test("eplus-bot CI dispatch prepares validation for the next hourly merge slot",
   const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
   assert.match(workflow,/await dispatchBotValidation\(/);
   assert.match(workflow,/workflow_run:/);
-  assert.match(workflow,/cron: "8,18,28,38,48,58 \* \* \* \*"/);
+  assert.match(workflow,/cron: "12,27,42,57 \* \* \* \*"/);
   assert.match(workflow,/workflow_id:"validate\.yml"/,
     "retain a safe GITHUB_TOKEN fallback for validation");
 

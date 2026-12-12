@@ -12,7 +12,7 @@ name: Conditional PR auto-merge
 # publishes to the latest main, with hourly reconciliation as recovery.
 on:
   schedule:
-    - cron: "8,18,28,38,48,58 * * * *"
+    - cron: "12,27,42,57 * * * *"
   workflow_dispatch:
     inputs:
       remaining:
