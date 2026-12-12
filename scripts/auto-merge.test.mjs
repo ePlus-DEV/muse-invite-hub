@@ -814,3 +814,17 @@ test("missing source issue skips only that candidate, including a 404 race befor
   assert.equal((workflow.match(/await readSourceIssue\(/g)||[]).length,5);
   assert.equal((workflow.match(/github\.rest\.issues\.get\(/g)||[]).length,1);
 });
+
+test("only merge decisions and ready Pages deployments hold their respective locks", () => {
+  for (const [file, job, group] of [
+    ["auto-merge", "merge", "muse-maintainer-auto-merge-main"],
+    ["pages", "deploy", "muse-invite-hub-pages-publish"],
+  ]) {
+    const yaml = readFileSync(new URL(`../.github/workflows/${file}.yml`, import.meta.url), "utf8");
+    assert.doesNotMatch(yaml, /^concurrency:/m);
+    const section = yaml.split(`\n  ${job}:\n`)[1].split(/^  \w+:/m)[0];
+    assert.ok(section.includes(`    concurrency:\n      group: ${group}\n      cancel-in-progress: false`));
+    assert.match(section, /ref: main/);
+    if (job === "deploy") assert.match(section, /if: needs.capacity.outputs.ready == 'true'/);
+  }
+});
