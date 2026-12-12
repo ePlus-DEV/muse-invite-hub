@@ -32,12 +32,12 @@ permissions:
   checks: read
 
 # All merges target main. Serialize decisions to avoid racing independent PRs.
-concurrency:
-  group: muse-maintainer-auto-merge-main
-  cancel-in-progress: false
-
 jobs:
   merge:
+    # Release main as soon as the merge decision finishes, before publication.
+    concurrency:
+      group: muse-maintainer-auto-merge-main
+      cancel-in-progress: false
     if: >-
       github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
@@ -589,13 +589,14 @@ jobs:
     secrets: inherit
 
   continue_queue:
+    timeout-minutes: 3
     needs: [merge]
     if: (needs.merge.outputs.merged == 'true' || needs.merge.outputs.progress == 'true') && needs.merge.outputs.more == 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: write
     steps:
-      - name: Wake remaining queue after confirmed publication
+      - name: Wake remaining queue after merge or progress
         uses: actions/github-script@v8
         with:
           script: |
