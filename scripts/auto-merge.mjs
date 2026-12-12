@@ -390,6 +390,21 @@ export function hasPendingMergeValidation(headSha, runs=[]) {
     active.has(run.status));
 }
 
+// A verified new-invite PR that fell behind main cannot reuse its old CI
+// once the base delta is no longer append-only records. Synchronize it in
+// queue order (oldest Issue first) instead of deferring the sync behind
+// newer merges: under continuous inflow the deferred sync never runs and
+// the oldest PRs starve permanently. Only independently verified records
+// may be updated without a human; maintainer-authorized PRs keep their
+// SHA-bound authorization and need manual reauthorization after a sync.
+export function staleSyncDecision({behindBy, reuseAcrossBase=false,
+  newInviteEligible=false, authorized=false}={}) {
+  if (!Number.isSafeInteger(behindBy) || behindBy < 0) return "skip";
+  if (behindBy === 0 || reuseAcrossBase) return "skip";
+  if (newInviteEligible && !authorized) return "sync";
+  return "manual";
+}
+
 export function hasMergeApiReserve(remaining, reserve=250) {
   return remaining != null && Number.isFinite(Number(remaining)) &&
     Number(remaining) > reserve;
