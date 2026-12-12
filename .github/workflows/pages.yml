@@ -29,12 +29,9 @@ permissions:
 
 # Never interrupt an active publish/acceptance pass. Hourly reconciliation
 # recovers missing deployments and retries unfinished post-publication work.
-concurrency:
-  group: muse-invite-hub-pages-publish
-  cancel-in-progress: false
-
 jobs:
   capacity:
+    timeout-minutes: 5
     if: >-
       inputs.confirmed_merge || github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
@@ -76,6 +73,10 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
   deploy:
+    # Only ready deployments compete. Checkout latest main after acquiring the lock.
+    concurrency:
+      group: muse-invite-hub-pages-publish
+      cancel-in-progress: false
     needs: capacity
     if: needs.capacity.outputs.ready == 'true'
     runs-on: ubuntu-latest
