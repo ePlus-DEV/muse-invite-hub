@@ -424,7 +424,7 @@ test("eplus-bot CI dispatch prepares validation for the next hourly merge slot",
   const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
   assert.match(workflow,/await dispatchBotValidation\(/);
   assert.match(workflow,/workflow_run:/);
-  assert.match(workflow,/cron: "15,35 \* \* \* \*"/);
+  assert.match(workflow,/cron: "8,18,28,38,48,58 \* \* \* \*"/);
   assert.match(workflow,/workflow_id:"validate\.yml"/,
     "retain a safe GITHUB_TOKEN fallback for validation");
 
@@ -661,12 +661,19 @@ test("CI completion wakes ready-first queue and bot sync avoids duplicate dispat
   assert.doesNotMatch(workflow,/!validatedHead \|\| pr\.head\.sha === validatedHead/);
   assert.match(workflow,/workflow_run:/);
   assert.match(workflow,/workflow_id:"auto-merge\.yml"/);
-  assert.match(workflow,/remaining < 1 \|\| remaining > 4/);
-  assert.match(workflow,/needs\.merge\.outputs\.merged == 'true' && needs\.merge\.outputs\.more == 'true' && needs\.publish\.result == 'success'/);
+  assert.match(workflow,/remaining < 1 \|\| remaining > 24/);
+  assert.match(workflow,/\(needs\.merge\.outputs\.merged == 'true' \|\| needs\.merge\.outputs\.progress == 'true'\) && needs\.merge\.outputs\.more == 'true'/);
+  assert.doesNotMatch(workflow,/needs\.publish\.result/);
   assert.match(workflow,/validationCache\.get\(pr\.head\.sha\)/);
   assert.doesNotMatch(workflow,/deferredSync/);
   assert.match(workflow,/staleSyncDecision\(\{/);
-  assert.match(workflow,/if \(!syncFailed\) break;/);
+  assert.match(workflow,/if \(!syncFailed\) \{/);
+  assert.match(workflow,/const MAX_SYNCS_PER_PASS = 5;/);
+  assert.match(workflow,/syncs\+\+; progressed = true;/);
+  assert.match(workflow,/if \(syncs >= MAX_SYNCS_PER_PASS\) break;/);
+  assert.match(workflow,/continue candidates;/);
+  assert.match(workflow,/if \(progressed && !mergedOne\) \{/);
+  assert.match(workflow,/core\.setOutput\("progress", "true"\);/);
   assert.match(workflow,/CI pending; continuing with other candidates/);
   assert.doesNotMatch(workflow,/workflow_id:"pages\.yml"/);
   assert.match(workflow,/if: needs\.merge\.outputs\.merged == 'true'/);
@@ -675,7 +682,9 @@ test("CI completion wakes ready-first queue and bot sync avoids duplicate dispat
   assert.match(workflow,/confirmed_merge: true/);
   assert.match(workflow,/requests >= 300/);
   assert.match(workflow,/botSynced = true/);
-  assert.match(workflow,/if \(botSynced\) break;/);
+  assert.match(workflow,/if \(botSynced\) \{/);
+  assert.doesNotMatch(workflow,/if \(botSynced\) break;/);
+  assert.doesNotMatch(workflow,/if \(!syncFailed\) break;/);
 });
 
 
@@ -804,4 +813,18 @@ test("missing source issue skips only that candidate, including a 404 race befor
   const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
   assert.equal((workflow.match(/await readSourceIssue\(/g)||[]).length,5);
   assert.equal((workflow.match(/github\.rest\.issues\.get\(/g)||[]).length,1);
+});
+
+test("only merge decisions and ready Pages deployments hold their respective locks", () => {
+  for (const [file, job, group] of [
+    ["auto-merge", "merge", "muse-maintainer-auto-merge-main"],
+    ["pages", "deploy", "muse-invite-hub-pages-publish"],
+  ]) {
+    const yaml = readFileSync(new URL(`../.github/workflows/${file}.yml`, import.meta.url), "utf8");
+    assert.doesNotMatch(yaml, /^concurrency:/m);
+    const section = yaml.split(`\n  ${job}:\n`)[1].split(/^  \w+:/m)[0];
+    assert.ok(section.includes(`    concurrency:\n      group: ${group}\n      cancel-in-progress: false`));
+    assert.match(section, /ref: main/);
+    if (job === "deploy") assert.match(section, /if: needs.capacity.outputs.ready == 'true'/);
+  }
 });
