@@ -4,9 +4,51 @@
 review rules — on Cloudflare Workers instead of an OCI VM. It reuses
 `bot.mjs` and `github.mjs` unchanged. Webhook secret comparison is
 constant-time (SHA-256 digest comparison), and update-ID deduplication plus
-the per-chat write rate limit live in a KV namespace, so they stay durable
+the per-chat write rate limit live in D1 (`BOT_DB`), so they stay durable
 across Worker instances. No polling, cron or paid plan is required; the
 Workers free tier is more than enough for webhook traffic.
+
+## State storage: D1 primary, KV legacy read-only (2026-12-12)
+
+Bot state moved from Workers KV to D1 because the KV free tier allows only
+**1,000 puts/day account-wide**, while this bot writes dedup/profile state
+on every Telegram update; on 2026-12-12 the account exceeded the KV put
+quota and state writes were blocked for ~56 minutes. D1's free tier allows
+~100,000 rows written/day. `telegram/d1-state.mjs` implements the same
+get/put/delete/list surface (including TTLs) over a single `bot_state`
+table, created lazily on first use — no migration step is needed.
+
+Cutover semantics: **all writes go to D1; KV is never written again**
+(except `delete()`, the `/delete_data` privacy path, which erases both
+stores so a legacy profile cannot resurrect). Reads check D1 first and
+fall back to read-only KV, copying durable keys (`profile:`,
+`notify:baseline`, `notify:sent:`) into D1 on first read, so existing
+subscribers/profiles survive with no manual data migration. Ephemeral keys
+(dedup, rate limits) expire in KV on their own. After a transition period,
+remove the `BOT_STATE` binding and the fallback in a follow-up change.
+
+One-time setup before merging the D1 change (Cloudflare dashboard, account
+**Dev@eplus.dev's Account** — the account that owns this Worker):
+
+1. **Workers & Pages → D1 → Create database**, name exactly
+   `muse-invite-hub-bot-db`. (Or `npx wrangler d1 create muse-invite-hub-bot-db`
+   with Wrangler authenticated to that account.)
+2. Copy the new database's **UUID**.
+3. On the `muse-invite-hub-telegram` Worker: **Settings → Builds → Build
+   variables**, add `MUSE_BOT_DB_ID` = that UUID. Keep the existing
+   `MUSE_BOT_STATE_KV_ID` variable unchanged.
+4. Merge the D1 change to `main`. `prepare-deploy.mjs` fail-closes the
+   build if either ID is missing/invalid, so a misconfigured build cannot
+   deploy a KV-writing Worker.
+5. Verify: the Cloudflare production build succeeds, `/version` shows the
+   merged SHA, `/start` in the bot works, and over the following day the
+   account's **KV puts drop to ~0** (Cloudflare dashboard → Workers KV
+   metrics) while D1 rows written stay far below 100k/day.
+
+Rollback: revert the merge commit on `main`; the previous Worker version
+resumes KV state (profiles written only to D1 during the D1 period would
+not be visible to it — acceptable for a short rollback window, and the
+reason to verify promptly after deploy).
 
 Merging alone does **not** deploy the bot unless Cloudflare Workers Builds is
 connected to this repository. GitHub Pages and Cloudflare Workers deploy
@@ -48,7 +90,8 @@ or GitHub Issues write token just to make a PR check green.
    `npx wrangler preview` is the **separate preview command**, not evidence
    that your production deploy command is misconfigured.
 5. Keep `MUSE_BOT_STATE_KV_ID` set to the existing production `BOT_STATE`
-   namespace ID. Merge a reviewed, CI-green `telegram/` change to `main`,
+   namespace ID and `MUSE_BOT_DB_ID` set to the `muse-invite-hub-bot-db`
+   D1 database UUID (see "State storage" above). Merge a reviewed, CI-green `telegram/` change to `main`,
    then check Cloudflare **Production** Builds and `/version` on the actual
    webhook Worker. A PR-only build cannot prove production deployment.
 
@@ -85,8 +128,9 @@ In **Workers & Pages → existing Telegram Worker → Settings → Builds**:
 - **Build watch paths → Exclude paths:** empty
 - **Build command:** `node prepare-deploy.mjs`
 - **Deploy command:** `npx wrangler deploy --config wrangler.deploy.toml`
-- **Build variable:** `MUSE_BOT_STATE_KV_ID` = the existing private-state
-  KV namespace ID; do **not** create a replacement namespace
+- **Build variables:** `MUSE_BOT_STATE_KV_ID` = the existing private-state
+  KV namespace ID (do **not** create a replacement namespace) and
+  `MUSE_BOT_DB_ID` = the `muse-invite-hub-bot-db` D1 database UUID
 - **Preview builds:** disabled for this production-only test
 
 The include filter matches nested paths, for example
@@ -122,14 +166,20 @@ No Cloudflare account configuration is stored in this repository.
 - A **fine-grained** GitHub token scoped ONLY to `ePlus-DEV/muse-invite-hub`
   with **Issues: Read and write** (same credential as the OCI deployment).
 
-### 2. Create the KV namespace (first installation only)
+### 2. Create the state stores (first installation only)
 
 ```bash
 cd telegram
+npx wrangler d1 create muse-invite-hub-bot-db
 npx wrangler kv namespace create BOT_STATE
 ```
 
-Use the **existing** namespace ID as `MUSE_BOT_STATE_KV_ID` and run `node prepare-deploy.mjs`, then deploy with `npx wrangler deploy --config wrangler.deploy.toml`. Never commit the generated configuration.
+Use the D1 database UUID as `MUSE_BOT_DB_ID` and the **existing** KV
+namespace ID as `MUSE_BOT_STATE_KV_ID`, run `node prepare-deploy.mjs`, then
+deploy with `npx wrangler deploy --config wrangler.deploy.toml`. Never commit
+the generated configuration. For the existing production bot, do **not**
+create a replacement KV namespace — it holds the legacy profiles that the
+D1 cutover reads from.
 
 ### 3. Set the three secrets (never commit them)
 
