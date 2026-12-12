@@ -7,7 +7,7 @@ import {
   AUTO_MERGE_MAINTAINER, AUTO_MERGE_BLOCK_LABEL,
   getMaintainerAuthorization, ciHasPassed, autoMergeDecision,
   qualifiesForDefaultAutoMerge, AUTO_MERGE_DEFAULT_AUTHOR, AUTO_MERGE_MAX_DOC_FILES, verifyNewGithubInvitePR, verifyNewSocialInvitePR, verifyNewTelegramInvitePR, needsEplusBotReview,
-  isTransientMergeError, confirmedMergeAfterError, shouldDispatchPagesRecovery, dispatchBotValidation, updateBranchWithBotToken, awaitMergeability, orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, canReuseInviteValidation, sourceIssueAllowsMerge, readMergeSourceIssue
+  isTransientMergeError, confirmedMergeAfterError, shouldDispatchPagesRecovery, dispatchBotValidation, updateBranchWithBotToken, awaitMergeability, orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, canReuseInviteValidation, staleSyncDecision, sourceIssueAllowsMerge, readMergeSourceIssue
 } from "./auto-merge.mjs";
 
 const HEAD="a".repeat(40);
@@ -664,7 +664,9 @@ test("CI completion wakes ready-first queue and bot sync avoids duplicate dispat
   assert.match(workflow,/remaining < 1 \|\| remaining > 4/);
   assert.match(workflow,/needs\.merge\.outputs\.merged == 'true' && needs\.merge\.outputs\.more == 'true' && needs\.publish\.result == 'success'/);
   assert.match(workflow,/validationCache\.get\(pr\.head\.sha\)/);
-  assert.match(workflow,/deferredSync \?\?= candidate/);
+  assert.doesNotMatch(workflow,/deferredSync/);
+  assert.match(workflow,/staleSyncDecision\(\{/);
+  assert.match(workflow,/if \(!syncFailed\) break;/);
   assert.match(workflow,/CI pending; continuing with other candidates/);
   assert.doesNotMatch(workflow,/workflow_id:"pages\.yml"/);
   assert.match(workflow,/if: needs\.merge\.outputs\.merged == 'true'/);
@@ -676,6 +678,22 @@ test("CI completion wakes ready-first queue and bot sync avoids duplicate dispat
   assert.match(workflow,/if \(botSynced\) break;/);
 });
 
+
+test("stale verified PRs sync in queue order instead of starving behind newer merges",()=>{
+  // Up to date or CI reusable across append-only delta: no sync needed.
+  assert.equal(staleSyncDecision({behindBy:0,newInviteEligible:true}),"skip");
+  assert.equal(staleSyncDecision({behindBy:173,reuseAcrossBase:true,newInviteEligible:true}),"skip");
+  // Behind main with no reusable CI: verified records sync immediately.
+  assert.equal(staleSyncDecision({behindBy:173,newInviteEligible:true}),"sync");
+  // Maintainer-authorized or unverified PRs are never synced silently:
+  // a sync would invalidate the SHA-bound authorization.
+  assert.equal(staleSyncDecision({behindBy:5,newInviteEligible:true,authorized:true}),"manual");
+  assert.equal(staleSyncDecision({behindBy:5,newInviteEligible:false}),"manual");
+  // Malformed compare data fails closed.
+  assert.equal(staleSyncDecision({behindBy:undefined,newInviteEligible:true}),"skip");
+  assert.equal(staleSyncDecision({behindBy:-1,newInviteEligible:true}),"skip");
+  assert.equal(staleSyncDecision({}),"skip");
+});
 
 test("merge queue uses original Issue order rather than PR creation or CI event order",()=>{
   const repo="ePlus-DEV/muse-invite-hub";
