@@ -7,15 +7,18 @@ name: Conditional PR auto-merge
 # Existing-code, attribution changes, quotas and other PRs still require human approval.
 # Scheduled recovery plus successful CI wakeups. Only a confirmed merge may
 # enqueue one bounded continuation; unsuccessful passes never self-dispatch.
+# Continuations chain merges without waiting for each Pages publish: the
+# publish job still runs per merge and Pages concurrency coalesces queued
+# publishes to the latest main, with hourly reconciliation as recovery.
 on:
   schedule:
-    - cron: "15,35 * * * *"
+    - cron: "8,18,28,38,48,58 * * * *"
   workflow_dispatch:
     inputs:
       remaining:
-        description: Remaining confirmed-merge continuations (0-4)
+        description: Remaining confirmed-merge continuations (0-24)
         type: number
-        default: 4
+        default: 24
   workflow_run:
     workflows: [Validate website and invite catalog]
     types: [completed]
@@ -555,8 +558,8 @@ jobs:
     secrets: inherit
 
   continue_queue:
-    needs: [merge, publish]
-    if: needs.merge.outputs.merged == 'true' && needs.merge.outputs.more == 'true' && needs.publish.result == 'success'
+    needs: [merge]
+    if: needs.merge.outputs.merged == 'true' && needs.merge.outputs.more == 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -566,8 +569,8 @@ jobs:
         with:
           script: |
             const remaining = context.eventName === "workflow_dispatch"
-              ? Number(context.payload.inputs?.remaining ?? 4) : 4;
-            if (!Number.isInteger(remaining) || remaining < 1 || remaining > 4) return;
+              ? Number(context.payload.inputs?.remaining ?? 24) : 24;
+            if (!Number.isInteger(remaining) || remaining < 1 || remaining > 24) return;
             await github.rest.actions.createWorkflowDispatch({
               ...context.repo, workflow_id:"auto-merge.yml",ref:"main",
               inputs:{remaining:String(remaining-1)}
