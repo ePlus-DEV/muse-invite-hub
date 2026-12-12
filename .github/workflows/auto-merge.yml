@@ -5,8 +5,9 @@ name: Conditional PR auto-merge
 # after trusted record/Issue comparison and green CI. Documentation-only
 # maintainer PRs also use safe default auto-merge.
 # Existing-code, attribution changes, quotas and other PRs still require human approval.
-# Scheduled recovery plus successful CI wakeups. Only a confirmed merge may
-# enqueue one bounded continuation; unsuccessful passes never self-dispatch.
+# Scheduled recovery plus successful CI wakeups. Only a confirmed merge or
+# real progress (a branch sync or an eplus-bot approval) may enqueue one
+# bounded continuation; no-progress passes never self-dispatch.
 # Continuations chain merges without waiting for each Pages publish: the
 # publish job still runs per merge and Pages concurrency coalesces queued
 # publishes to the latest main, with hourly reconciliation as recovery.
@@ -47,6 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       merged: ${{ steps.gate.outputs.merged }}
+      progress: ${{ steps.gate.outputs.progress }}
       more: ${{ steps.gate.outputs.more }}
     timeout-minutes: 10
     steps:
@@ -138,10 +140,14 @@ jobs:
             // Scan candidates oldest-Issue first. A stale verified PR is
             // synchronized in queue order instead of deferring its sync
             // behind newer merges, which starved the oldest PRs forever
-            // under continuous inflow. Still at most one branch sync,
-            // approval or merge per pass.
+            // under continuous inflow. Up to five branch syncs per pass
+            // (syncs are low-risk and main moves constantly, so one sync
+            // per pass cannot keep up with inflow); still at most one
+            // approval or merge per pass, and a merge ends the pass.
+            const MAX_SYNCS_PER_PASS = 5;
+            let syncs = 0, progressed = false, mergedOne = false;
             const validationCache = new Map();
-            for (const candidate of candidates) {
+            candidates: for (const candidate of candidates) {
               if (!hasMergeApiReserve(remaining,1000) || requests >= 300) {
                 core.warning("Merge queue deferred: API reserve reached.");
                 break;
@@ -313,9 +319,14 @@ jobs:
                     core.info("Updated verified bot PR #" + number +
                       " with the current main; waiting for new-head CI.");
                     // A successful eplus-bot update already triggers pull_request CI.
-                    // Do not duplicate that CI with a dispatch, or sync every stale
-                    // branch in one sweep. The next scheduled slot rechecks CI.
-                    if (botSynced) break;
+                    // Do not duplicate that CI with a dispatch. Keep scanning so
+                    // up to MAX_SYNCS_PER_PASS stale branches sync in one pass;
+                    // their CI completions wake later passes.
+                    if (botSynced) {
+                      syncs++; progressed = true;
+                      if (syncs >= MAX_SYNCS_PER_PASS) break;
+                      continue candidates;
+                    }
                     // The GITHUB_TOKEN branch update suppresses ordinary push triggers.
                     // Once GitHub applies it, dispatch CI with eplus-bot so
                     // its completion can wake this auto-merge workflow.
@@ -358,9 +369,13 @@ jobs:
                     core.warning("PR #" + number +
                       " could not update its stale branch: " + error.message);
                   }
-                  // One sync per pass; a failed sync must not block the
-                  // rest of the queue, so only stop after a real sync.
-                  if (!syncFailed) break;
+                  // A failed sync must not block the rest of the queue.
+                  // A real sync counts toward the per-pass sync cap and
+                  // as progress for the bounded continuation chain.
+                  if (!syncFailed) {
+                    syncs++; progressed = true;
+                    if (syncs >= MAX_SYNCS_PER_PASS) break;
+                  }
                 } else {
                   core.info("PR #" + number + " is behind main by " +
                     compared.data.behind_by + " commits; manual reauthorization needed.");
@@ -439,7 +454,12 @@ jobs:
                       " (HTTP "+reviewResponse.status+").");
                   }
                   core.info("@eplus-bot APPROVED PR #"+number+
-                    " at "+decision.sha+". Next scheduled slot will recheck.");
+                    " at "+decision.sha+". Continuation will recheck.");
+                  // Approval ends the pass (safer than scanning on with
+                  // changed review state); progress continuation below
+                  // immediately wakes the next pass instead of waiting
+                  // for the next scheduled slot.
+                  progressed = true;
                   break;
                 }
               }
@@ -528,11 +548,22 @@ jobs:
                 core.warning("PR #" + number + " merge was not accepted.");
                 continue;
               }
+              mergedOne = true;
               core.setOutput("merged", "true");
               core.setOutput("more", String(candidates.some(p=>p.number!==number &&
                 /^auto\/issue-[1-9]\d*-invite$/.test(p.head?.ref||""))));
               core.info("Merged PR #" + number + "; publishing main.");
               break;
+            }
+            if (progressed && !mergedOne) {
+              // Syncs/approval advanced the queue without a merge: wake
+              // one bounded continuation so the chain does not die
+              // waiting for cron/CI. No-progress passes never dispatch.
+              core.setOutput("progress", "true");
+              core.setOutput("more", String(candidates.some(p=>
+                /^auto\/issue-[1-9]\d*-invite$/.test(p.head?.ref||""))));
+              core.info("Progress without merge (" + syncs +
+                " sync(s)); waking bounded continuation.");
             }
             } catch (error) {
               if (error.message !== deferred && !isRateLimit(error)) throw error;
@@ -559,7 +590,7 @@ jobs:
 
   continue_queue:
     needs: [merge]
-    if: needs.merge.outputs.merged == 'true' && needs.merge.outputs.more == 'true'
+    if: (needs.merge.outputs.merged == 'true' || needs.merge.outputs.progress == 'true') && needs.merge.outputs.more == 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: write
