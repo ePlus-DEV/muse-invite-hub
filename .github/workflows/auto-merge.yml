@@ -7,15 +7,18 @@ name: Conditional PR auto-merge
 # Existing-code, attribution changes, quotas and other PRs still require human approval.
 # Scheduled recovery plus successful CI wakeups. Only a confirmed merge may
 # enqueue one bounded continuation; unsuccessful passes never self-dispatch.
+# Continuations chain merges without waiting for each Pages publish: the
+# publish job still runs per merge and Pages concurrency coalesces queued
+# publishes to the latest main, with hourly reconciliation as recovery.
 on:
   schedule:
-    - cron: "15,35 * * * *"
+    - cron: "8,18,28,38,48,58 * * * *"
   workflow_dispatch:
     inputs:
       remaining:
-        description: Remaining confirmed-merge continuations (0-4)
+        description: Remaining confirmed-merge continuations (0-24)
         type: number
-        default: 4
+        default: 24
   workflow_run:
     workflows: [Validate website and invite catalog]
     types: [completed]
@@ -67,7 +70,7 @@ jobs:
               ciHasPassed, getMaintainerAuthorization, qualifiesForDefaultAutoMerge,
               needsEplusBotReview, dispatchBotValidation, updateBranchWithBotToken, isTransientMergeError,
               confirmedMergeAfterError, awaitMergeability,
-              orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, canReuseInviteValidation, sourceIssueAllowsMerge, readMergeSourceIssue } = await import(
+              orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, canReuseInviteValidation, staleSyncDecision, sourceIssueAllowsMerge, readMergeSourceIssue } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/auto-merge.mjs"
             );
             const { readCatalog } = await import(
@@ -132,14 +135,13 @@ jobs:
             });
             const candidates = orderMergeQueue(open,fullName,automatedSourceIssueNumber);
 
-            // First scan ready candidates; only if none can merge, synchronize
-            // one stale branch. Recheck that candidate before any write.
-            let deferredSync = null;
+            // Scan candidates oldest-Issue first. A stale verified PR is
+            // synchronized in queue order instead of deferring its sync
+            // behind newer merges, which starved the oldest PRs forever
+            // under continuous inflow. Still at most one branch sync,
+            // approval or merge per pass.
             const validationCache = new Map();
-            for (const entry of [...candidates, null]) {
-              const retrySync = entry === null;
-              const candidate = retrySync ? deferredSync : entry;
-              if (!candidate) break;
+            for (const candidate of candidates) {
               if (!hasMergeApiReserve(remaining,1000) || requests >= 300) {
                 core.warning("Merge queue deferred: API reserve reached.");
                 break;
@@ -274,15 +276,16 @@ jobs:
                   mainDelta:delta.data,files});
                 if (reuseAcrossBase) core.info("Reusing exact-head green CI for verified PR #"+number+" across unrelated append-only records.");
               }
-              if (compared.data.behind_by !== 0 && !reuseAcrossBase) {
-                if (newInviteEligible && !authorization.authorized) {
-                  if (!retrySync) {
-                    deferredSync ??= candidate;
-                    continue;
-                  }
+              const syncDecision = staleSyncDecision({
+                behindBy:compared.data.behind_by, reuseAcrossBase,
+                newInviteEligible, authorized:authorization.authorized
+              });
+              if (syncDecision !== "skip") {
+                if (syncDecision === "sync") {
                   // Only independently verified new-code records can be
                   // updated without a human. Never force-push or silently
                   // invalidate authorizations for other types of PR.
+                  let syncFailed = false;
                   try {
                     // Update with the eplus-bot token, not GITHUB_TOKEN:
                     // a github-actions[bot] branch update leaves the
@@ -351,10 +354,13 @@ jobs:
                         " update is pending; next reconciliation will verify the new head.");
                     }
                   } catch(error) {
+                    syncFailed = true;
                     core.warning("PR #" + number +
                       " could not update its stale branch: " + error.message);
                   }
-                  break;
+                  // One sync per pass; a failed sync must not block the
+                  // rest of the queue, so only stop after a real sync.
+                  if (!syncFailed) break;
                 } else {
                   core.info("PR #" + number + " is behind main by " +
                     compared.data.behind_by + " commits; manual reauthorization needed.");
@@ -552,8 +558,8 @@ jobs:
     secrets: inherit
 
   continue_queue:
-    needs: [merge, publish]
-    if: needs.merge.outputs.merged == 'true' && needs.merge.outputs.more == 'true' && needs.publish.result == 'success'
+    needs: [merge]
+    if: needs.merge.outputs.merged == 'true' && needs.merge.outputs.more == 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: write
@@ -563,8 +569,8 @@ jobs:
         with:
           script: |
             const remaining = context.eventName === "workflow_dispatch"
-              ? Number(context.payload.inputs?.remaining ?? 4) : 4;
-            if (!Number.isInteger(remaining) || remaining < 1 || remaining > 4) return;
+              ? Number(context.payload.inputs?.remaining ?? 24) : 24;
+            if (!Number.isInteger(remaining) || remaining < 1 || remaining > 24) return;
             await github.rest.actions.createWorkflowDispatch({
               ...context.repo, workflow_id:"auto-merge.yml",ref:"main",
               inputs:{remaining:String(remaining-1)}
