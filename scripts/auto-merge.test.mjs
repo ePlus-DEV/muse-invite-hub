@@ -424,7 +424,7 @@ test("eplus-bot CI dispatch prepares validation for the next hourly merge slot",
   const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
   assert.match(workflow,/await dispatchBotValidation\(/);
   assert.match(workflow,/workflow_run:/);
-  assert.match(workflow,/cron: "15,35 \* \* \* \*"/);
+  assert.match(workflow,/cron: "8,18,28,38,48,58 \* \* \* \*"/);
   assert.match(workflow,/workflow_id:"validate\.yml"/,
     "retain a safe GITHUB_TOKEN fallback for validation");
 
@@ -661,8 +661,9 @@ test("CI completion wakes ready-first queue and bot sync avoids duplicate dispat
   assert.doesNotMatch(workflow,/!validatedHead \|\| pr\.head\.sha === validatedHead/);
   assert.match(workflow,/workflow_run:/);
   assert.match(workflow,/workflow_id:"auto-merge\.yml"/);
-  assert.match(workflow,/remaining < 1 \|\| remaining > 4/);
-  assert.match(workflow,/needs\.merge\.outputs\.merged == 'true' && needs\.merge\.outputs\.more == 'true' && needs\.publish\.result == 'success'/);
+  assert.match(workflow,/remaining < 1 \|\| remaining > 24/);
+  assert.match(workflow,/needs\.merge\.outputs\.merged == 'true' && needs\.merge\.outputs\.more == 'true'/);
+  assert.doesNotMatch(workflow,/needs\.publish\.result/);
   assert.match(workflow,/validationCache\.get\(pr\.head\.sha\)/);
   assert.doesNotMatch(workflow,/deferredSync/);
   assert.match(workflow,/staleSyncDecision\(\{/);
