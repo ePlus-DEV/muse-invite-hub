@@ -3,9 +3,11 @@
  * Same behavior and messages as server.mjs (the OCI/Node runtime); only the
  * transport and durable state differ:
  * - Webhook secret is compared in constant time over SHA-256 digests.
- * - Update-ID deduplication and the per-chat write rate limit live in the
- *   BOT_STATE KV namespace instead of an on-disk file, so dedup stays durable
- *   across Worker instances and restarts (see AGENTS.md).
+ * - Update-ID deduplication and the per-chat write rate limit live in D1
+ *   (BOT_DB) instead of an on-disk file, so dedup stays durable across
+ *   Worker instances and restarts. The legacy BOT_STATE KV namespace is
+ *   read-only fallback during the KV→D1 cutover (see d1-state.mjs): KV's
+ *   1,000 puts/day free quota is too small for per-update dedup writes.
  * - github.mjs keeps its own idempotency markers as a second layer.
  * Secrets arrive only as Worker secrets (env), never from repository files.
  */
@@ -19,7 +21,18 @@ import { tr } from "./i18n.mjs";
 import { listRecentCodes, submitNewCode, submitFeedback, getCodeStatus, browseCodes } from "./github.mjs";
 import { writeDecision, WRITE_DAY_MS } from "./write-limit.mjs";
 import { guardedSubmission, atomicWriteAllowed } from "./submission-guard.mjs";
+import { makeBotStateStore } from "./d1-state.mjs";
 export { SubmissionGuard } from "./submission-guard.mjs";
+
+/* Production state store: D1 primary, legacy KV read-only fallback.
+ * The KV-only branch exists for tests/local runs without a D1 binding;
+ * prepare-deploy.mjs fail-closes production builds without a D1 ID, so a
+ * deployed Worker always has BOT_DB and never writes KV again. */
+export function botStateStore(env) {
+  return env.BOT_DB
+    ? makeBotStateStore(env.BOT_DB, env.BOT_STATE || null)
+    : env.BOT_STATE;
+}
 
 const SITE = "https://muse.eplus.dev";
 const MAX_BODY = 32 * 1024;
@@ -219,7 +232,7 @@ export async function handleWebhookRequest(request, env, deps = {}) {
   if(url.pathname==="/telegram/notify"&&request.method==="POST"){
     const {notificationResponse}=await import("./notifications.mjs");
     const {makeWorkerNotifyState}=await import("./notify-worker.mjs");
-    if(!env.BOT_STATE||!env.TELEGRAM_BOT_TOKEN)return respond(503,"notifications not configured");
+    if((!env.BOT_DB&&!env.BOT_STATE)||!env.TELEGRAM_BOT_TOKEN)return respond(503,"notifications not configured");
     const notifyCall=async(method,payload)=>{
       const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/"+method,{
         method:"POST",headers:{"Content-Type":"application/json"},
@@ -233,7 +246,7 @@ export async function handleWebhookRequest(request, env, deps = {}) {
     };
     return notificationResponse(request,{
       secret:env.TELEGRAM_NOTIFY_SECRET,
-      state:makeWorkerNotifyState(env.BOT_STATE),
+      state:makeWorkerNotifyState(botStateStore(env)),
       catalog:async()=> (await import("./github.mjs")).publishedCatalog(),
       send:(chatId,text)=>notifyCall("sendMessage",{
         chat_id:chatId,text,disable_web_page_preview:true
@@ -251,7 +264,8 @@ export async function handleWebhookRequest(request, env, deps = {}) {
   const secret = env.TELEGRAM_WEBHOOK_SECRET;
   const githubToken = env.GITHUB_ISSUES_TOKEN;
   if (typeof token !== "string" || token.length < 20 ||
-      !/^[A-Za-z0-9_-]{16,256}$/.test(secret || "") || !githubToken || !env.BOT_STATE) {
+      !/^[A-Za-z0-9_-]{16,256}$/.test(secret || "") || !githubToken ||
+      (!env.BOT_DB && !env.BOT_STATE)) {
     console.error("Telegram worker is not fully configured");
     return respond(500, "");
   }
@@ -272,8 +286,9 @@ export async function handleWebhookRequest(request, env, deps = {}) {
   }
   // Production must have the distributed lock; injected services are for tests only.
   if (!env.SUBMISSION_GUARD && !deps.services) return respond(503, "submission guard not configured");
-  const state = createKvState(env.BOT_STATE, env.SUBMISSION_GUARD);
-  const profiles=makeKvProfiles(env.BOT_STATE);
+  const store = botStateStore(env);
+  const state = createKvState(store, env.SUBMISSION_GUARD);
+  const profiles=makeKvProfiles(store);
   const services = deps.services || { listRecentCodes, submitFeedback, getCodeStatus, browseCodes,
     submitNewCode: (code, updateId, _token, username) => guardedSubmission(env.SUBMISSION_GUARD, {code, updateId, username}) };
   const handle = createBotHandler({ token, githubToken, telegramApi: deps.telegramApi, services });
