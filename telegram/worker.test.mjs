@@ -582,3 +582,40 @@ test("a permanently failing update is dropped after bounded retries (Workers)", 
   // Other updates are unaffected by the dropped poison update.
   assert.equal((await handleWebhookRequest(webhook(message(778, "/start")), env, deps)).status, 200);
 });
+
+test("D1 cutover: webhook writes state to BOT_DB and never puts to legacy KV", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const sqlite = new DatabaseSync(":memory:");
+  const db = { prepare(sql) {
+    const stmt = sqlite.prepare(sql); let params = [];
+    const bound = {
+      bind(...args) { params = args; return bound; },
+      async first() { return stmt.get(...params) ?? null; },
+      async all() { return { results: stmt.all(...params) }; },
+      async run() { stmt.run(...params); return { success: true }; }
+    };
+    return bound;
+  } };
+  const kv = new FakeKv();
+  let kvPuts = 0;
+  const realPut = kv.put.bind(kv);
+  kv.put = async (...args) => { kvPuts++; return realPut(...args); };
+  // Pre-cutover subscriber profile lives only in KV.
+  await realPut("profile:42", JSON.stringify(
+    { subscribed: true, language: "vi", languageManual: true, role: "seeker" }));
+  const env = { ...makeEnv(kv), BOT_DB: db };
+  const { deps } = makeDeps();
+  assert.equal((await handleWebhookRequest(
+    webhook(message(900, "/start")), env, deps)).status, 200);
+  assert.equal(kvPuts, 0, "no KV puts after cutover (quota burner eliminated)");
+  const { botStateStore } = await import("./worker.mjs");
+  const store = botStateStore(env);
+  assert.equal(await store.get("upd:900"), "1", "dedup marker landed in D1");
+  const profile = JSON.parse(await store.get("profile:42"));
+  assert.equal(profile.subscribed, true, "legacy subscriber preserved");
+  assert.equal(profile.language, "vi");
+  // Redelivery is deduplicated from D1.
+  assert.equal((await handleWebhookRequest(
+    webhook(message(900, "/start")), env, deps)).status, 200);
+  assert.equal(kvPuts, 0);
+});
