@@ -232,7 +232,7 @@ async function liveQuotaReady(request,record) {
 }
 
 export async function closePublishedCommentCounts({
-  token, deployedSha, repository=REPO, request=fetch, catalog, mapping, containsMerge, openIssueNumbers
+  token, deployedSha, repository=REPO, request=fetch, catalog, mapping, containsMerge, openIssueNumbers, candidates, onPending, onFailure
 }={}) {
   if(repository!==REPO || !token || !SHA.test(deployedSha||"")) {
     throw Error("Trusted repository, token and exact deployed SHA required.");
@@ -246,10 +246,11 @@ export async function closePublishedCommentCounts({
   const summary={notified:0,closed:0,pending:0,skipped:0};
   const seen=new Set();
   const failures = [];
-  for (const {candidate,pr} of await reviewQueue(api,commentCountCandidate)) {
+  for (const {candidate,pr} of candidates ?? await reviewQueue(api,commentCountCandidate)) {
     if (seen.has(candidate.issueNumber)) continue;
     try {
       const defer = reason => {
+        onPending?.(candidate.issueNumber, reason);
         summary.pending++;
         console.log("Deferred count Issue #" + candidate.issueNumber + " (PR #" + pr.number + "): " + reason);
       };
@@ -349,7 +350,8 @@ export async function closePublishedCommentCounts({
     } catch (error) {
       if (/HTTP (401|403|429)$/.test(error.message)) throw error;
       seen.add(candidate.issueNumber);
-      failures.push(error);
+      if (onFailure) onFailure(candidate.issueNumber, error);
+      else failures.push(error);
       console.error("Count Issue #" + candidate.issueNumber + " PR #" + pr.number + " failed: " + error.message);
     }
   }
