@@ -5,9 +5,7 @@
  * - Webhook secret is compared in constant time over SHA-256 digests.
  * - Update-ID deduplication and the per-chat write rate limit live in D1
  *   (BOT_DB) instead of an on-disk file, so dedup stays durable across
- *   Worker instances and restarts. The legacy BOT_STATE KV namespace is
- *   read-only fallback during the KV→D1 cutover (see d1-state.mjs): KV's
- *   1,000 puts/day free quota is too small for per-update dedup writes.
+ *   Worker instances and restarts.
  * - github.mjs keeps its own idempotency markers as a second layer.
  * Secrets arrive only as Worker secrets (env), never from repository files.
  */
@@ -16,7 +14,7 @@ import { replyKeyboard } from "./menu.mjs";
 import { createMenuSync } from "./menu-sync.mjs";
 import { handleLegacy } from "./legacy.mjs";
 import { resolveInput, handleInteractive } from "./conversation.mjs";
-import { makeKvProfiles, syncTelegramLocale } from "./profiles.mjs";
+import { makeStoredProfiles, syncTelegramLocale } from "./profiles.mjs";
 import { tr } from "./i18n.mjs";
 import { listRecentCodes, submitNewCode, submitFeedback, getCodeStatus, browseCodes } from "./github.mjs";
 import { writeDecision, WRITE_DAY_MS } from "./write-limit.mjs";
@@ -24,14 +22,8 @@ import { guardedSubmission, atomicWriteAllowed } from "./submission-guard.mjs";
 import { makeBotStateStore } from "./d1-state.mjs";
 export { SubmissionGuard } from "./submission-guard.mjs";
 
-/* Production state store: D1 primary, legacy KV read-only fallback.
- * The KV-only branch exists for tests/local runs without a D1 binding;
- * prepare-deploy.mjs fail-closes production builds without a D1 ID, so a
- * deployed Worker always has BOT_DB and never writes KV again. */
 export function botStateStore(env) {
-  return env.BOT_DB
-    ? makeBotStateStore(env.BOT_DB, env.BOT_STATE || null)
-    : env.BOT_STATE;
+  return makeBotStateStore(env.BOT_DB);
 }
 
 const SITE = "https://muse.eplus.dev";
@@ -50,38 +42,38 @@ async function constantTimeEqual(actual, expected) {
   return diff === 0;
 }
 
-export function createKvState(kv, guard = null) {
+export function createUpdateState(store, guard = null) {
   return {
     async has(updateId) {
-      return (await kv.get("upd:" + updateId)) !== null;
+      return (await store.get("upd:" + updateId)) !== null;
     },
     async add(updateId) {
-      await kv.put("upd:" + updateId, "1", { expirationTtl: DEDUP_TTL_SECONDS });
+      await store.put("upd:" + updateId, "1", { expirationTtl: DEDUP_TTL_SECONDS });
     },
     async noteFailure(updateId) {
-      const raw = await kv.get("fail-count:" + updateId);
+      const raw = await store.get("fail-count:" + updateId);
       const parsed = Number.parseInt(raw ?? "", 10);
       const next = (Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0) + 1;
-      await kv.put("fail-count:" + updateId, String(next), { expirationTtl: DEDUP_TTL_SECONDS });
+      await store.put("fail-count:" + updateId, String(next), { expirationTtl: DEDUP_TTL_SECONDS });
       return next;
     },
     async wasFailureNotified(updateId) {
-      return (await kv.get("fail-notice:" + updateId)) !== null;
+      return (await store.get("fail-notice:" + updateId)) !== null;
     },
     async markFailureNotified(updateId) {
-      await kv.put("fail-notice:" + updateId, "1", { expirationTtl: DEDUP_TTL_SECONDS });
+      await store.put("fail-notice:" + updateId, "1", { expirationTtl: DEDUP_TTL_SECONDS });
     },
     async allowWrite(chatId, updateId, kind, code) {
       // A retry must not consume a second slot, even after an upstream 503.
       const writeKey = Number.isSafeInteger(updateId) ? "write-attempt:" + updateId : null;
-      if (writeKey && (await kv.get(writeKey)) !== null) return !guard || await atomicWriteAllowed(guard, {chatId, updateId, kind, code});
+      if (writeKey && (await store.get(writeKey)) !== null) return !guard || await atomicWriteAllowed(guard, {chatId, updateId, kind, code});
       const key = "rl:" + chatId;
       const now = Date.now();
       // Fail closed if private rate-limit state is malformed or temporarily
-      // unreadable; treating KV errors as an empty budget enables spam.
+      // unreadable; treating D1 errors as an empty budget enables spam.
       let personal;
       try {
-        const raw=await kv.get(key);
+        const raw=await store.get(key);
         personal=writeDecision(raw===null?null:JSON.parse(raw),
           {kind,updateId,code,now,scope:"chat"});
       } catch {
@@ -91,7 +83,7 @@ export function createKvState(kv, guard = null) {
       let global=null;
       if(kind==="submit"){
         try{
-          const raw=await kv.get("rl:global:submit");
+          const raw=await store.get("rl:global:submit");
           global=writeDecision(raw===null?null:JSON.parse(raw),
             {kind,updateId,now,scope:"global"});
         }catch{
@@ -100,12 +92,11 @@ export function createKvState(kv, guard = null) {
         if(!global.allowed)return false;
       }
       const ttl=WRITE_DAY_MS/1000;
-      // Telegram webhook registration requests max_connections=1. KV is
-      // eventually consistent (not a transaction); global cap is best-effort.
+      // Separate reads and writes are not atomic. Keep the submission guard.
       if(guard && !await atomicWriteAllowed(guard, {chatId, updateId, kind, code})) return false;
-      if(global)await kv.put("rl:global:submit",JSON.stringify(global.history),{expirationTtl:ttl});
-      await kv.put(key,JSON.stringify(personal.history),{expirationTtl:ttl});
-      if(writeKey)await kv.put(writeKey,"1",{expirationTtl:DEDUP_TTL_SECONDS});
+      if(global)await store.put("rl:global:submit",JSON.stringify(global.history),{expirationTtl:ttl});
+      await store.put(key,JSON.stringify(personal.history),{expirationTtl:ttl});
+      if(writeKey)await store.put(writeKey,"1",{expirationTtl:DEDUP_TTL_SECONDS});
       return true;
     }
   };
@@ -232,7 +223,7 @@ export async function handleWebhookRequest(request, env, deps = {}) {
   if(url.pathname==="/telegram/notify"&&request.method==="POST"){
     const {notificationResponse}=await import("./notifications.mjs");
     const {makeWorkerNotifyState}=await import("./notify-worker.mjs");
-    if((!env.BOT_DB&&!env.BOT_STATE)||!env.TELEGRAM_BOT_TOKEN)return respond(503,"notifications not configured");
+    if(typeof env.BOT_DB?.prepare !== "function"||!env.TELEGRAM_BOT_TOKEN)return respond(503,"notifications not configured");
     const notifyCall=async(method,payload)=>{
       const response=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/"+method,{
         method:"POST",headers:{"Content-Type":"application/json"},
@@ -265,7 +256,7 @@ export async function handleWebhookRequest(request, env, deps = {}) {
   const githubToken = env.GITHUB_ISSUES_TOKEN;
   if (typeof token !== "string" || token.length < 20 ||
       !/^[A-Za-z0-9_-]{16,256}$/.test(secret || "") || !githubToken ||
-      (!env.BOT_DB && !env.BOT_STATE)) {
+      typeof env.BOT_DB?.prepare !== "function") {
     console.error("Telegram worker is not fully configured");
     return respond(500, "");
   }
@@ -287,8 +278,8 @@ export async function handleWebhookRequest(request, env, deps = {}) {
   // Production must have the distributed lock; injected services are for tests only.
   if (!env.SUBMISSION_GUARD && !deps.services) return respond(503, "submission guard not configured");
   const store = botStateStore(env);
-  const state = createKvState(store, env.SUBMISSION_GUARD);
-  const profiles=makeKvProfiles(store);
+  const state = createUpdateState(store, env.SUBMISSION_GUARD);
+  const profiles=makeStoredProfiles(store);
   const services = deps.services || { listRecentCodes, submitFeedback, getCodeStatus, browseCodes,
     submitNewCode: (code, updateId, _token, username) => guardedSubmission(env.SUBMISSION_GUARD, {code, updateId, username}) };
   const handle = createBotHandler({ token, githubToken, telegramApi: deps.telegramApi, services });

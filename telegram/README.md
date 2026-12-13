@@ -129,7 +129,7 @@ Test your bot via private chat:
 
 **Owner count:** `/count` redirects to the website's verified GitHub owner flow. Telegram username or numeric ID never proves code ownership. Only the explicitly consented public `@username`/profile is included in new-code Issues; numeric Telegram IDs remain private.
 
-**Anti-spam:** both OCI and Cloudflare Worker apply shared limits: up to **8 public GitHub writes per hour**, **12 per 24 hours**, **7 new-code submissions per chat per 24 hours**, and **one feedback report per code/chat per 24 hours**. A best-effort shared cap of **20 new-code submissions/hour and 80/day** protects the public Issue queue across chats. Retried Telegram updates do not consume an extra slot. OCI stores private write history persistently in `telegram/state/write-limits.json` (or the configured DATA_DIR), separate from public GitHub records; `/delete_data` cannot reset abuse limits. Cloudflare Workers retain private KV counters and use the SUBMISSION_GUARD Durable Object for atomic budgets and per-code serialization, with a 60-second cooldown between new-code submissions. Bot update IDs persist to disk across reboots; reports include deduplication markers. Confirmation buttons are removed after the result is delivered, reducing accidental repeat submissions; GitHub markers remain the final safeguard. Temporary processing failures return HTTP 503 for Telegram retries. A minimal per-chat rate limit prevents unbounded public Issue creation.
+**Anti-spam:** both OCI and Cloudflare Worker apply shared limits: up to **8 public GitHub writes per hour**, **12 per 24 hours**, **7 new-code submissions per chat per 24 hours**, and **one feedback report per code/chat per 24 hours**. A best-effort shared cap of **20 new-code submissions/hour and 80/day** protects the public Issue queue across chats. Retried Telegram updates do not consume an extra slot. OCI stores private write history persistently in `telegram/state/write-limits.json` (or the configured DATA_DIR), separate from public GitHub records; `/delete_data` cannot reset abuse limits. Cloudflare Workers retain private D1 counters and use the SUBMISSION_GUARD Durable Object for atomic budgets and per-code serialization, with a 60-second cooldown between new-code submissions. Bot update IDs persist to disk across reboots; reports include deduplication markers. Confirmation buttons are removed after the result is delivered, reducing accidental repeat submissions; GitHub markers remain the final safeguard. Temporary processing failures return HTTP 503 for Telegram retries. A minimal per-chat rate limit prevents unbounded public Issue creation.
 
 ## 8. Updating and recovery
 
@@ -180,8 +180,8 @@ the next `/start` uses English again.
 After deploying a new version, re-run
 `telegram/register-webhook.mjs` **in your existing private runtime** to
 update the Telegram slash-command picker descriptions for English,
-Vietnamese and Japanese. It does **not** require a new bot, a new KV
-namespace, token rotation, or a different webhook. Slash-command names
+Vietnamese and Japanese. It does **not** require a new bot, a new D1
+database, token rotation, or a different webhook. Slash-command names
 such as `/submit` and callback payload values remain language-neutral;
 GitHub Issues and moderation flows are not translated or weakened.
 
@@ -227,7 +227,7 @@ a newly created profile gets the choice prompt. Legacy commands like
 an onboarding choice.
 
 The preference is stored only in the existing private chat profile in the
-Worker's `BOT_STATE` KV (or OCI private profile file), together with
+Worker's `BOT_DB` D1 (or OCI private profile file), together with
 language. `/delete_data` clears this preference; the welcome choice is
 shown again. Inline callbacks are language-independent to keep older buttons
 working after a locale switch. After a new bot feature is deployed, users
@@ -274,11 +274,10 @@ before testing `/menu`. No token or bot replacement is required.
   After 10 minutes, or if editing fails because the message was deleted,
   the next event sends a fresh message. Every published code retains its own
   deduplication marker, and failed deliveries can be retried.
-- Digest state is private and bounded: Worker KV uses
+- Digest state is private and bounded: Worker D1 uses
   `notify:digest:<chat-id>` with a one-hour TTL; OCI stores the last
   digest in `notification-state.json`. No invite records, chat IDs or
   subscriber preferences are published in GitHub.
 - **After merge:** deploy the actual Telegram Worker or OCI service. A
   successful GitHub Pages deployment does not guarantee the Telegram
   webhook runtime was updated. Verify the live runtime before testing.
-

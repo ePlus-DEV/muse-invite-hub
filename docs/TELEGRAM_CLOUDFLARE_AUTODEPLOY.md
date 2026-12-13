@@ -21,14 +21,8 @@ Cloudflare rather than requiring a Cloudflare token in GitHub Actions.
    - **Build command:** `node prepare-deploy.mjs`
    - **Deploy command:** `npx wrangler deploy --config wrangler.deploy.toml`
    - **Preview builds:** disabled initially; never point preview instances
-     to the production private `BOT_STATE` binding.
-4. In the existing Worker's **Settings → Bindings**, find the currently bound
-   KV namespace with binding `BOT_STATE`. In **Build variables** set
-   `MUSE_BOT_STATE_KV_ID` to **that exact existing namespace ID** (32 hex
-   characters). This is a resource identifier, **not** a Telegram token.
-   Never create a new KV namespace merely to deploy a code update: the
-   existing one stores subscriptions, update deduplication and notification
-   delivery markers.
+     to the production private `BOT_DB` binding.
+4. Check the production `BOT_DB` binding and set `MUSE_BOT_DB_ID` to its existing D1 UUID. Verify the [cutover checklist](../telegram/D1-CUTOVER.md) before enabling automatic deployment.
 5. The **Worker runtime secrets** must already include
    `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`,
    `GITHUB_ISSUES_TOKEN` and, if notifications are enabled,
@@ -46,14 +40,13 @@ as a second Cloudflare Pages project.
 ### Why not run the existing Wrangler config directly?
 
 The committed `telegram/wrangler.toml` deliberately contains the placeholder
-`REPLACE_WITH_KV_NAMESPACE_ID`. This must be resolved for the **existing**
-KV binding before deployment.
+`REPLACE_WITH_D1_DATABASE_ID`. The build substitutes the existing database UUID.
 
 `prepare-deploy.mjs` validates the Worker identity, binding and existing
-namespace ID, then generates an **untracked** `wrangler.deploy.toml`.
+database ID, then generates an **untracked** `wrangler.deploy.toml`.
 The generated file pins `BUILD_SHA` to the actual checked-out Git commit.
 It rejects invalid IDs, unknown branches masquerading as commit SHAs, and
-attempts to change an already configured KV namespace. It does not contain
+attempts to change an already configured D1 database. It does not contain
 Telegram credentials or create cloud resources.
 
 ## How to verify after the next deploy
@@ -87,7 +80,7 @@ revision check is the reliable deployment proof.
 - **No Cloudflare build after merge:** the Worker has no connected GitHub
   repository, production branch isn't `main`, or build watch paths exclude
   `telegram/**`.
-- **Missing namespace ID:** set `MUSE_BOT_STATE_KV_ID` in **Build variables**.
+- **Missing database ID** — set `MUSE_BOT_DB_ID` in **Build variables**.
 - **Missing runtime secrets:** configure those on the Worker, not in GitHub.
 - **Worker name mismatch:** connect the existing Worker with matching name,
   don't deploy a duplicate.

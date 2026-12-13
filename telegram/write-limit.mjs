@@ -1,4 +1,4 @@
-// Shared anti-spam budgets for both OCI (disk) and Cloudflare Workers (KV).
+// Shared anti-spam budgets for both OCI (disk) and Cloudflare Workers (D1).
 // Keep these records private; Telegram numeric chat/update identifiers must never be public.
 export const WRITE_HOUR_MS = 60 * 60 * 1000;
 export const WRITE_DAY_MS = 24 * WRITE_HOUR_MS;
