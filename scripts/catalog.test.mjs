@@ -67,8 +67,8 @@ test("remote catalogs reuse unchanged blobs and load a changed record at a new c
     const encode = value => ({encoding: "base64", content: Buffer.from(value).toString("base64")});
     const get = async url => {
       if (url === "contents/data/invites.json?ref=" + commit) return encode("[]");
-      if (url === "contents/data/invite-records?ref=" + commit) {
-        return [{type: "file", path, size: Buffer.byteLength(content), sha: blobIds[i]}];
+      if (url === "git/trees/" + commit + "?recursive=1") {
+        return {truncated:false, tree:[{type: "blob", mode:"100644", path, size: Buffer.byteLength(content), sha: blobIds[i]}]};
       }
       assert.equal(url, "git/blobs/" + blobIds[i]);
       requests.push(url);
@@ -78,4 +78,23 @@ test("remote catalogs reuse unchanged blobs and load a changed record at a new c
     assert.deepEqual(result, JSON.parse(content));
   }
   assert.equal(requests.length, 2);
+});
+
+test("remote duplicate checks include files beyond 1,000 and reject partial trees", async () => {
+  const sha = "a".repeat(40);
+  const cache = new Map();
+  const tree = Array.from({length:1001}, (_, i) => {
+    const record = entry("issue-" + i, String(i).padStart(6,"0"));
+    const id = i.toString(16).padStart(40,"0");
+    const bytes = Buffer.from(JSON.stringify(record));
+    cache.set(id, bytes);
+    return {path:recordPath(record), type:"blob", mode:"100644", sha:id, size:bytes.length};
+  });
+  const listing = {tree, truncated:false};
+  const get = async url => url.startsWith("contents/") ? {encoding:"base64", content:"W10="} : listing;
+  assert.equal((await fetchGitHubCatalog(get,sha,cache)).length,1001);
+  cache.set(tree.at(-1).sha, Buffer.from(JSON.stringify(entry("issue-1000","000000"))));
+  await assert.rejects(fetchGitHubCatalog(get,sha,cache), /Duplicate invite code/);
+  listing.truncated = true;
+  await assert.rejects(fetchGitHubCatalog(get,sha,cache), /Incomplete GitHub catalog tree/);
 });

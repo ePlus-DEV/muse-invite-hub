@@ -77,7 +77,7 @@ export function readCommittedCatalog(sha) {
   if (spawnSync("git", ["cat-file", "-e", sha + "^{commit}"]).status !== 0) return null;
   const listing = execFileSync("git", [
     "ls-tree", "-r", "-z", "-l", sha, "--", "data/invites.json", RECORD_DIR
-  ], {encoding: "utf8"});
+  ], {encoding: "utf8", maxBuffer: 16 * 1024 * 1024});
   const blobs = new Map();
   for (const row of listing.split("\0").filter(Boolean)) {
     const match = /^100644 blob ([a-f0-9]{40}) +([0-9]+)\t([^\t\n]+)$/.exec(row);
@@ -86,11 +86,25 @@ export function readCommittedCatalog(sha) {
     if (path !== "data/invites.json" && (!RECORD_PATH.test(path) || Number(size) > 16000)) {
       throw Error("Invalid committed invite record " + path);
     }
-    blobs.set(path, blob);
+    blobs.set(path, {blob, size: Number(size)});
   }
-  if (blobs.size > 1000) throw Error("Invite record directory exceeds supported size");
-  return assembleCatalog([...blobs.keys()], path =>
-    execFileSync("git", ["cat-file", "blob", blobs.get(path)], {maxBuffer: 16 * 1024 * 1024}));
+  // Bound memory by bytes and read all objects in one Git process.
+  const input = [...blobs.values()].map(({blob}) => blob).join("\n") + "\n";
+  const output = execFileSync("git", ["cat-file", "--batch"], {
+    input, maxBuffer: 64 * 1024 * 1024
+  });
+  let offset = 0;
+  const buffers = new Map();
+  for (const [path, {blob, size}] of blobs) {
+    const header = Buffer.from(blob + " blob " + size + "\n");
+    const start = offset + header.length;
+    if (!output.subarray(offset, start).equals(header) || output[start + size] !== 10) {
+      throw Error("Invalid Git batch response for " + path);
+    }
+    buffers.set(path, output.subarray(start, start + size));
+    offset = start + size + 1;
+  }
+  return assembleCatalog([...buffers.keys()], path => buffers.get(path));
 }
 
 // GitHub Contents reads are pinned to one immutable commit SHA. Limiting
@@ -101,16 +115,19 @@ export async function fetchGitHubCatalog(get,sha,blobCache = new Map()) {
   if (seed?.encoding !== "base64") throw Error("Unexpected legacy catalog encoding");
   const buffers = new Map([["data/invites.json",
     Buffer.from(seed.content.replace(/\s/g, ""),"base64")]]);
-  const directory = await get("contents/" + RECORD_DIR + "?ref=" + sha,true);
-  if (directory !== null) {
-    if (!Array.isArray(directory) || directory.length >= 1000) {
-      throw Error("Invite record directory must be complete and below GitHub's 1,000-file limit");
-    }
+  // Contents directory listings stop at 1,000 files. Never check duplicates
+  // against a partial tree, even when the requested record is visible.
+  const listing = await get("git/trees/" + sha + "?recursive=1");
+  if (listing?.truncated !== false || !Array.isArray(listing.tree)) {
+    throw Error("Incomplete GitHub catalog tree");
+  }
+  const directory = listing.tree.filter(item => item.path.startsWith(RECORD_DIR + "/"));
+  if (directory.length) {
     for (let start = 0; start < directory.length; start += 8) {
       await Promise.all(directory.slice(start,start+8).map(async item => {
-        if (item.type !== "file" || !RECORD_PATH.test(item.path) ||
+        if (item.type !== "blob" || item.mode !== "100644" || !RECORD_PATH.test(item.path) ||
             !SHA.test(item.sha || "") || !Number.isSafeInteger(item.size) ||
-            item.size > 16000) throw Error("Invalid remote invite record " + item.path);
+            item.size < 0 || item.size > 16000) throw Error("Invalid remote invite record " + item.path);
         let bytes = blobCache.get(item.sha);
         if (!bytes) {
           const blob = await get("git/blobs/" + item.sha);
