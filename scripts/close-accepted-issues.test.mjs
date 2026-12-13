@@ -417,3 +417,75 @@ test("open Issue inventory avoids reading historical closed GitHub contributions
   assert.equal(result.skipped,1);
   assert.ok(!m.events.includes("GET issues/90"));
 });
+
+const response = data => ({ok:true,status:200,json:async()=>data});
+const opts = {token:"test",deployedSha:deployed,catalog:[{code}],containsMerge:sha=>sha===merged};
+
+test("a newer undeployed merge and repeated page boundary do not hide the deployed PR",async()=>{
+  const m=mock();
+  const newer=pr({number:92,merge_commit_sha:"c".repeat(40),merged_at:"2026-11-13T00:00:00Z"});
+  const pages=[];
+  const request=async(url,options)=>{
+    const {pathname,searchParams}=new URL(url);
+    if(!pathname.endsWith("/pulls")) return m.request(url,options);
+    assert.equal(searchParams.get("sort"),"created");
+    assert.equal(searchParams.get("direction"),"asc");
+    const page=Number(searchParams.get("page"));
+    pages.push(page);
+    return response(page===1 ? [...Array(99).fill({}),newer] : [newer,pr()]);
+  };
+  assert.deepEqual(await closeAcceptedIssues({...opts,request}),{notified:1,closed:1,pending:0,skipped:0});
+  assert.deepEqual(pages,[1,2]);
+  assert.equal(m.events.filter(x=>x==="POST issues/90/comments").length,1);
+});
+
+test("one failed source does not block later Issues and still fails the job",async()=>{
+  const m=mock();
+  const broken=pr({number:82,title:pr().title.replace("#90","#81"),
+    body:pr().body.replace("#90","#81"),head:{...pr().head,ref:"auto/issue-81-invite"}});
+  const request=async(url,options)=>{
+    const {pathname}=new URL(url);
+    if(pathname.endsWith("/pulls")) return response([broken,pr()]);
+    if(pathname.endsWith("/issues/81")) return {ok:false,status:410};
+    return m.request(url,options);
+  };
+  await assert.rejects(closeAcceptedIssues({...opts,request}),/issues\/81: HTTP 410/);
+  assert.equal(m.issue.state,"closed");
+});
+
+test("a cleaned-up duplicate requires deployed mapping, merged file, same owner and completed original",async()=>{
+  const owner={id:77};
+  const old={id:"community-issue-90",code,submittedById:77,feedbackIssueNumber:90};
+  const catalog=[{...old,id:"community-issue-80",feedbackIssueNumber:80}];
+  const path="data/invite-records/community-issue-90.json";
+  for(const condition of ["ok","different owner","bad blob","open original","wrong mapping","reopened","offline","removed","retry"]){
+    const canonical=issue({number:80,state:condition==="open original"?"open":"closed",
+      state_reason:"completed",user:condition==="different owner"?{id:99}:owner});
+    const m=mock({initialIssue:issue({user:owner}),extraIssues:{"80":canonical},
+      files:[{filename:path,status:condition==="removed"?"removed":"added"}],
+      live:condition!=="offline",reopened:condition==="reopened",posted:condition==="retry"});
+    const request=async(url,options)=>{
+      if(url.endsWith("/contents/"+path+"?ref="+merged)){
+        const row=condition==="bad blob"?{...old,code:"OTHER1"}:old;
+        return response({encoding:"base64",content:Buffer.from(JSON.stringify(row)).toString("base64")});
+      }
+      if(options.method==="POST") {
+        const body=JSON.parse(options.body).body;
+        assert.match(body,/already published under #80/);
+        assert.match(body,/<!-- muse-accepted-contribution -->/);
+        m.events.push("duplicate comment");
+        return response({id:1});
+      }
+      if(options.method==="PATCH") {
+        assert.ok(condition==="retry"||m.events.includes("duplicate comment"));
+        m.events.push("close");
+        return response({});
+      }
+      return m.request(url,options);
+    };
+    const result=await closeAcceptedIssues({...opts,request,catalog,mapping:{[code]:condition==="wrong mapping"?81:80}});
+    assert.equal(result.closed,Number(["ok","retry"].includes(condition)),condition);
+    assert.equal(m.events.includes("duplicate comment"),condition==="ok",condition);
+    assert.equal(m.events.includes("close"),Boolean(result.closed),condition);
+  }
+});
