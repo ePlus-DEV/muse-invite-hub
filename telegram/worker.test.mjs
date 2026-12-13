@@ -1,25 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { handleWebhookRequest, createKvState } from "./worker.mjs";
+import { handleWebhookRequest, createUpdateState } from "./worker.mjs";
 
 const token = "123456789012345678901234567890";
 const secret = "0123456789abcdef0123456789abcdef";
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 
-class FakeKv {
-  constructor() { this.map = new Map(); }
-  async get(key) { return this.map.has(key) ? this.map.get(key) : null; }
-  async put(key, value) { this.map.set(key, value); }
-  async delete(key) { this.map.delete(key); }
-}
+import { fakeD1 } from "./test-d1.mjs";
+import { botStateStore } from "./worker.mjs";
 
-function makeEnv(kv = new FakeKv()) {
+function makeEnv() {
   return {
     TELEGRAM_BOT_TOKEN: token,
     TELEGRAM_WEBHOOK_SECRET: secret,
     GITHUB_ISSUES_TOKEN: "issue-token-test",
-    BOT_STATE: kv
+    BOT_DB: fakeD1()
   };
 }
 
@@ -86,13 +82,13 @@ test("submit and report are explicitly confirmed, then sent to GitHub once", asy
   assert.equal(sent.at(-1).name,"editMessageReplyMarkup");
   assert.deepEqual(sent.at(-1).payload.reply_markup,{inline_keyboard:[]});
   assert.equal((await handleWebhookRequest(webhook(callback(11, "t:submit:TEST42")), env, deps)).status, 200);
-  assert.equal(calls.submit.length, 1, "Repeated Telegram delivery is idempotent via KV dedup");
+  assert.equal(calls.submit.length, 1, "Repeated Telegram delivery is idempotent via D1 dedup");
   assert.equal((await handleWebhookRequest(webhook(message(12, "/report DPNIHH worked")), env, deps)).status, 200);
   assert.equal(calls.report.length, 0);
   assert.equal((await handleWebhookRequest(webhook(callback(13, "t:report:DPNIHH:worked")), env, deps)).status, 200);
   assert.equal(calls.report.length, 1);
   assert.deepEqual(calls.report[0], ["DPNIHH", "worked", 13, "issue-token-test"]);
-  const state = createKvState(env.BOT_STATE);
+  const state = createUpdateState(botStateStore(env));
   for (const id of [10, 11, 12, 13]) assert.equal(await state.has(id), true);
 });
 
@@ -150,7 +146,7 @@ test("Worker Refresh fetches current catalog and has no public write side effect
   assert.equal(sent.at(-1).payload.text,"Updated");
   assert.equal(calls.submit.length,0);
   assert.equal(calls.report.length,0);
-  assert.equal(await env.BOT_STATE.get("rl:42"),null,"Refreshing must not use public-write quota");
+  assert.equal(await botStateStore(env).get("rl:42"),null,"Refreshing must not use public-write quota");
 });
 
 test("Worker no-change refresh shows toast without sending a duplicate card",async()=>{
@@ -195,13 +191,13 @@ test("Worker paging and code details are navigable without GitHub writes",async(
   assert.equal(sent.at(-1).payload.reply_markup.inline_keyboard[0][0].callback_data,"t:browse");
   assert.equal(calls.submit.length,0);
   assert.equal(calls.report.length,0);
-  assert.equal(await env.BOT_STATE.get("rl:42"),null);
+  assert.equal(await botStateStore(env).get("rl:42"),null);
 });
 
 test("Worker lazily migrates old nine-key menus exactly once, without losing the action",async()=>{
   const env=makeEnv(),{deps,sent}=makeDeps();
   // Existing profile predates menuVersion and uses the old persistent keyboard.
-  await env.BOT_STATE.put("profile:42",JSON.stringify({
+  await botStateStore(env).put("profile:42",JSON.stringify({
     role:"seeker",language:"vi",languageManual:true,subscribed:true,
     watching:["DPNIHH"]
   }));
@@ -212,7 +208,7 @@ test("Worker lazily migrates old nine-key menus exactly once, without losing the
     "Migration is silent: no standalone keyboard message is sent");
   assert.equal(changed.filter(x=>x.payload?.reply_markup?.inline_keyboard).length,1,
     "The tapped action itself is not lost");
-  const profile=JSON.parse(await env.BOT_STATE.get("profile:42"));
+  const profile=JSON.parse(await botStateStore(env).get("profile:42"));
   assert.match(profile.menuVersion,/^v1-[0-9a-f]{8}$/);
   assert.deepEqual(profile.watching,["DPNIHH"]);
   assert.equal(profile.subscribed,true);
@@ -228,7 +224,7 @@ test("Worker old menu Search refresh opens a visible new prompt, never an off-sc
     sent.push({name:method,payload});
     return method==="sendMessage"?{message_id:7000+sent.length}:undefined;
   };
-  await env.BOT_STATE.put("profile:42",JSON.stringify({
+  await botStateStore(env).put("profile:42",JSON.stringify({
     role:"seeker",language:"en",panelMessageId:120,
     watching:["DPNIHH"],subscribed:true
   }));
@@ -241,7 +237,7 @@ test("Worker old menu Search refresh opens a visible new prompt, never an off-sc
   assert.equal(sentMessages.length,1,"Only the visible Search prompt is sent; menu sync is silent");
   assert.match(sentMessages[0].payload.text,/Enter a code or contributor name/);
   assert.equal(sentMessages[0].payload.reply_markup.inline_keyboard[0][0].callback_data,"t:home");
-  const profile=JSON.parse(await env.BOT_STATE.get("profile:42"));
+  const profile=JSON.parse(await botStateStore(env).get("profile:42"));
   assert.equal(profile.panelMessageId,7000+sent.length);
   assert.equal(profile.pending.type,"search");
   assert.deepEqual(profile.watching,["DPNIHH"]);
@@ -274,18 +270,18 @@ test("Worker /start, Settings and role changes send one keyboard each; legacy Re
   assert.equal(sent.filter(x=>x.payload?.reply_markup?.keyboard).length,count+2);
   assert.equal((await handleWebhookRequest(webhook(callback(2815,"t:role:seeker")),env,deps)).status,200);
   assert.equal(sent.filter(x=>x.payload?.reply_markup?.keyboard).length,count+3);
-  const profile=JSON.parse(await env.BOT_STATE.get("profile:42"));
+  const profile=JSON.parse(await botStateStore(env).get("profile:42"));
   assert.equal(profile.role,"seeker");
 });
 
 test("Worker stale menu version syncs silently and the tapped action still runs",async()=>{
   const env=makeEnv(),{deps,sent}=makeDeps();
-  await env.BOT_STATE.put("profile:42",JSON.stringify({
+  await botStateStore(env).put("profile:42",JSON.stringify({
     role:"seeker",language:"en",menuVersion:"v1-deadbeef",watching:["DPNIHH"]
   }));
   assert.equal((await handleWebhookRequest(webhook(message(2821,"🎟 Get codes")),env,deps)).status,200);
-  assert.equal(await env.BOT_STATE.get("upd:2821"),"1");
-  assert.notEqual(JSON.parse(await env.BOT_STATE.get("profile:42")).menuVersion,"v1-deadbeef",
+  assert.equal(await botStateStore(env).get("upd:2821"),"1");
+  assert.notEqual(JSON.parse(await botStateStore(env).get("profile:42")).menuVersion,"v1-deadbeef",
     "The stale fingerprint is recorded silently during the same update");
   assert.equal(sent.filter(x=>x.payload?.reply_markup?.inline_keyboard).length,1,
     "The browse panel is the only response to the tap");
@@ -343,11 +339,11 @@ test("submit callback shows progress; two failures notify once and retries do no
   const notices=sent.filter(x=>x.name==="sendMessage"&&
     x.payload.text.includes("Could not confirm the result for CODE12"));
   assert.equal(notices.length,1,"Retryable errors must not flood the chat");
-  assert.equal(JSON.parse(await env.BOT_STATE.get("rl:42")).length,1,
+  assert.equal(JSON.parse(await botStateStore(env).get("rl:42")).length,1,
     "Retrying the same update must not consume extra hourly write slots");
   assert.equal((await handleWebhookRequest(webhook(update),env,deps)).status,200);
   assert.equal(attempts,3);
-  assert.equal(await env.BOT_STATE.get("upd:240"),"1");
+  assert.equal(await botStateStore(env).get("upd:240"),"1");
   assert.match(sent.filter(x=>x.name==="sendMessage").at(-1).payload.text,/Submitted a public GitHub Issue/);
 });
 
@@ -372,7 +368,7 @@ test("feedback failures explain uncertain status without posting duplicate repor
   assert.equal((await handleWebhookRequest(webhook(update),env,deps)).status,503);
   assert.equal(sent.filter(x=>x.name==="sendMessage"&&
     x.payload.text.includes("Could not confirm the feedback for DPNIHH")).length,1);
-  assert.equal(await env.BOT_STATE.get("upd:242"),null);
+  assert.equal(await botStateStore(env).get("upd:242"),null);
 });
 
 test("per-chat write rate limit allows 8 reports per hour, then refuses", async () => {
@@ -396,7 +392,7 @@ test("a single Telegram chat can submit at most seven new codes per 24 hours", a
   assert.equal((await handleWebhookRequest(webhook(callback(427,"t:submit:CODE17")),env,deps)).status,200);
   assert.equal(calls.submit.length,7);
   assert.match(sent.findLast(x=>x.name==="sendMessage").payload.text,/Too many submissions/);
-  assert.equal(JSON.parse(await env.BOT_STATE.get("rl:42")).length,7);
+  assert.equal(JSON.parse(await botStateStore(env).get("rl:42")).length,7);
 });
 
 test("same user cannot spam feedback on the same code more than once per day",async()=>{
@@ -415,17 +411,17 @@ test("same user cannot spam feedback on the same code more than once per day",as
 
 test("global hourly budget limits mass submission across independent chats",async()=>{
   const env=makeEnv();
-  const state=createKvState(env.BOT_STATE);
+  const state=createUpdateState(botStateStore(env));
   for(let i=0;i<20;i++){
     assert.equal(await state.allowWrite(9000+i,1000+i,"submit","GLOB00"),true);
   }
   assert.equal(await state.allowWrite(9021,1021,"submit","GLOB01"),false);
-  assert.equal(JSON.parse(await env.BOT_STATE.get("rl:global:submit")).length,20);
+  assert.equal(JSON.parse(await botStateStore(env).get("rl:global:submit")).length,20);
 });
 
-test("corrupt KV rate-limit state cannot silently reset anti-spam budget",async()=>{
+test("corrupt D1 rate-limit state cannot silently reset anti-spam budget",async()=>{
   const env=makeEnv();
-  await env.BOT_STATE.put("rl:42","{bad-json");
+  await botStateStore(env).put("rl:42","{bad-json");
   const {deps,calls,sent}=makeDeps();
   assert.equal((await handleWebhookRequest(
     webhook(callback(425,"t:submit:CODE15")),env,deps)).status,200);
@@ -437,7 +433,7 @@ test("worker sources keep secrets out of the repository and reuse the review-onl
   const worker = read("worker.mjs");
   const wrangler = read("wrangler.toml");
   assert.match(worker, /crypto\.subtle\.digest/);
-  assert.match(worker, /BOT_STATE/);
+  assert.doesNotMatch(worker, /BOT_STATE/);
   assert.match(worker, /MAX_BODY = 32 \* 1024/);
   assert.doesNotMatch(worker, /api\.telegram\.org\/bot\d+:/);
   assert.doesNotMatch(wrangler, /TELEGRAM_BOT_TOKEN\s*=\s*"/);
@@ -456,7 +452,7 @@ test("Cloudflare Worker follows the Telegram language and preserves manually cho
   assert.match(sent.at(-1).payload.text,/published/);
   assert.equal((await handleWebhookRequest(webhook(callback(602,"t:lang:ja")),env,deps)).status,200);
   assert.equal(sent.findLast(x=>x.payload?.reply_markup?.keyboard).payload.reply_markup.keyboard[0][0],"🙋 コードが欲しい");
-  const pref=JSON.parse(await env.BOT_STATE.get("profile:42"));
+  const pref=JSON.parse(await botStateStore(env).get("profile:42"));
   assert.equal(pref.language,"ja");
   assert.equal(pref.languageManual,true);
   const viClient={...message(603,"/start")};
@@ -467,7 +463,7 @@ test("Cloudflare Worker follows the Telegram language and preserves manually cho
   assert.equal(sent.at(-1).payload.reply_markup.keyboard[0][0],"🙋 I need a code");
   assert.equal((await handleWebhookRequest(webhook(message(605,"/delete_data")),env,deps)).status,200);
   assert.equal((await handleWebhookRequest(webhook(callback(606,"t:erase:confirm")),env,deps)).status,200);
-  const initial=JSON.parse(await env.BOT_STATE.get("profile:42")||"null");
+  const initial=JSON.parse(await botStateStore(env).get("profile:42")||"null");
   assert.equal(initial,null);
   const freshVietnameseClient={...message(607,"/start")};
   freshVietnameseClient.message.from.language_code="vi-VN";
@@ -485,13 +481,13 @@ test("Worker keyboard navigation opens latest panel; inline actions edit only th
   assert.equal((await handleWebhookRequest(webhook(message(860,"/language vi")),env,deps)).status,200);
   assert.equal((await handleWebhookRequest(webhook(message(861,"/start")),env,deps)).status,200);
   assert.equal((await handleWebhookRequest(webhook(message(862,"🙋 Tôi cần mã")),env,deps)).status,200);
-  const firstId=JSON.parse(await env.BOT_STATE.get("profile:42")).panelMessageId;
+  const firstId=JSON.parse(await botStateStore(env).get("profile:42")).panelMessageId;
   assert.ok(firstId>0);
   assert.equal((await handleWebhookRequest(webhook(message(863,"⚙️ Cài đặt")),env,deps)).status,200);
   assert.ok(sent.some(x=>x.name==="deleteMessage"&&x.payload.message_id===firstId));
   const settings=sent.findLast(x=>x.name==="sendMessage");
   assert.match(settings.payload.text,/Cài đặt/);
-  const current=JSON.parse(await env.BOT_STATE.get("profile:42")).panelMessageId;
+  const current=JSON.parse(await botStateStore(env).get("profile:42")).panelMessageId;
   assert.notEqual(current,firstId);
   const sends=sent.filter(x=>x.name==="sendMessage").length;
   assert.equal((await handleWebhookRequest(webhook(callback(864,"t:sub:on",current)),env,deps)).status,200);
@@ -507,7 +503,7 @@ test("Worker keyboard navigation opens latest panel; inline actions edit only th
   assert.equal(sent.at(-1).name,"sendMessage");
   assert.match(sent.at(-1).payload.text,/Mã mời cộng đồng|Trang 1/);
   assert.equal(sent.filter(x=>x.name==="sendMessage").length,sends+1);
-  assert.equal(JSON.parse(await env.BOT_STATE.get("profile:42")).subscribed,true);
+  assert.equal(JSON.parse(await botStateStore(env).get("profile:42")).subscribed,true);
   assert.equal(calls.submit.length,0);
   assert.equal(calls.report.length,0);
 });
@@ -532,17 +528,17 @@ test("Worker onboarding lets seekers request community codes and switch to contr
   assert.equal((await handleWebhookRequest(webhook(message(702,"🙋 Cần mã")),env,deps)).status,200);
   assert.equal(sent.at(-1).payload.reply_markup.inline_keyboard.length,3);
   assert.equal(sent.at(-1).payload.reply_markup.inline_keyboard[2][2].callback_data,"t:home");
-  assert.equal(JSON.parse(await env.BOT_STATE.get("profile:42")).subscribed,false);
+  assert.equal(JSON.parse(await botStateStore(env).get("profile:42")).subscribed,false);
   assert.equal(calls.submit.length,0);
   assert.equal((await handleWebhookRequest(webhook(callback(703,"t:need:alerts")),env,deps)).status,200);
-  assert.equal(JSON.parse(await env.BOT_STATE.get("profile:42")).subscribed,true);
+  assert.equal(JSON.parse(await botStateStore(env).get("profile:42")).subscribed,true);
   assert.equal((await handleWebhookRequest(webhook(message(704,"🔄 Đổi vai trò")),env,deps)).status,200);
   assert.equal(sent.at(-1).payload.reply_markup.inline_keyboard[1][0].callback_data,"t:role:contributor");
   assert.equal((await handleWebhookRequest(webhook(callback(705,"t:role:contributor")),env,deps)).status,200);
   const contributor=sent.at(-1).payload.reply_markup.keyboard.flat();
   assert.ok(contributor.includes("➕ Đóng góp"));
   assert.equal(contributor.length,5);
-  assert.equal(JSON.parse(await env.BOT_STATE.get("profile:42")).role,"contributor");
+  assert.equal(JSON.parse(await botStateStore(env).get("profile:42")).role,"contributor");
   assert.equal((await handleWebhookRequest(webhook(message(706,"📍 Trạng thái mã")),env,deps)).status,200);
   assert.equal((await handleWebhookRequest(webhook(message(707,"DPNIHH")),env,deps)).status,200);
   assert.match(sent.at(-1).payload.text,/đã được công bố/);
@@ -558,11 +554,11 @@ test("notification controls persist privately and master switch preserves choice
   await call(9202,"t:notify:quota:on");
   await call(9203,"t:notify:minutes:60");
   await call(9204,"t:notify:enabled:off");
-  let profile=JSON.parse(await env.BOT_STATE.get("profile:42"));
+  let profile=JSON.parse(await botStateStore(env).get("profile:42"));
   assert.equal(profile.subscribed,true);
   assert.deepEqual(profile.notifications,{enabled:false,personal:true,watched:true,quota:true,minutes:60});
   await call(9205,"t:notify:enabled:on");
-  profile=JSON.parse(await env.BOT_STATE.get("profile:42"));
+  profile=JSON.parse(await botStateStore(env).get("profile:42"));
   assert.equal(profile.notifications.enabled,true);
   assert.equal(profile.notifications.quota,true);
   assert.equal(profile.notifications.minutes,60);
@@ -583,39 +579,30 @@ test("a permanently failing update is dropped after bounded retries (Workers)", 
   assert.equal((await handleWebhookRequest(webhook(message(778, "/start")), env, deps)).status, 200);
 });
 
-test("D1 cutover: webhook writes state to BOT_DB and never puts to legacy KV", async () => {
-  const { DatabaseSync } = await import("node:sqlite");
-  const sqlite = new DatabaseSync(":memory:");
-  const db = { prepare(sql) {
-    const stmt = sqlite.prepare(sql); let params = [];
-    const bound = {
-      bind(...args) { params = args; return bound; },
-      async first() { return stmt.get(...params) ?? null; },
-      async all() { return { results: stmt.all(...params) }; },
-      async run() { stmt.run(...params); return { success: true }; }
-    };
-    return bound;
-  } };
-  const kv = new FakeKv();
-  let kvPuts = 0;
-  const realPut = kv.put.bind(kv);
-  kv.put = async (...args) => { kvPuts++; return realPut(...args); };
-  // Pre-cutover subscriber profile lives only in KV.
-  await realPut("profile:42", JSON.stringify(
-    { subscribed: true, language: "vi", languageManual: true, role: "seeker" }));
-  const env = { ...makeEnv(kv), BOT_DB: db };
-  const { deps } = makeDeps();
-  assert.equal((await handleWebhookRequest(
-    webhook(message(900, "/start")), env, deps)).status, 200);
-  assert.equal(kvPuts, 0, "no KV puts after cutover (quota burner eliminated)");
-  const { botStateStore } = await import("./worker.mjs");
+test("missing D1 rejects webhook and notification requests even with legacy state", async () => {
+  const env = makeEnv();
+  delete env.BOT_DB;
+  env.BOT_STATE = new Proxy({}, {get(){throw Error("Unexpected legacy access");}});
+  const {deps} = makeDeps();
+  assert.throws(()=>botStateStore(env),/BOT_DB/);
+  assert.equal((await handleWebhookRequest(webhook(message(900,"/start")),env,deps)).status,500);
+  const request = new Request("https://example.org/telegram/notify",{method:"POST"});
+  assert.equal((await handleWebhookRequest(request,env,deps)).status,503);
+});
+
+test("webhook preserves D1 subscribers and deduplicates deliveries", async () => {
+  const env = makeEnv();
   const store = botStateStore(env);
-  assert.equal(await store.get("upd:900"), "1", "dedup marker landed in D1");
+  await store.put("profile:42", JSON.stringify(
+    { subscribed: true, language: "vi", languageManual: true, role: "seeker" }));
+  const {deps,sent} = makeDeps();
+  const deliver = () => handleWebhookRequest(webhook(message(900,"/start")),env,deps);
+  assert.equal((await deliver()).status,200);
+  const count = sent.length;
+  assert.equal(await store.get("upd:900"),"1");
   const profile = JSON.parse(await store.get("profile:42"));
-  assert.equal(profile.subscribed, true, "legacy subscriber preserved");
-  assert.equal(profile.language, "vi");
-  // Redelivery is deduplicated from D1.
-  assert.equal((await handleWebhookRequest(
-    webhook(message(900, "/start")), env, deps)).status, 200);
-  assert.equal(kvPuts, 0);
+  assert.equal(profile.subscribed,true);
+  assert.equal(profile.language,"vi");
+  assert.equal((await deliver()).status,200);
+  assert.equal(sent.length,count);
 });

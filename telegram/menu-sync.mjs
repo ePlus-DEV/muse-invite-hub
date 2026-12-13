@@ -1,4 +1,4 @@
-/* One version-aware Reply Keyboard sync for Worker KV and OCI file profiles.
+/* One version-aware Reply Keyboard sync for Worker D1 and OCI file profiles.
  * A layout fingerprint changes only when the menu changes, not every deploy.
  * Sync is silent bookkeeping: the bot never sends a standalone "menu
  * updated" message and never consumes the user's tap to push a keyboard.

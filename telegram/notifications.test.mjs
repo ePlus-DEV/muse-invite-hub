@@ -215,7 +215,7 @@ test("OCI notification state survives process restart without exposing private d
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
 
-test("Workers KV keeps subscriber records private and supports cursor paging",async()=>{
+test("Worker storage keeps subscriber records private and supports cursor paging",async()=>{
   const map=new Map();
   map.set("profile:42",JSON.stringify({subscribed:true}));
   map.set("profile:43",JSON.stringify({subscribed:false}));

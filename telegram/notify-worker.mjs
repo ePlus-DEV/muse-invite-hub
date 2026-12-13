@@ -1,29 +1,26 @@
 import { isNotificationKey } from "./notifications.mjs";
-/* Worker KV notifications: private, paginated, per-recipient delivery markers.
- * Pages concurrency is serialized; KV has eventual consistency, so in rare
- * failures delivery is at-least-once. Never claim strong exactly-once semantics.
- */
-export function makeWorkerNotifyState(kv) {
+/* D1 delivery markers. Retries after a failed marker write can repeat delivery. */
+export function makeWorkerNotifyState(store) {
   return {
     async getBaseline(){
-      const value=await kv.get("notify:baseline");
+      const value=await store.get("notify:baseline");
       return value===null?null:JSON.parse(value);
     },
-    async setBaseline(codes){await kv.put("notify:baseline",JSON.stringify(codes));},
+    async setBaseline(codes){await store.put("notify:baseline",JSON.stringify(codes));},
     async listProfiles(cursor,limit){
-      const page=await kv.list({prefix:"profile:",limit,cursor});
+      const page=await store.list({prefix:"profile:",limit,cursor});
       const profiles=[];
       for(const item of page.keys) {
         const id=item.name.slice("profile:".length);
         if(!/^\d{1,18}$/.test(id)||!Number.isSafeInteger(Number(id)))continue;
-        const raw=await kv.get(item.name);
+        const raw=await store.get(item.name);
         if(!raw)continue;
         profiles.push({chatId:Number(id),profile:JSON.parse(raw)});
       }
       return {profiles,cursor:page.list_complete?null:page.cursor};
     },
     async getDigest(id){
-      const raw=await kv.get("notify:digest:"+id);
+      const raw=await store.get("notify:digest:"+id);
       if(!raw)return null;
       try {
         const value=JSON.parse(raw);
@@ -35,11 +32,11 @@ export function makeWorkerNotifyState(kv) {
       } catch {return null;}
     },
     async setDigest(id,digest){
-      await kv.put("notify:digest:"+id,JSON.stringify(digest),{
+      await store.put("notify:digest:"+id,JSON.stringify(digest),{
         expirationTtl:3600
       });
     },
-    async wasSent(id,code){return await kv.get("notify:sent:"+id+":"+code)!==null;},
-    async markSent(id,code){await kv.put("notify:sent:"+id+":"+code,"1");}
+    async wasSent(id,code){return await store.get("notify:sent:"+id+":"+code)!==null;},
+    async markSent(id,code){await store.put("notify:sent:"+id+":"+code,"1");}
   };
 }

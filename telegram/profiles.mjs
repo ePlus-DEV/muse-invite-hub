@@ -50,12 +50,12 @@ export function cleanProfile(value) {
       ? {type:value.pending.type,until:value.pending.until}:null
   };
 }
-export function makeKvProfiles(kv) {
+export function makeStoredProfiles(store) {
   const key=id=>"profile:"+String(id);
   return {
-    async get(id){const value=await kv.get(key(id));return cleanProfile(value?JSON.parse(value):null);},
-    async set(id,profile){await kv.put(key(id),JSON.stringify(cleanProfile(profile)));},
-    async delete(id){await kv.delete(key(id));}
+    async get(id){const value=await store.get(key(id));return cleanProfile(value?JSON.parse(value):null);},
+    async set(id,profile){await store.put(key(id),JSON.stringify(cleanProfile(profile)));},
+    async delete(id){await store.delete(key(id));}
   };
 }
 export async function mutateProfile(profiles,chatId,fn) {

@@ -1,4 +1,4 @@
-/* Trusted post-Pages notifications. Chat IDs exist only in private server/KV storage.
+/* Trusted post-Pages notifications. Chat IDs exist only in private server/D1 storage.
  * A signed Pages event never establishes Muse validity or code ownership.
  */
 import { tr } from "./i18n.mjs";
@@ -124,7 +124,7 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
     if(JSON.stringify(current)!==JSON.stringify(previous))await state.setBaseline(current);
     return {sent:0,complete:true};
   }
-  // Keep each Worker request short: Telegram API/KV latency can trigger 503
+  // Keep each Worker request short: Telegram API/D1 latency can trigger 503
   // when a single request attempts too many subscribers.
   const {profiles,cursor}=await state.listProfiles(event.cursor,5);
   let sent=0;
