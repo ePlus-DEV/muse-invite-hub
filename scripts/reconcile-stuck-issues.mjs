@@ -11,7 +11,7 @@ import { runIssueAutomation } from "./issue-to-pr.mjs";
 const REPO = "ePlus-DEV/muse-invite-hub";
 const MARKER = "<!-- muse-issue-draft-pr -->";
 const BOT_LOGIN = "eplus-bot";
-const TRANSIENT = /returned HTTP 5\d\d|Server Error|rate limit|timed? ?out|fetch failed|main changed during proposal preparation/i;
+const TRANSIENT = /Invite record directory exceeds supported size|Invite record directory must be complete and below GitHub|returned HTTP 5\d\d|Server Error|rate limit|timed? ?out|fetch failed|main changed during proposal preparation/i;
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;

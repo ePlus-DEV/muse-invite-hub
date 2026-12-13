@@ -203,3 +203,9 @@ test("old social-source verdicts retry after an hour rather than a week",()=> {
   const issue=inviteIssue({updated_at:iso(NOW-HOUR)});
   assert.equal(stuckReason(issue,[botComment("No automatic Draft PR was created for this Issue: "+reason,NOW-HOUR)],NOW),"source-policy-retry");
 });
+
+test("catalog size failures re-enter the hourly retry queue", () => {
+  const issue = inviteIssue({updated_at:iso(NOW - 2 * HOUR)});
+  const comments = [botComment("⚠️ Invite record directory exceeds supported size", NOW - 2 * HOUR)];
+  assert.equal(stuckReason(issue, comments, NOW), "transient-error");
+});
