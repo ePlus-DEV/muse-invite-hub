@@ -5,6 +5,9 @@ import {
   acceptedCandidate, acceptanceComment, closeAcceptedIssues
 } from "./close-accepted-issues.mjs";
 
+import { reconcilePublished, liveMapping } from "./recheck-published-issues.mjs";
+import { createHash } from "node:crypto";
+
 const repo="ePlus-DEV/muse-invite-hub", code="ALFA12";
 const merged="a".repeat(40), deployed="b".repeat(40);
 const pr=(overrides={})=>({
@@ -488,4 +491,92 @@ test("a cleaned-up duplicate requires deployed mapping, merged file, same owner 
     assert.equal(m.events.includes("duplicate comment"),condition==="ok",condition);
     assert.equal(m.events.includes("close"),Boolean(result.closed),condition);
   }
+});
+
+function recheckFixture({live=false, inventory=[90], rows=[pr()], reopened=false}={}) {
+  const m=mock({live,reopened});
+  const log=[], waits=[];
+  let scans=0;
+  const args={
+    ...opts, request:m.request,
+    api:async(method,path)=>{
+      assert.equal(method,"GET");
+      if(path.startsWith("issues?")) return inventory.map(number=>({number}));
+      assert.ok(path.startsWith("pulls?"));
+      scans++;
+      return rows;
+    },
+    snapshot:async()=>({[code]:90}),
+    sleep:async ms=>{ waits.push(ms); },
+    report:line=>log.push(line)
+  };
+  return {args,m,log,waits,scans:()=>scans};
+}
+
+test("post-deploy job skips empty inventories and merges outside deployed ancestry",async()=>{
+  const empty=recheckFixture({inventory:[]});
+  await reconcilePublished(empty.args);
+  assert.equal(empty.scans(),0);
+  const future=recheckFixture({rows:[pr({merge_commit_sha:"c".repeat(40)})]});
+  await reconcilePublished(future.args);
+  assert.deepEqual(future.m.events,[]);
+  assert.deepEqual(future.waits,[]);
+});
+
+test("a stale live page is rechecked once without another full PR sweep",async()=>{
+  let visible=false;
+  const f=recheckFixture({live:()=>visible});
+  const pause=f.args.sleep;
+  f.args.sleep=async ms=>{await pause(ms);visible=true;};
+  await reconcilePublished(f.args);
+  assert.equal(f.scans(),1);
+  assert.deepEqual(f.waits,[60000]);
+  assert.equal(f.m.issue.state,"closed");
+  assert.deepEqual(f.m.events.filter(x=>/^(POST|PATCH)/.test(x)),
+    ["POST issues/90/comments","PATCH issues/90"]);
+});
+
+test("a closed Issue drops out during the wait and unresolved feedback stays open",async()=>{
+  const inventory=[90];
+  const f=recheckFixture({inventory});
+  f.args.sleep=async()=>{inventory.pop();};
+  await reconcilePublished(f.args);
+  assert.equal(f.m.events.filter(x=>x==="GET issues/90").length,1);
+  const feedback=recheckFixture({live:true,reopened:true});
+  await reconcilePublished(feedback.args);
+  assert.equal(feedback.m.issue.state,"open");
+  assert.deepEqual(feedback.waits,[]);
+});
+
+test("a persistent live failure stops after two passes without commenting",async()=>{
+  const f=recheckFixture();
+  await reconcilePublished(f.args);
+  assert.deepEqual(f.waits,[60000]);
+  assert.equal(f.m.events.filter(x=>x==="GET issues/90").length,2);
+  assert.ok(!f.m.events.some(x=>/^(POST|PATCH)/.test(x)));
+});
+
+test("a superseded production map never authorizes writes",async()=>{
+  const json=JSON.stringify({[code]:90});
+  const hash=createHash("sha256").update(json).digest("hex");
+  assert.deepEqual(await liveMapping(hash,async()=>new Response(json)),{[code]:90});
+  const f=recheckFixture({live:true});
+  f.args.snapshot=()=>liveMapping(hash,async()=>new Response("{}"));
+  await assert.rejects(reconcilePublished(f.args),/differs/);
+  assert.deepEqual(f.m.events,[]);
+  assert.deepEqual(f.waits,[60000]);
+});
+
+test("a failed close retries from the existing marker without a second comment",async()=>{
+  const f=recheckFixture({live:true});
+  const request=f.args.request;
+  let attempts=0;
+  f.args.request=async(url,options)=>{
+    if(options.method==="PATCH" && ++attempts===1) return {ok:false,status:500};
+    return request(url,options);
+  };
+  await reconcilePublished(f.args);
+  assert.equal(attempts,2);
+  assert.equal(f.m.events.filter(x=>x==="POST issues/90/comments").length,1);
+  assert.equal(f.m.issue.state,"closed");
 });

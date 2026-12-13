@@ -81,6 +81,9 @@ jobs:
     if: needs.capacity.outputs.ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      verified_sha: ${{ steps.live_verify.outputs.sha }}
+      map_hash: ${{ steps.live_verify.outputs.map_hash }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -235,25 +238,16 @@ jobs:
         uses: actions/deploy-pages@v5
       - name: Verify live production detail, assets and sitemap after deployment
         id: live_verify
-        run: node scripts/verify-production.mjs
+        run: |
+          set -euo pipefail
+          node scripts/verify-production.mjs
+          echo "map_hash=$(sha256sum _site/data/code-issues.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Post preview links only after live asset checks
         continue-on-error: true # preview reporting must not block accepted production issues
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/post-preview-status.mjs
-      - name: Notify accepted contributors and close published Issues
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          DEPLOYED_SHA="$(git rev-parse HEAD)" node scripts/close-accepted-issues.mjs
-      # Overlapping/blocked duplicate Issues retry through the same hourly
-      # oldest-first Issue queue; do not dispatch an extra targeted run here.
-      - name: Close verified owner count comment Issues only after live publication
-        if: ${{ !cancelled() && steps.live_verify.outcome == 'success' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          DEPLOYED_SHA="$(git rev-parse HEAD)" node scripts/close-published-comment-counts.mjs
       - name: Notify opted-in Telegram users after verified production publication
         id: telegram_notify
         # A Telegram/Worker outage must not turn an already-live Pages release red.
@@ -270,9 +264,43 @@ jobs:
           echo "::warning title=Telegram notifications pending::Pages is deployed, but Telegram delivery failed after retries. Check the Worker logs and rerun when fixed."
           echo "### Telegram notifications pending" >> "$GITHUB_STEP_SUMMARY"
           echo "GitHub Pages deployment succeeded; Telegram notification reconciliation failed. Review the Worker logs and retry the workflow after fixing the upstream service. Previously sent notifications are deduplicated in private bot state." >> "$GITHUB_STEP_SUMMARY"
-      - name: Report post-publication reconciliation failure
-        if: ${{ failure() && steps.live_verify.outcome == 'success' }}
+
+  reconcile_issues:
+    name: Recheck published Issues
+    needs: deploy
+    if: >-
+      !cancelled() && needs.deploy.outputs.verified_sha != '' &&
+      needs.deploy.outputs.map_hash != ''
+    # Serialize only Issue writers. A retry cannot displace a queued Pages deploy.
+    concurrency:
+      group: muse-published-issue-closure
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DEPLOYED_SHA: ${{ needs.deploy.outputs.verified_sha }}
+      DEPLOYED_MAP_HASH: ${{ needs.deploy.outputs.map_hash }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.deploy.outputs.verified_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Check verified deployment and recheck remaining open Issues
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "::warning title=Post-publication reconciliation pending::Website deployment and live verification succeeded; a later reconciliation step failed."
-          echo "### Production is live; reconciliation pending" >> "$GITHUB_STEP_SUMMARY"
-          echo "The site passed live verification. Inspect the failed post-publication step and retry reconciliation; do not close any unverified Issue." >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$DEPLOYED_SHA"
+          test "$(git rev-parse --is-shallow-repository)" = false
+          export DEPLOYED_ANCESTRY_FILE="$RUNNER_TEMP/muse-verified-ancestry.txt"
+          git rev-list HEAD > "$DEPLOYED_ANCESTRY_FILE"
+          node scripts/recheck-published-issues.mjs

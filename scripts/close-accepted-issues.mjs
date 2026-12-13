@@ -64,7 +64,7 @@ export function acceptanceComment({ code, codes=[code], prNumber }) {
   ].join("\n");
 }
 
-function githubApi(request, token) {
+export function githubApi(request, token) {
   return async (method, path, body) => {
     const options = {
       method,
@@ -183,7 +183,7 @@ async function duplicateSource(api, candidate, issue, files, record, mapping) {
 }
 
 export async function closeAcceptedIssues({
-  token, deployedSha, repository=REPO, request=fetch, catalog, mapping, containsMerge, openIssueNumbers
+  token, deployedSha, repository=REPO, request=fetch, catalog, mapping, containsMerge, openIssueNumbers, candidates, onPending, onFailure
 } = {}) {
   if (repository !== REPO || !token || !SHA.test(deployedSha || "")) {
     throw Error("Expected trusted repo, GitHub token and exact deployed main SHA.");
@@ -198,7 +198,7 @@ export async function closeAcceptedIssues({
   // on an Issue auto-close keyword or unmerged review-only PR contents.
   const pending = new Set();
   const failures = [];
-  const queue = await reviewQueue(api, acceptedCandidate);
+  const queue = candidates ? [...candidates] : await reviewQueue(api, acceptedCandidate);
   // Finish canonical submissions before checking duplicates in this deployment.
   const priority = ({candidate:c}) =>
     c.kind === "invite" && mapping?.[c.code] && mapping[c.code] !== c.issueNumber ? 1 : 0;
@@ -209,6 +209,7 @@ export async function closeAcceptedIssues({
       const {issueNumber,kind,code,prNumber,mergeSha} = candidate;
       const codes=candidate.codes || [code];
       const defer = reason => {
+        onPending?.(candidate.issueNumber, reason);
         pending.add(issueNumber);
         console.log("Deferred Issue #" + issueNumber + " (PR #" + prNumber + "): " + reason);
       };
@@ -344,7 +345,8 @@ export async function closeAcceptedIssues({
       // deployment reads the marker again before deciding whether to post.
       if (/HTTP (401|403|429)$/.test(error.message)) throw error;
       seen.add(candidate.issueNumber);
-      failures.push(error);
+      if (onFailure) onFailure(candidate.issueNumber, error);
+      else failures.push(error);
       console.error("Issue #" + candidate.issueNumber + " PR #" + pr.number + " failed: " + error.message);
     }
   }
