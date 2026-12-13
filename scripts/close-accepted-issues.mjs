@@ -94,7 +94,7 @@ function githubApi(request, token) {
 export async function listOpenIssueNumbers(api) {
   const numbers=new Set();
   for(let page=1;;page++){
-    const batch=await api("GET","issues?state=open&per_page=100&page="+page);
+    const batch=await api("GET","issues?state=open&sort=created&direction=asc&per_page=100&page="+page);
     if(!Array.isArray(batch)) throw Error("Invalid open Issue list");
     for(const item of batch) if(!item.pull_request && Number.isSafeInteger(item.number)) numbers.add(item.number);
     if(batch.length<100) return numbers;
@@ -115,11 +115,19 @@ async function issueCommentFlags(api, issueNumber) {
   throw Error("Too many comments to confirm idempotency on Issue #" + issueNumber);
 }
 
+// Give Pages caches time to converge. A unique probe prevents reusing
+// a prior deployment's cached miss. Injected test transports run immediately.
+export async function publicationProbe(request, attempt) {
+  if (request !== fetch) return attempt;
+  if (attempt > 1) await new Promise(resolve => setTimeout(resolve, 1000 * (attempt - 1)));
+  return Date.now() + "-" + attempt;
+}
+
 async function liveDetailReady(request, code) {
   const url = ORIGIN + "/codes/" + code + "/";
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const response = await request(url + "?accepted-check=" + attempt, {
+      const response = await request(url + "?accepted-check=" + await publicationProbe(request, attempt), {
         cache:"no-store", signal:AbortSignal.timeout(12000)
       });
       if (response.ok) {
@@ -133,8 +141,49 @@ async function liveDetailReady(request, code) {
   return false;
 }
 
+// New merges and comments reorder updated-time pages. Traverse immutable
+// creation order, then prefer the latest merge for each Issue. A PR can
+// appear twice at a page boundary when an older open PR is merged.
+export async function reviewQueue(api, classify) {
+  const queue = new Map();
+  for (let page = 1;; page++) {
+    const prs = await api("GET", "pulls?state=closed&sort=created&direction=asc&per_page=100&page=" + page);
+    if (!Array.isArray(prs)) throw Error("Invalid closed PR list");
+    for (const pr of prs) {
+      const candidate = classify(pr);
+      if (candidate) queue.set(pr.number, {pr,candidate});
+    }
+    if (prs.length < 100) break;
+  }
+  return [...queue.values()].sort((a,b) => Date.parse(b.pr.merged_at) - Date.parse(a.pr.merged_at));
+}
+
+// A reviewed duplicate may have been removed in a later cleanup commit.
+// Verify both historical and canonical ownership before acknowledging it.
+async function duplicateSource(api, candidate, issue, files, record, mapping) {
+  const {issueNumber,code,mergeSha,kind} = candidate;
+  const original = originalIssueNumber(record);
+  const owner = issue.user?.id;
+  const id = "community-issue-" + issueNumber;
+  if (kind !== "invite" || candidate.telegram || candidate.codes || issueCodes(issue).length !== 1 ||
+      !Number.isSafeInteger(owner) || owner <= 0 || record.submittedById !== owner ||
+      !Number.isSafeInteger(original) || original === issueNumber || mapping?.[code] !== original ||
+      files.length !== 1 || files[0].status !== "added" ||
+      files[0].filename !== recordPath({id})) return null;
+  const canonical = await api("GET","issues/" + original);
+  if (canonical.pull_request || canonical.state !== "closed" || canonical.state_reason !== "completed" ||
+      canonical.user?.id !== owner || !issueCodes(canonical).includes(code)) return null;
+  const file = await api("GET","contents/" + files[0].filename + "?ref=" + mergeSha);
+  if (file.encoding !== "base64") return null;
+  let added;
+  try { added = JSON.parse(Buffer.from(file.content,"base64").toString("utf8")); }
+  catch { return null; }
+  return added?.id === id && added.code === code && added.submittedById === owner &&
+    added.feedbackIssueNumber === issueNumber ? original : null;
+}
+
 export async function closeAcceptedIssues({
-  token, deployedSha, repository=REPO, request=fetch, catalog, containsMerge, openIssueNumbers
+  token, deployedSha, repository=REPO, request=fetch, catalog, mapping, containsMerge, openIssueNumbers
 } = {}) {
   if (repository !== REPO || !token || !SHA.test(deployedSha || "")) {
     throw Error("Expected trusted repo, GitHub token and exact deployed main SHA.");
@@ -147,20 +196,28 @@ export async function closeAcceptedIssues({
   const seen = new Set();
   // Reconcile missed notifications on future successful deployments. Never rely
   // on an Issue auto-close keyword or unmerged review-only PR contents.
-  for (let page = 1;; page++) {
-    const prs = await api("GET", "pulls?state=closed&sort=updated&direction=desc&per_page=100&page=" + page);
-    for (const pr of prs) {
-      const candidate = acceptedCandidate(pr);
-      if (!candidate || seen.has(candidate.issueNumber)) continue;
-      seen.add(candidate.issueNumber);
+  const pending = new Set();
+  const failures = [];
+  const queue = await reviewQueue(api, acceptedCandidate);
+  // Finish canonical submissions before checking duplicates in this deployment.
+  const priority = ({candidate:c}) =>
+    c.kind === "invite" && mapping?.[c.code] && mapping[c.code] !== c.issueNumber ? 1 : 0;
+  queue.sort((a,b) => priority(a) - priority(b));
+  for (const {candidate,pr} of queue) {
+    if (seen.has(candidate.issueNumber)) continue;
+    try {
       const {issueNumber,kind,code,prNumber,mergeSha} = candidate;
       const codes=candidate.codes || [code];
+      const defer = reason => {
+        pending.add(issueNumber);
+        console.log("Deferred Issue #" + issueNumber + " (PR #" + prNumber + "): " + reason);
+      };
       // Skip closed historical GitHub issues without an individual API call.
       // Retain the closed Telegram acceptance-comment backfill.
       if (openIssueNumbers && !openIssueNumbers.has(issueNumber) && !candidate.telegram) {
         summary.skipped++; continue;
       }
-      if (containsMerge && !await containsMerge(mergeSha,deployedSha)) {summary.pending++;continue;}
+      if (containsMerge && !await containsMerge(mergeSha,deployedSha)) {defer("merge outside deployed ancestry");continue;}
       let issue;
       try {
         issue = await api("GET","issues/" + issueNumber);
@@ -191,7 +248,7 @@ export async function closeAcceptedIssues({
       if (!(issue.title?.startsWith(expectedTitle) ||
             (kind === "invite" && isShareCodeIssue(issue))) ||
           !codes.every(value=>issueCodes(issue).includes(value)) ||
-          !codes.every(value=>published.has(value))) { summary.pending++; continue; }
+          !codes.every(value=>published.has(value))) { defer("issue or published catalog mismatch"); continue; }
       if (candidate.telegram) {
         // Telegram identity is not GitHub ownership. Re-check the trusted
         // Issue's bot marker, author, consent and public profile before
@@ -205,7 +262,7 @@ export async function closeAcceptedIssues({
             verified.sourceUrl!==record.sourceUrl ||
             !pr.body?.includes("GitHub Issue author @"+issue.user.login+
               " is the bot credential, not the code owner.")) {
-          summary.pending++; continue;
+          defer("Telegram provenance mismatch"); continue;
         }
         if (verified.id!==record.id ||
             verified.feedbackIssueNumber!==issueNumber) {
@@ -226,7 +283,7 @@ export async function closeAcceptedIssues({
                 issueCodes(canonicalIssue).includes(code);
             } catch { canonicalClosed=false; }
           }
-          if (!canonicalClosed) { summary.pending++; continue; }
+          if (!canonicalClosed) { defer("canonical issue not completed"); continue; }
         }
       }
       const files = await api("GET","pulls/" + prNumber + "/files?per_page=100");
@@ -240,20 +297,22 @@ export async function closeAcceptedIssues({
         recordFiles.every(path=>path && files.some(file=>file.filename===path));
       const migration = codes.length===1 && prNumber===95 && recordFiles[0] &&
         files.some(file=>file.filename===recordFiles[0]);
-      if (selected.some(item=>!item) || !(ordinary || batch || migration)) {
-        summary.pending++; continue;
+      const duplicate = ordinary || batch || migration || !selected[0] ? null :
+        await duplicateSource(api,candidate,issue,files,selected[0],mapping);
+      if (selected.some(item=>!item) || !(ordinary || batch || migration || duplicate)) {
+        defer("reviewed files or canonical ownership mismatch"); continue;
       }
       // The deployed main commit must contain the PR merge, even for quota or
       // feedback updates where the code's detail page existed before this PR.
       if (!containsMerge) {
         const comparison = await api("GET","compare/" + mergeSha + "..." + deployedSha);
-        if (!["identical","ahead"].includes(comparison.status)) { summary.pending++; continue; }
+        if (!["identical","ahead"].includes(comparison.status)) { defer("merge not deployed"); continue; }
       }
       let allLive=true;
       for (const value of codes) {
         if (!await liveDetailReady(request, value)) { allLive=false; break; }
       }
-      if (!allLive) { summary.pending++; continue; }
+      if (!allLive) { defer("detail page not live"); continue; }
 
       // Order matters: post the accepted detail link, THEN close the Issue.
       const flags = await issueCommentFlags(api,issueNumber);
@@ -262,22 +321,36 @@ export async function closeAcceptedIssues({
       if (flags.feedbackReopened) { summary.skipped++; continue; }
       if (!flags.accepted) {
         await api("POST","issues/" + issueNumber + "/comments",
-          {body:acceptanceComment({code,codes,prNumber})});
+          {body:duplicate ? [MARKER,
+            "This invite is already published under #" + duplicate + ".",
+            "[View " + code + "](" + ORIGIN + "/codes/" + code + "/)",
+            "Closing this duplicate submission. The original listing is unchanged."
+          ].join("\n") : acceptanceComment({code,codes,prNumber})});
         summary.notified++;
       }
       if (closedTelegram) {
+        seen.add(issueNumber);
         // Keep the original completed state intact; do not reopen or
         // generate another comment on the next successful deployment.
         summary.skipped++;
         continue;
       }
       await api("PATCH","issues/" + issueNumber,{state:"closed",state_reason:"completed"});
+      seen.add(issueNumber);
       summary.closed++;
       console.log("Accepted Issue #" + issueNumber + " published codes: " + codes.join(", "));
+    } catch (error) {
+      // Never replay an uncertain write in the same pass. The next verified
+      // deployment reads the marker again before deciding whether to post.
+      if (/HTTP (401|403|429)$/.test(error.message)) throw error;
+      seen.add(candidate.issueNumber);
+      failures.push(error);
+      console.error("Issue #" + candidate.issueNumber + " PR #" + pr.number + " failed: " + error.message);
     }
-    if (prs.length < 100) break;
   }
+  summary.pending = [...pending].filter(number => !seen.has(number)).length;
   console.log("Accepted contribution Issues: " + JSON.stringify(summary));
+  if (failures.length) throw failures[0];
   return summary;
 }
 
@@ -288,6 +361,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       token:process.env.GH_TOKEN,
       deployedSha:process.env.DEPLOYED_SHA,
       repository:process.env.GITHUB_REPOSITORY,
+      mapping:deployedMap,
       catalog:readCatalog().filter(item => Object.hasOwn(deployedMap,item.code)),
       containsMerge:loadDeployedAncestry(process.env.DEPLOYED_ANCESTRY_FILE,process.env.DEPLOYED_SHA),
       openIssueNumbers:await listOpenIssueNumbers(githubApi(fetch,process.env.GH_TOKEN))

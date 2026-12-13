@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { loadDeployedAncestry } from "./deployed-ancestry.mjs";
-import { listOpenIssueNumbers } from "./close-accepted-issues.mjs";
+import { listOpenIssueNumbers, reviewQueue, publicationProbe } from "./close-accepted-issues.mjs";
 import { MAX_INVITES_PER_CODE, validReportedQuota } from "./invite-quota-policy.mjs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
@@ -213,9 +213,10 @@ async function liveQuotaReady(request,record) {
   const path=ORIGIN+"/codes/"+record.code+"/";
   for(let attempt=1;attempt<=3;attempt++) {
     try {
+      const probe = await publicationProbe(request, attempt);
       const [page,json]=await Promise.all([
-        request(path+"?published-check="+attempt,{cache:"no-store",signal:AbortSignal.timeout(12000)}),
-        request(ORIGIN+"/data/invites.json?published-check="+attempt,
+        request(path+"?published-check="+probe,{cache:"no-store",signal:AbortSignal.timeout(12000)}),
+        request(ORIGIN+"/data/invites.json?published-check="+probe,
           {cache:"no-store",signal:AbortSignal.timeout(12000)})
       ]);
       if (!page.ok || !json.ok) continue;
@@ -244,30 +245,33 @@ export async function closePublishedCommentCounts({
   const api=apiRequest(request,token);
   const summary={notified:0,closed:0,pending:0,skipped:0};
   const seen=new Set();
-  for(let page=1;;page++){
-    const prs=await api("GET","pulls?state=closed&sort=updated&direction=desc&per_page=100&page="+page);
-    for(const pr of prs){
-      const candidate=commentCountCandidate(pr);
-      if(!candidate || seen.has(candidate.issueNumber)) continue;
+  const failures = [];
+  for (const {candidate,pr} of await reviewQueue(api,commentCountCandidate)) {
+    if (seen.has(candidate.issueNumber)) continue;
+    try {
+      const defer = reason => {
+        summary.pending++;
+        console.log("Deferred count Issue #" + candidate.issueNumber + " (PR #" + pr.number + "): " + reason);
+      };
       // Do not discard a newer PR when an older updated PR has a stale count.
       const {issueNumber,commentId,code,prNumber,mergeSha}=candidate;
       if(openIssueNumbers && !openIssueNumbers.has(issueNumber)) {summary.skipped++;seen.add(issueNumber);continue;}
-      if(containsMerge && !await containsMerge(mergeSha,deployedSha)) {summary.pending++;continue;}
+      if(containsMerge && !await containsMerge(mergeSha,deployedSha)) {defer("merge outside deployed ancestry");continue;}
       const item=records.find(row=>row.code===code);
       if(!canonicalOwnerCountIssue(item,roots,code,issueNumber)) {
-        summary.pending++; continue;
+        defer("canonical mapping mismatch"); continue;
       }
       const issue=await api("GET","issues/"+issueNumber);
       if(issue.state!=="open" || issue.pull_request) {summary.skipped++;seen.add(issueNumber);continue;}
       // The canonical thread may be a legacy count Issue without the code in its title.
-      if(!String(issue.body||"").includes(code)) {summary.pending++;continue;}
+      if(!String(issue.body||"").includes(code)) {defer("issue code mismatch");continue;}
       const source=await api("GET","issues/comments/"+commentId);
       if(source.issue_url!=="https://api.github.com/repos/"+REPO+"/issues/"+issueNumber ||
           !matchesPublishedQuota(source,item,{allowNarrative:candidate.allowNarrative}) ||
           !(candidate.provenance==="maintainer"
             ? (pr.body||"").includes("[@"+source.user.login+"'s comment](")
             : (pr.body||"").includes("Reporter: @"+source.user.login+"\n"))) {
-        summary.pending++;continue;
+        defer("source or quota mismatch");continue;
       }
       const comments=await allComments(api,issueNumber);
       // Include the validated PR code even for legacy canonical Issues whose
@@ -304,23 +308,23 @@ export async function closePublishedCommentCounts({
         }
         pendingFeedback=true;
       }
-      if (pendingFeedback) {summary.pending++;continue;}
+      if (pendingFeedback) {defer("new feedback awaiting review");continue;}
       const files=await api("GET","pulls/"+prNumber+"/files?per_page=100");
       const path=recordPath(item);
       if(files.length!==1 || files[0].filename!==path || files[0].status==="removed") {
-        summary.pending++;continue;
+        defer("reviewed files mismatch");continue;
       }
       if(!containsMerge) {
         const comparison=await api("GET","compare/"+mergeSha+"..."+deployedSha);
-        if(!["identical","ahead"].includes(comparison.status)) {summary.pending++;continue;}
+        if(!["identical","ahead"].includes(comparison.status)) {defer("merge not deployed");continue;}
       }
       const committed=await api("GET","contents/"+path+"?ref="+mergeSha);
-      if(committed.encoding!=="base64") {summary.pending++;continue;}
+      if(committed.encoding!=="base64") {defer("missing merged record");continue;}
       let mergedRecord;
       try {mergedRecord=JSON.parse(Buffer.from(committed.content.replace(/\s/g,""),"base64").toString("utf8"));}
-      catch {summary.pending++;continue;}
+      catch {defer("invalid merged record");continue;}
       if(!sameQuota(mergedRecord,item) || !await liveQuotaReady(request,item)) {
-        summary.pending++;continue;
+        defer("live or committed quota mismatch");continue;
       }
       // A PR-specific marker allows retry after a comment succeeds but closing fails.
       const marker=PUBLISHED+prNumber+" -->";
@@ -342,10 +346,15 @@ export async function closePublishedCommentCounts({
       await api("PATCH","issues/"+issueNumber,{state:"closed",state_reason:"completed"});
       summary.closed++;
       seen.add(issueNumber);
+    } catch (error) {
+      if (/HTTP (401|403|429)$/.test(error.message)) throw error;
+      seen.add(candidate.issueNumber);
+      failures.push(error);
+      console.error("Count Issue #" + candidate.issueNumber + " PR #" + pr.number + " failed: " + error.message);
     }
-    if(prs.length<100)break;
   }
   console.log("Published owner-count comments: "+JSON.stringify(summary));
+  if (failures.length) throw failures[0];
   return summary;
 }
 
