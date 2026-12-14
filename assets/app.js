@@ -371,7 +371,27 @@
     info.append(amount);
     const date = el("p", "card-date");
     date.append(icon("fa-regular fa-clock"));
-    date.append(document.createTextNode(" Listed: " + formatDate(item.addedAt)));
+    const line = el("span", "card-date-text");
+    const listing = features.listingTime(item);
+    function appendTime(label,value,compact=false) {
+      const time=el("time");
+      time.setAttribute("datetime",value);
+      time.dataset.lifecycleTime="";
+      if(compact)time.dataset.compact="true";
+      const formatted=features.lifecycleTime(value,Date.now(),compact);
+      time.textContent=formatted.text;
+      time.title=formatted.title;
+      time.setAttribute("aria-label",formatted.text+" — "+formatted.title);
+      line.append(document.createTextNode(label+" "),time);
+    }
+    if(listing) {
+      appendTime(" "+listing.label,listing.value);
+      const updated=item.lifecycle?.updatedAt;
+      if(features.validInstant(updated)&&updated>listing.value)appendTime(" · Updated",updated,true);
+    } else {
+      line.append(document.createTextNode(" Listed: " + formatDate(item.addedAt)));
+    }
+    date.append(line);
     info.append(date);
     const actions = el("div", "card-actions");
     const copy = el("button", "card-copy");
@@ -593,6 +613,24 @@
     syncSavedUi();
     render();
     document.documentElement.classList.remove("is-page-loading");
+    // Optional metadata never delays loading the core directory.
+    void loadLifecycle();
+  }
+  async function loadLifecycle() {
+    try {
+      const response=await fetch("./data/invite-lifecycle.json",{cache:"no-store",signal:AbortSignal.timeout(5000)});
+      if(!response.ok)return;
+      const snapshot=await response.json();
+      if(snapshot?.source!=="github-lifecycle-v1"||!snapshot.codes||typeof snapshot.codes!=="object")return;
+      let found=false;
+      for(const item of codes){
+        const entry=snapshot.codes[item.code];
+        if(entry?.id!==item.id||entry.addedAt!==item.addedAt)continue;
+        item.lifecycle=entry;
+        found=true;
+      }
+      if(found)render();
+    }catch { /* Keep date-only labels on older, local or preview builds. */ }
   }
   searchInput.addEventListener("input", () => render(true));
   for (const button of availabilityFilters) {
@@ -703,4 +741,5 @@
     if (event.key === "Escape" && document.activeElement === searchInput) searchInput.blur();
   });
   initialize();
+  if(typeof window.setInterval==="function")window.setInterval(()=>features.refreshRelativeTimes(grid),60000);
 })();

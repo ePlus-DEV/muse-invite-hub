@@ -130,6 +130,8 @@ test("every card uses the same status, source, availability and original listing
   assert.doesNotMatch(app,/card-featured-label|card-redemption/);
   assert.match(app,/document\.createTextNode\(" Availability: " \+ availability\)/);
   assert.match(app,/document\.createTextNode\(" Listed: " \+ formatDate\(item\.addedAt\)\)/);
+  assert.match(app,/features\.listingTime\(item\)/);
+  assert.match(app,/time\.setAttribute\("datetime",value\)/);
   assert.match(app,/amount\.title = remaining/);
   assert.match(app,/remaining\.date \+ "; " \+ remaining\.used/);
   assert.match(app,/amount\.setAttribute\("aria-label", "Availability: " \+ availability/);

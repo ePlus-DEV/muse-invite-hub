@@ -79,7 +79,23 @@ export function renderDetailMarketAvailability() {
     .replace('href="./countries/"', 'href="../../countries/"');
 }
 
-function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = false } = {}) {
+function lifecycleRows(item,lifecycle){
+  const entry=lifecycle?.codes?.[item.code];
+  if(entry?.id!==item.id||entry.addedAt!==item.addedAt)
+    return '<div><dt>Listed</dt><dd>'+escapeHtml(dateText(item.addedAt))+'</dd></div>';
+  const rows=[];
+  if(!entry.submittedAt&&!entry.integratedAt&&!entry.mergedAt)rows.push('<div><dt>Listed</dt><dd>'+escapeHtml(dateText(item.addedAt))+'</dd></div>');
+  for(const [label,key] of [["Submitted","submittedAt"],["Approved","reviewedAt"],["Merged","mergedAt"],["Added to catalog","integratedAt"],["Published by","publishedAt"],["Updated","updatedAt"]]){
+    if(key==="integratedAt"&&entry.mergedAt)continue;
+    const value=entry[key];
+    if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)||!Number.isFinite(Date.parse(value)))continue;
+    const absolute=new Date(value).toISOString();
+    rows.push('<div><dt>'+label+'</dt><dd><time datetime="'+escapeHtml(absolute)+'" data-lifecycle-time title="'+escapeHtml(absolute)+'">'+escapeHtml(absolute.replace("T"," ").replace(/\.\d{3}Z$/," UTC"))+'</time></dd></div>');
+  }
+  return rows.length?rows.join("")+'<div><dt>Time source</dt><dd>GitHub history. Published by is the earliest observed successful deployment, not necessarily the first publication.</dd></div>':
+    '<div><dt>Listed</dt><dd>'+escapeHtml(dateText(item.addedAt))+'</dd></div>';
+}
+function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = false, lifecycle = null } = {}) {
   const root = origin.replace(/\/+$/, "");
   const base = basePath.endsWith("/") ? basePath : basePath + "/";
   if (!/^\/(?:pr-preview\/pr-[0-9]+\/)?$/.test(base)) throw Error("Unsafe detail basePath");
@@ -220,7 +236,7 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     '        <details class="detail-info-card detail-listing detail-mobile-fold" open><summary><i class="fa-solid fa-circle-info" aria-hidden="true"></i><h2>Code details</h2><i class="fa-solid fa-chevron-down detail-fold-chevron" aria-hidden="true"></i></summary>' +
     '          <div class="detail-fold-body"><dl class="detail-meta"><div><dt>Contributor</dt><dd>' + escapeHtml(author) + '</dd></div>' +
     '            <div><dt>Source</dt><dd>' + sourceLink + '</dd></div>' +
-    '            <div><dt>Listed</dt><dd>' + escapeHtml(dateText(item.addedAt)) + '</dd></div>' +
+    lifecycleRows(item,lifecycle) +
     '            <div><dt>Used invites</dt><dd>' + escapeHtml(usedText) + '</dd></div>' +
     '            <div><dt>Muse redemption</dt><dd>' + escapeHtml(redemptionLine) + '</dd></div></dl></div>' +
     '        </details><div class="detail-info-card detail-feedback"><h2>Does this code work?</h2><p>Share your experience to help the community keep listings accurate.</p>' +
@@ -262,7 +278,7 @@ export function generateSitemap(items, origin = SITE_ORIGIN) {
   return '<?xml version="1.0" encoding="UTF-8"?>\n' +
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + rows + '\n</urlset>\n';
 }
-export function generateSite(root, { origin = SITE_ORIGIN, basePath = "/", preview = false } = {}) {
+export function generateSite(root, { origin = SITE_ORIGIN, basePath = "/", preview = false, lifecycle = null } = {}) {
   const items = JSON.parse(readFileSync(join(root, "data/invites.json"), "utf8"));
   const errors = validateCatalog(items);
   if (errors.length) throw Error("Invalid catalog for static pages: " + errors.join("; "));
@@ -270,7 +286,7 @@ export function generateSite(root, { origin = SITE_ORIGIN, basePath = "/", previ
   for (const item of items) {
     const folder = join(root, DETAIL_PATH, item.code);
     mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, "index.html"), renderDetailPage(item, { origin, basePath, preview }));
+    writeFileSync(join(folder, "index.html"), renderDetailPage(item, { origin, basePath, preview, lifecycle }));
     created++;
   }
   // Previews are never indexed; production sitemap includes every published code.

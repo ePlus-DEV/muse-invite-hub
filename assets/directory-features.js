@@ -84,10 +84,48 @@
     }
   }
 
+  // Date-only records retain their known precision. Never infer midnight.
+  function validInstant(value) {
+    if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value))return false;
+    const ms=Date.parse(value);
+    return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,19)===value.slice(0,19);
+  }
+  function lifecycleTime(value, now=Date.now(), compact=false) {
+    if(!validInstant(value))return null;
+    const ms=Date.parse(value), elapsed=Math.max(0,now-ms);
+    const absolute=new Intl.DateTimeFormat("en-US",{dateStyle:"medium",timeStyle:"medium"}).format(ms);
+    if(ms>now+60000)return {text:absolute,title:absolute+" (local time)"};
+    if(elapsed<60000)return {text:"Just now",title:absolute+" (local time)"};
+    const units=[[604800000,"week","w"],[86400000,"day","d"],[3600000,"hour","h"],[60000,"minute","m"]];
+    if(elapsed>=30*86400000)return {text:new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric"}).format(ms),title:absolute+" (local time)"};
+    const [size,unit,short]=units.find(([size])=>elapsed>=size);
+    const count=Math.floor(elapsed/size);
+    return {text:compact?count+short+" ago":new Intl.RelativeTimeFormat("en",{numeric:"always"}).format(-count,unit),title:absolute+" (local time)"};
+  }
+  function refreshRelativeTimes(root,now=Date.now()) {
+    for(const node of root?.querySelectorAll?.("time[data-lifecycle-time]")||[]){
+      const formatted=lifecycleTime(node.getAttribute("datetime"),now,node.dataset.compact==="true");
+      if(!formatted)continue;
+      node.textContent=formatted.text;
+      node.title=formatted.title;
+      node.setAttribute("aria-label",formatted.text+" — "+formatted.title);
+    }
+  }
+  function listingTime(item) {
+    const life=item?.lifecycle;
+    if(validInstant(life?.mergedAt))return {label:"Merged",value:life.mergedAt};
+    if(validInstant(life?.integratedAt))return {label:"Added",value:life.integratedAt};
+    if(validInstant(life?.submittedAt))return {label:"Submitted",value:life.submittedAt};
+    return null;
+  }
+  function listingSortDate(item) {
+    const submitted=item?.lifecycle?.submittedAt;
+    return validInstant(submitted)&&submitted.slice(0,10)===item?.addedAt?submitted:item?.addedAt||"";
+  }
   function activityDate(item) {
     // These are dated catalog records, never live redemption signals.
-    const dates = [item?.addedAt, item?.usageReportedAt, item?.checkedAt]
-      .filter(value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value));
+    const dates = [item?.addedAt, item?.usageReportedAt, item?.checkedAt, validInstant(item?.lifecycle?.updatedAt)?item.lifecycle.updatedAt:null]
+      .filter(value => typeof value === "string" && (/^\d{4}-\d{2}-\d{2}$/.test(value)||validInstant(value)));
     return dates.sort().at(-1) || "";
   }
 
@@ -116,8 +154,8 @@
     if (exhaustedA !== exhaustedB) return exhaustedA ? 1 : -1;
     if (!exhaustedA && Boolean(a.featured) !== Boolean(b.featured)) return a.featured ? -1 : 1;
     if (sort === "code") return a.code.localeCompare(b.code);
-    const aDate = sort === "updated" ? activityDate(a) : a.addedAt || "";
-    const bDate = sort === "updated" ? activityDate(b) : b.addedAt || "";
+    const aDate = sort === "updated" ? activityDate(a) : listingSortDate(a);
+    const bDate = sort === "updated" ? activityDate(b) : listingSortDate(b);
     const first = sort === "oldest" ? aDate.localeCompare(bDate) : bDate.localeCompare(aDate);
     return first || (b.addedAt || "").localeCompare(a.addedAt || "") ||
       a.code.localeCompare(b.code);
@@ -533,6 +571,6 @@
   }
 
   return { STORAGE_KEY, COPIED_STORAGE_KEY, MAX_SAVED, tokenPotential, parseSaved, parseCopied,
-    rememberCopiedCode, museInviteUrl, activityDate, compareCodes, isReportedExhausted, matchesAvailability, quickFeedbackUrl,
+    rememberCopiedCode, museInviteUrl, activityDate, compareCodes, validInstant, lifecycleTime, refreshRelativeTimes, listingTime, isReportedExhausted, matchesAvailability, quickFeedbackUrl,
     feedbackComment, ownerCountComment, prepareOwnerCountComment, issueNumberFor, openFeedbackDialog, enableTooltips };
 });
