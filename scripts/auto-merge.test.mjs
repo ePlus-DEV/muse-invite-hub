@@ -7,7 +7,7 @@ import {
   AUTO_MERGE_MAINTAINER, AUTO_MERGE_BLOCK_LABEL,
   getMaintainerAuthorization, ciHasPassed, autoMergeDecision,
   qualifiesForDefaultAutoMerge, AUTO_MERGE_DEFAULT_AUTHOR, AUTO_MERGE_MAX_DOC_FILES, verifyNewGithubInvitePR, verifyNewSocialInvitePR, verifyNewTelegramInvitePR, needsEplusBotReview,
-  isTransientMergeError, confirmedMergeAfterError, shouldDispatchPagesRecovery, dispatchBotValidation, updateBranchWithBotToken, awaitMergeability, orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, canReuseInviteValidation, staleSyncDecision, sourceIssueAllowsMerge, readMergeSourceIssue
+  isTransientMergeError, confirmedMergeAfterError, shouldDispatchPagesRecovery, dispatchBotValidation, updateBranchWithBotToken, awaitMergeability, orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, MERGE_CORE_RESERVE, mergeCoreRemaining, mergeThrottleReason, canReuseInviteValidation, staleSyncDecision, sourceIssueAllowsMerge, readMergeSourceIssue
 } from "./auto-merge.mjs";
 
 const HEAD="a".repeat(40);
@@ -827,4 +827,19 @@ test("only merge decisions and ready Pages deployments hold their respective loc
     assert.match(section, /ref: main/);
     if (job === "deploy") assert.match(section, /if: needs.capacity.outputs.ready == 'true'/);
   }
+});
+
+
+test("merge core budget ignores unrelated API resources and distinguishes throttling",()=>{
+  assert.equal(MERGE_CORE_RESERVE,800);
+  assert.equal(hasMergeApiReserve(801,MERGE_CORE_RESERVE),true);
+  assert.equal(hasMergeApiReserve(800,MERGE_CORE_RESERVE),false);
+  assert.equal(mergeCoreRemaining(1200,{"x-ratelimit-resource":"search","x-ratelimit-remaining":"0"}),1200);
+  assert.equal(mergeCoreRemaining(1200,{"x-ratelimit-resource":"core","x-ratelimit-remaining":"799"}),799);
+  assert.equal(mergeCoreRemaining(1200,{"x-ratelimit-remaining":""}),1200);
+  assert.equal(mergeCoreRemaining(1200,{"x-ratelimit-remaining":"5000"}),1200);
+  assert.equal(mergeThrottleReason({status:403,response:{headers:{"retry-after":"60"}}}),"secondary-rate-limit");
+  assert.equal(mergeThrottleReason({status:403,response:{headers:{"x-ratelimit-remaining":"0"}}}),"primary-rate-limit");
+  assert.equal(mergeThrottleReason({status:429}),"http-429");
+  assert.equal(mergeThrottleReason({status:403,message:"Resource not accessible by integration"}),null);
 });

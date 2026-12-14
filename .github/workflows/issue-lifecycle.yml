@@ -2,8 +2,9 @@ name: Reconcile Issue and feedback lifecycle
 
 on:
   schedule:
-    # Frequent bounded recovery; the reconciler checks API capacity before writes.
-    - cron: '7,17,27,37,47,57 * * * *'
+    # Fresh Issues and merges already have event-driven workflows. Keep the
+    # heavier full lifecycle sweep twice hourly to reduce shared API pressure.
+    - cron: '17,47 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:

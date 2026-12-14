@@ -72,7 +72,7 @@ jobs:
               ciHasPassed, getMaintainerAuthorization, qualifiesForDefaultAutoMerge,
               needsEplusBotReview, dispatchBotValidation, updateBranchWithBotToken, isTransientMergeError,
               confirmedMergeAfterError, awaitMergeability,
-              orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, canReuseInviteValidation, staleSyncDecision, sourceIssueAllowsMerge, readMergeSourceIssue } = await import(
+              orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, MERGE_CORE_RESERVE, mergeCoreRemaining, mergeThrottleReason, canReuseInviteValidation, staleSyncDecision, sourceIssueAllowsMerge, readMergeSourceIssue } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/auto-merge.mjs"
             );
             const { readCatalog } = await import(
@@ -97,28 +97,44 @@ jobs:
               status => core.warning("PR #"+prNumber+" source Issue #"+issueNumber+
                 " unavailable (HTTP "+status+"); skipping this candidate.")
             );
-            // Reserve installation capacity for production/acceptance work.
+            // Budget core requests independently of other rate-limit resources.
+            // Keep the Pages capacity floor and do not retry actual throttling.
             const quota = (await github.rest.rateLimit.get()).data.resources.core;
-            if (!hasMergeApiReserve(quota.remaining,1000)) {
-              core.warning("Merge queue deferred: API remaining=" + quota.remaining + ", reset=" + quota.reset);
+            let remaining = quota.remaining, requests = 0, deferredReason = "";
+            const deferred = "Merge queue API budget exhausted";
+            const recordDeferral = reason => {
+              deferredReason = reason;
+              core.warning("Merge queue deferred: " + reason + "; core remaining=" +
+                remaining + ", reserve=" + MERGE_CORE_RESERVE + ", requests=" + requests +
+                ", reset=" + new Date(quota.reset * 1000).toISOString());
+              core.setOutput("deferred", reason);
+            };
+            core.info("Merge core capacity: " + remaining + "/" + quota.limit +
+              "; reserve=" + MERGE_CORE_RESERVE + "; reset=" + new Date(quota.reset * 1000).toISOString());
+            if (!hasMergeApiReserve(remaining,MERGE_CORE_RESERVE)) {
+              recordDeferral("core-reserve");
+              await core.summary.addHeading("Merge deferred").addRaw(deferredReason).write();
               return;
             }
-            let remaining = quota.remaining, requests = 0;
-            const deferred = "Merge queue API budget exhausted";
-            const isRateLimit = error => error?.status === 429 ||
-              (error?.status === 403 &&
-               (error.response?.headers?.["x-ratelimit-remaining"] === "0" ||
-                /rate limit/i.test(String(error.message || ""))));
             github.hook.wrap("request", async (request, options) => {
-              if (requests >= 300 || !hasMergeApiReserve(remaining,1000)) throw Error(deferred);
+              if (requests >= 300 || !hasMergeApiReserve(remaining,MERGE_CORE_RESERVE)) {
+                recordDeferral(requests >= 300 ? "request-budget" : "core-reserve");
+                throw Error(deferred);
+              }
               requests++;
               try {
                 const response = await request(options);
-                const value = response.headers?.["x-ratelimit-remaining"];
-                if (value != null && Number.isFinite(Number(value))) remaining = Math.min(remaining,Number(value));
+                remaining = mergeCoreRemaining(remaining,response.headers);
                 return response;
               } catch (error) {
-                if (isRateLimit(error)) {remaining = 0; throw Error(deferred);}
+                const reason = mergeThrottleReason(error);
+                if (reason) {
+                  remaining = mergeCoreRemaining(remaining,error.response?.headers);
+                  recordDeferral(reason);
+                  const retryAfter=error.response?.headers?.["retry-after"];
+                  if (retryAfter) core.info("GitHub Retry-After: "+retryAfter+" seconds");
+                  throw Error(deferred);
+                }
                 throw error;
               }
             });
@@ -148,8 +164,8 @@ jobs:
             let syncs = 0, progressed = false, mergedOne = false;
             const validationCache = new Map();
             candidates: for (const candidate of candidates) {
-              if (!hasMergeApiReserve(remaining,1000) || requests >= 300) {
-                core.warning("Merge queue deferred: API reserve reached.");
+              if (!hasMergeApiReserve(remaining,MERGE_CORE_RESERVE) || requests >= 300) {
+                recordDeferral(requests >= 300 ? "request-budget" : "core-reserve");
                 break;
               }
               const number = candidate.number;
@@ -566,10 +582,15 @@ jobs:
                 " sync(s)); waking bounded continuation.");
             }
             } catch (error) {
-              if (error.message !== deferred && !isRateLimit(error)) throw error;
-              core.warning("Merge queue paused until a later scheduled slot; API quota or request budget reached.");
+              if (error.message !== deferred) {
+                const reason = mergeThrottleReason(error);
+                if (!reason) throw error;
+                recordDeferral(reason);
+              }
+              core.info("Merge queue will resume at a scheduled slot; no checks bypassed.");
             } finally {
               core.info("Merge queue API requests in this pass: " + requests);
+              if (deferredReason) await core.summary.addHeading("Merge deferred").addRaw(deferredReason + "; core remaining=" + remaining).write();
             }
 
   publish:

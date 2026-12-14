@@ -405,6 +405,28 @@ export function staleSyncDecision({behindBy, reuseAcrossBase=false,
   return "manual";
 }
 
+// Preserve Pages' 750-request floor plus a cushion. A non-core endpoint
+// must never overwrite the core budget with its unrelated quota headers.
+export const MERGE_CORE_RESERVE = 800;
+export function mergeCoreRemaining(previous, headers = {}) {
+  const resource = headers["x-ratelimit-resource"];
+  const value = headers["x-ratelimit-remaining"];
+  if (resource && resource !== "core") return previous;
+  if (value == null || !/^\d+$/.test(String(value))) return previous;
+  return Math.min(previous, Number(value));
+}
+export function mergeThrottleReason(error) {
+  const headers = error?.response?.headers || {};
+  const status = Number(error?.status);
+  const message = String(error?.message || "");
+  if (status === 429) return "http-429";
+  if (status !== 403) return null;
+  if (headers["x-ratelimit-remaining"] === "0") return "primary-rate-limit";
+  if (headers["retry-after"] || /secondary rate limit|abuse detection/i.test(message))
+    return "secondary-rate-limit";
+  return /rate limit/i.test(message) ? "rate-limit" : null;
+}
+
 export function hasMergeApiReserve(remaining, reserve=250) {
   return remaining != null && Number.isFinite(Number(remaining)) &&
     Number(remaining) > reserve;
