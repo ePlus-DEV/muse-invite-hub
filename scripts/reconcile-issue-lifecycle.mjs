@@ -66,11 +66,22 @@ function reportTarget(issue,comment,catalog) {
   return feedbackCodeForIssue(issue,catalog,comment.body);
 }
 function ownerCountIntent(body) {
-  return /(?:owner count|owner confirmation|owner update|remaining invites|\b\d+\s+(?:uses?|invites?|slots?)\s+(?:left|remaining)|\b\d+\s+(?:of|\/)\s*\d+\s+(?:uses?|redeemed))/i.test(body||"");
+  // Supersession is only for count reports, never an independent redemption result.
+  if(/^\s*Result\s*:/im.test(body||""))return false;
+  return /(?:owner count|owner confirmation|owner update|remaining invites|\b\d+\s+(?:uses?|invites?|slots?|spots?)\s+(?:left|remaining)|\b\d+\s+(?:of|\/)\s*\d+\s+(?:uses?|redeemed)|(?:更新类型|更新類型)\s*[:：]\s*(?:所有者数量|所有者數量|擁有者數量)|(?:剩余邀请|剩餘邀請)\s*[:：]\s*\d+)/iu.test(body||"");
 }
-function feedbackAlreadyReviewed(report,loadLedger) {
+function feedbackAlreadyReviewed(report,loadLedger,comments,comment) {
   if(!report)return false;
-  return !addReviewedFeedback(loadLedger(report.code),report).changed;
+  const ledger=loadLedger(report.code);
+  if(!addReviewedFeedback(ledger,report).changed)return true;
+  // An identical same-day repost by the same identified reporter is not a new
+  // experience. Compare against the actual reviewed comment, not just its outcome.
+  const entry=ledger?.users?.[String(report.userId)];
+  if(!entry||entry.outcome!==report.outcome||
+     entry.issueNumber!==report.issueNumber||
+     entry.recordedAt.slice(0,10)!==report.recordedAt.slice(0,10))return false;
+  const source=comments.find(c=>c.id===entry.commentId&&c.user?.id===report.userId);
+  return Boolean(source&&String(source.body||"").trim()===String(comment.body||"").trim());
 }
 function safePlan(issue,catalog) {
   try{return planIssueChange(issue,catalog);}catch{return {outcome:"needs-review",reason:"Correct the required fields in the original Issue form."};}
@@ -99,7 +110,7 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
       if(count && seenOwner.has(target))continue;
       const planned=planCommentProposal(issue,c,catalog);
       const report=parseReviewableFeedback(issue,c,catalog);
-      if(report && feedbackAlreadyReviewed(report,loadLedger)){
+      if(report && feedbackAlreadyReviewed(report,loadLedger,comments,c)){
         if(!ledgerPublished)pendingPublication=true;
         continue;
       }
@@ -151,8 +162,12 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
     if(planned.outcome==="needs-review" && actionableCorrection(planned.reason))return {kind:"contributor",reason:"issue-format"};
     return {kind:"maintainer-review"};
   }
+  // Triage untranslated titles and bare-code submissions too. This is a
+  // correction reminder only; it does not establish consent or publish a code.
+  if(issue.labels?.some(l=>l.name==="type: invite"))return {kind:"contributor",reason:"issue-format"};
   if(issue.labels?.some(l=>l.name==="needs-triage") &&
-    /\b(?:muse|invite|referral)\b/i.test(issue.title||"") &&
+    (/(?:\b(?:muse|invite|referral)\b|邀请码|邀請碼|招待コード)/iu.test(issue.title||"") ||
+     /^[A-Z0-9]{6}$/.test(String(issue.title||"").trim())) &&
     /\b[A-Z0-9]{6}\b/.test(issue.body||""))return {kind:"contributor",reason:"issue-format"};
   return {kind:"skip"};
 }
