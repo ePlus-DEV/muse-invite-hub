@@ -171,7 +171,7 @@ test("identical same-day redemption repost is reconciled against the approved so
 });
 
 test("localized and bare-code submissions receive correction reminders, never assumed consent",()=>{
-  for(const title of ["[邀请码] ABC123","[邀請碼] ABC123","ABC123","招待コード ABC123"]){
+  for(const title of ["[邀请码] ABC123","[邀請碼] ABC123","ABC123","招待コード ABC123","[초대 코드] ABC123","[Mã mời] ABC123","[Código de invitación] ABC123"]){
     assert.deepEqual(decide({issue:{...issue,title,body:"ABC123",labels:[{name:"needs-triage"}]},catalog:[],comments:[]}),{kind:"contributor",reason:"issue-format"});
   }
   assert.deepEqual(decide({issue:{...issue,title:"ABC123",body:"",labels:[{name:"type: invite"}]},catalog:[],comments:[]}),{kind:"contributor",reason:"issue-format"});

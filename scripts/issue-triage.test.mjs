@@ -20,7 +20,14 @@ test("classify real GitHub Issue form types and bot-created discussion threads",
     ["[Code] 123ABC — community feedback","Canonical thread","type: discussion"],
     ["[Bug] bad preview","","type: bug"],
     ["feat: improve filter","","type: enhancement"],
-    ["Regular question","","needs-triage"]
+    ["[邀请码] ZTLVR2","分享我本人的 Muse 邀请码：**ZTLVR2**","type: invite"],
+    ["[邀請碼] ABC123","ABC123","type: invite"],
+    ["[招待コード] ABC123","ABC123","type: invite"],
+    ["[초대 코드] ABC123","ABC123","type: invite"],
+    ["[Mã mời] ABC123","ABC123","type: invite"],
+    ["[Código de invitación] ABC123","ABC123","type: invite"],
+    ["[邀请码] question","no code supplied","needs-triage"],
+    ["Regular question","ABC123","needs-triage"]
   ];
   for(const [title,body,expected] of cases){
     assert.equal(classifyIssue({title,body}),expected,title);

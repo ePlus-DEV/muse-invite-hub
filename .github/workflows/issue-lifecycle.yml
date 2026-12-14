@@ -2,7 +2,8 @@ name: Reconcile Issue and feedback lifecycle
 
 on:
   schedule:
-    - cron: '27 * * * *'
+    # Frequent bounded recovery; the reconciler checks API capacity before writes.
+    - cron: '7,17,27,37,47,57 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:

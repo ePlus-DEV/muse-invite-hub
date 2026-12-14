@@ -13,7 +13,16 @@ on:
       confirmed_merge:
         type: boolean
         default: false
+      stale_retry:
+        description: Allow one fresh-main dispatch if the build becomes stale
+        type: boolean
+        default: true
   workflow_dispatch:
+    inputs:
+      stale_retry:
+        description: Allow one fresh-main dispatch if the build becomes stale
+        type: boolean
+        default: true
   workflow_run:
     workflows: [Validate website and invite catalog]
     types: [completed]
@@ -213,15 +222,23 @@ jobs:
           }
           console.log('Checked '+doc.previews.length+' eligible PRs');
           NODE
-      - name: Refuse stale production deployment
+      - name: Refuse stale production deployment and enqueue bounded recovery
         env:
           GH_TOKEN: ${{ github.token }}
+          STALE_RETRY: ${{ inputs.stale_retry }}
         run: |
           set -euo pipefail
           expected="$(git rev-parse HEAD)"
           latest="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
           if [ "$expected" != "$latest" ]; then
-            echo "::error::Main changed while preparing Pages; a newer run will publish it."
+            echo "::error::Main changed while preparing Pages; refusing stale artifact."
+            # The next dispatch checks out fresh main after the same publish lock.
+            # Never recursively dispatch a retry from the retry itself.
+            if [ "$STALE_RETRY" != false ]; then
+              if ! gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main -f stale_retry=false; then
+                echo "::warning::Fresh-main dispatch failed; scheduled Pages recovery remains available."
+              fi
+            fi
             exit 1
           fi
       - name: Configure Pages
