@@ -131,6 +131,8 @@ jobs:
       - name: Build main site and eligible PR previews
         env:
           GH_TOKEN: ${{ github.token }}
+          TELEGRAM_NOTIFY_URL: ${{ vars.TELEGRAM_NOTIFY_URL }}
+          TELEGRAM_NOTIFY_SECRET: ${{ secrets.TELEGRAM_NOTIFY_SECRET }}
         run: node scripts/build-pages.mjs
       - name: Verify production and generated preview files
         run: |
@@ -315,6 +317,8 @@ jobs:
       - name: Check verified deployment and recheck remaining open Issues
         env:
           GH_TOKEN: ${{ github.token }}
+          TELEGRAM_NOTIFY_URL: ${{ vars.TELEGRAM_NOTIFY_URL }}
+          TELEGRAM_NOTIFY_SECRET: ${{ secrets.TELEGRAM_NOTIFY_SECRET }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$DEPLOYED_SHA"
