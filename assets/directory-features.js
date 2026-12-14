@@ -113,11 +113,14 @@
   }
   function listingTime(item) {
     const life=item?.lifecycle;
-    if(validInstant(life?.publishedAt))return {label:"Published by",value:life.publishedAt};
     if(validInstant(life?.mergedAt))return {label:"Merged",value:life.mergedAt};
     if(validInstant(life?.integratedAt))return {label:"Added",value:life.integratedAt};
     if(validInstant(life?.submittedAt))return {label:"Submitted",value:life.submittedAt};
     return null;
+  }
+  function listingSortDate(item) {
+    const submitted=item?.lifecycle?.submittedAt;
+    return validInstant(submitted)&&submitted.slice(0,10)===item?.addedAt?submitted:item?.addedAt||"";
   }
   function activityDate(item) {
     // These are dated catalog records, never live redemption signals.
@@ -151,8 +154,8 @@
     if (exhaustedA !== exhaustedB) return exhaustedA ? 1 : -1;
     if (!exhaustedA && Boolean(a.featured) !== Boolean(b.featured)) return a.featured ? -1 : 1;
     if (sort === "code") return a.code.localeCompare(b.code);
-    const aDate = sort === "updated" ? activityDate(a) : (validInstant(a.lifecycle?.submittedAt)?a.lifecycle.submittedAt:a.addedAt || "");
-    const bDate = sort === "updated" ? activityDate(b) : (validInstant(b.lifecycle?.submittedAt)?b.lifecycle.submittedAt:b.addedAt || "");
+    const aDate = sort === "updated" ? activityDate(a) : listingSortDate(a);
+    const bDate = sort === "updated" ? activityDate(b) : listingSortDate(b);
     const first = sort === "oldest" ? aDate.localeCompare(bDate) : bDate.localeCompare(aDate);
     return first || (b.addedAt || "").localeCompare(a.addedAt || "") ||
       a.code.localeCompare(b.code);
