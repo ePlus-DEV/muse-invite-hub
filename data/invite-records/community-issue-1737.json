@@ -1,10 +1,11 @@
 {
   "id": "community-issue-1737",
   "code": "WXYEUN",
-  "status": "unverified",
+  "status": "reported-working",
   "addedAt": "2026-12-10",
   "feedbackIssueNumber": 1737,
   "submittedBy": "guochang114528-bot",
-  "note": "Community-submitted in issue #1737; redemption not independently verified.",
-  "submittedById": 328607926
+  "note": "Original contributor reports a credited redemption in Issue #1737 on 2026-12-10; redemption not independently verified. The remaining count was explicitly described as an estimate and is not published as a confirmed quota.",
+  "submittedById": 328607926,
+  "checkedAt": "2026-12-10"
 }
