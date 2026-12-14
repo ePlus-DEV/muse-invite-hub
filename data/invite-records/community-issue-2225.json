@@ -1,10 +1,11 @@
 {
   "id": "community-issue-2225",
   "code": "36YB2Q",
-  "status": "unverified",
+  "status": "reported-not-working",
   "addedAt": "2026-12-11",
   "feedbackIssueNumber": 2225,
   "submittedBy": "GuiRaineri",
-  "note": "Community-submitted in issue #2225; redemption not independently verified.",
-  "submittedById": 140416968
+  "note": "Original contributor reports fully redeemed in Issue #2225 on 2026-12-13; no independently verified balance or exact current quota is claimed.",
+  "submittedById": 140416968,
+  "checkedAt": "2026-12-13"
 }
