@@ -1,0 +1,64 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { indexedHistory, projectIssue, projectPR, makeIndexClient, FULL_AUDIT_MS, scanHistory } from "./d1-github-index.mjs";
+import { handleIndexRequest } from "../telegram/github-index-worker.mjs";
+import { issueCodes, isShareCodeIssue } from "./code-issue-map.mjs";
+const secret="test-secret-012345678901234567890";
+const base=Date.parse("2026-12-14T00:00:00Z");
+const row=(number,body="")=>({number,title:"[Invite]",body,created_at:new Date(base).toISOString(),updated_at:new Date(base).toISOString()});
+function harness(){
+  let time=base;const data=new Map();
+  const store={get:async key=>data.get(key)??null,put:async(key,val)=>data.set(key,val)};
+  const request=(url,options)=>handleIndexRequest(new Request(url,options),{secret,store,equal:async(a,b)=>a===b,now:()=>time});
+  const client=makeIndexClient({endpoint:"https://worker.example/telegram/notify",secret,request,now:()=>time});
+  return {client,data,now:()=>time,advance:ms=>{time+=ms;}};
+}
+test("D1 snapshot survives workflow runs; only fresh delta queried before full audit",async()=>{
+  const h=harness(),calls=[];
+  let rows=[row(1),row(2)];
+  const opts={kind:"issues",client:h.client,now:h.now,report:()=>{},project:projectIssue,list:async(page,delta)=>{calls.push(delta);return rows;}};
+  assert.equal((await indexedHistory(opts)).length,2);
+  h.advance(60_000);rows=[row(3)];
+  assert.deepEqual((await indexedHistory(opts)).map(x=>x.number),[1,2,3]);
+  assert.deepEqual(calls,[false,true]);
+  h.advance(FULL_AUDIT_MS);rows=[row(3)];
+  assert.deepEqual((await indexedHistory(opts)).map(x=>x.number),[3]);
+  assert.deepEqual(calls,[false,true,false]);
+});
+test("throttled delta fails closed; no stale snapshot is returned",async()=>{
+  const h=harness();
+  const opts={kind:"issues",client:h.client,now:h.now,project:projectIssue,report:()=>{},list:async()=>[row(1)]};
+  await indexedHistory(opts);h.advance(1000);
+  await assert.rejects(indexedHistory({...opts,list:async()=>{throw Error("GitHub API 403");}}),/GitHub API 403/);
+});
+test("unavailable D1 is a full live scan, not invented history",async()=>{
+  const result=await indexedHistory({kind:"issues",client:async()=>{throw Error("offline");},project:projectIssue,report:()=>{},list:async(page,delta)=>{assert.equal(delta,false);return [row(1)];}});
+  assert.equal(result.length,1);
+});
+test("minimal issue projection preserves canonical mapping semantics and excludes other body text",()=>{
+  const issue=row(1,"### Invite code\n\nABC123\n\n### Code source\n\nprivate note\n\n### Contributor checklist\n\nextra");
+  const projected=projectIssue(issue);
+  assert.deepEqual(issueCodes(projected),issueCodes(issue));
+  assert.equal(isShareCodeIssue(projected),true);
+  assert.ok(!projected.body.includes("private note"));
+  const root=row(2,"<!-- muse-code-feedback-thread: ABC123 -->\nOther text");
+  assert.deepEqual(issueCodes(projectIssue(root)),["ABC123"]);
+  assert.equal(projectIssue({...issue,pull_request:{}}),null);
+});
+test("unauthenticated D1 route cannot read history",async()=>{
+  const res=await handleIndexRequest(new Request("https://worker.example/internal/github-index/v1",{method:"POST",body:"{}"}),{secret,store:{},equal:async()=>true});
+  assert.equal(res.status,403);
+});
+test("PR delta can remove no-longer-eligible historical records",async()=>{
+  const h=harness();let rows=[{...row(1),merged_at:new Date(base).toISOString()}];
+  const opts={kind:"closed-prs",client:h.client,now:h.now,report:()=>{},list:async()=>rows,project:pr=>projectPR(pr,p=>p.merged_at)};
+  assert.equal((await indexedHistory(opts)).length,1);
+  h.advance(1000);rows=[{...row(1),merged_at:null}];
+  assert.equal((await indexedHistory(opts)).length,0);
+});
+test("pagination stops after reaching overlap cutoff",async()=>{
+  const old={...row(100),updated_at:new Date(base-5000).toISOString()};
+  let calls=0;
+  const result=await scanHistory({cutoff:base,list:async()=>{calls++;return [...Array.from({length:99},(_,i)=>row(i+1)),old];}});
+  assert.equal(result.length,100);assert.equal(calls,1);
+});
