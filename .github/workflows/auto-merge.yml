@@ -579,6 +579,7 @@ jobs:
       checks: read
       pull-requests: write
       issues: write
+      deployments: read
       pages: write
       id-token: write
     needs: merge
