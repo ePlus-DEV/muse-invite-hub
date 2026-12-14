@@ -131,7 +131,7 @@ export async function collectLifecycle({items,issues,legacyIds,api,productionHea
               if(s.state==="success"&&timestamp(s.created_at))times.push(timestamp(s.created_at));
             }
           }
-          if(times.length)priorPublication={at:times.sort()[0],records:new Map(catalog.filter(i=>i?.id&&i?.code).map(i=>[i.code,i.id]))};
+          if(times.length)priorPublication={at:times.sort().at(-1),records:new Map(catalog.filter(i=>i?.id&&i?.code).map(i=>[i.code,i.id]))};
         }
       }
     }
