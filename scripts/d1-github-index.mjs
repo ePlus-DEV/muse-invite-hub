@@ -1,0 +1,112 @@
+// Advisory history cache, using the existing private Worker and BOT_DB.
+// A fresh GitHub delta is mandatory. Cache failure never grants trust or turns
+// a GitHub 403 into successful verification. Full audits bound deleted-row drift.
+import { randomUUID } from "node:crypto";
+import { hmacSignature } from "../telegram/notifications.mjs";
+import { INDEX_PATH } from "../telegram/github-index-worker.mjs";
+import { issueCodes, isShareCodeIssue } from "./code-issue-map.mjs";
+export const FULL_AUDIT_MS=15*60_000;
+export const OVERLAP_MS=2*60_000;
+const MAX_CHUNKS=200;
+const MAX_PAGE=200;
+const bytes=v=>Buffer.byteLength(JSON.stringify(v));
+const validNumber=n=>Number.isSafeInteger(n)&&n>0;
+const reportDefault=msg=>console.log(msg);
+export function projectIssue(issue) {
+  if(issue.pull_request)return null;
+  const codes=issueCodes(issue);
+  const original=String(issue.body||"");
+  // Keep only mapping-relevant public fields, never arbitrary comment/body text.
+  const markers=[...original.matchAll(/<!-- (?:muse-code-feedback-thread: [A-Z0-9]{6}|muse-code-feedback-root:[A-Z0-9]{6}) -->/g)].map(x=>x[0]);
+  const form=isShareCodeIssue(issue);
+  const body=[...markers,...(codes.length?["### Invite code",codes.join(", ")]:[]),
+    ...(form?["### Code source","### Contributor checklist"]:[])].join("\n\n");
+  return {number:issue.number,title:String(issue.title||""),body,created_at:issue.created_at,updated_at:issue.updated_at};
+}
+export function projectPR(pr,classify) {
+  if(!classify(pr))return null;
+  return {number:pr.number,title:pr.title,body:pr.body,merged_at:pr.merged_at,
+    merge_commit_sha:pr.merge_commit_sha,updated_at:pr.updated_at,
+    head:{ref:pr.head?.ref,sha:pr.head?.sha,repo:{full_name:pr.head?.repo?.full_name}},
+    base:{ref:pr.base?.ref},user:{login:pr.user?.login}};
+}
+export function makeIndexClient({endpoint,secret,request=fetch,now=Date.now}={}) {
+  if(!endpoint||typeof secret!=="string"||secret.length<24)return null;
+  const url=new URL(endpoint);
+  if(url.protocol!=="https:"||url.username||url.password||url.search||url.hash||url.pathname!=="/telegram/notify")
+    throw Error("Expected private HTTPS notification endpoint for D1 index");
+  url.pathname=INDEX_PATH;
+  return async (kind,payload)=>{
+    const body=JSON.stringify({kind,...payload});
+    const ts=String(now());
+    const sig=await hmacSignature(secret,ts,"github-index-v1."+body);
+    const res=await request(url,{method:"POST",redirect:"error",signal:AbortSignal.timeout(20_000),
+      headers:{"Content-Type":"application/json","X-Muse-Index-Timestamp":ts,"X-Muse-Index-Signature":"sha256="+sig},body});
+    if(!res.ok)throw Error("D1 history index HTTP "+res.status);
+    return res.json();
+  };
+}
+export function chunksFor(rows) {
+  const chunks=[];let current=[];
+  for(const row of rows){
+    if(bytes(row)>210_000)throw Error("D1 history row too large");
+    if(current.length>=200||bytes([...current,row])>210_000){chunks.push(current);current=[];}
+    current.push(row);
+  }
+  if(current.length)chunks.push(current);
+  if(chunks.length>MAX_CHUNKS)throw Error("D1 history index exceeds snapshot bound");
+  return chunks;
+}
+async function readSnapshot(client,kind,now) {
+  const {head}=await client(kind,{action:"head"});
+  if(!head)return null;
+  if(!/^[a-f0-9-]{36}$/.test(head.generation||"")||!Number.isSafeInteger(head.count)||head.count<0||head.count>MAX_CHUNKS||
+     !Number.isSafeInteger(head.since)||!Number.isSafeInteger(head.fullAt)||head.fullAt>head.since||
+     head.fullAt<=0||head.since>now||now-head.fullAt>=FULL_AUDIT_MS)return null;
+  const rows=[];
+  for(let i=0;i<head.count;i++){
+    const result=await client(kind,{action:"chunk",generation:head.generation,index:i});
+    if(!Array.isArray(result.rows))throw Error("Invalid D1 history chunk");
+    rows.push(...result.rows);
+  }
+  if(rows.some(x=>!validNumber(x?.number))||new Set(rows.map(x=>x.number)).size!==rows.length)
+    throw Error("Invalid D1 history snapshot");
+  return {head,rows};
+}
+async function writeSnapshot(client,kind,rows,since,fullAt) {
+  const generation=randomUUID(),chunks=chunksFor(rows);
+  for(let i=0;i<chunks.length;i++)
+    await client(kind,{action:"put",generation,index:i,rows:chunks[i]});
+  await client(kind,{action:"commit",generation,count:chunks.length,since,fullAt});
+}
+export async function scanHistory({list,cutoff=null}) {
+  const seen=new Map();
+  for(let page=1;page<=MAX_PAGE;page++){
+    const batch=await list(page,cutoff!==null);
+    if(!Array.isArray(batch)||batch.some(x=>!validNumber(x?.number)))throw Error("Invalid GitHub history page");
+    if(cutoff!==null&&batch.some(x=>!Number.isFinite(Date.parse(x.updated_at))))throw Error("Invalid GitHub update timestamp");
+    for(const row of batch){
+      if(seen.has(row.number))throw Error("Repeated GitHub history row; retry fresh scan");
+      seen.set(row.number,row);
+    }
+    if(batch.length<100 || (cutoff!==null&&batch.some(x=>Date.parse(x.updated_at)<cutoff)))return [...seen.values()];
+  }
+  throw Error("GitHub history pagination bound exceeded");
+}
+export async function indexedHistory({kind,list,project,client=null,now=Date.now,report=reportDefault}) {
+  const started=now();let snapshot=null;
+  if(client)try{snapshot=await readSnapshot(client,kind,started);}catch(error){report("D1 "+kind+" cache miss: "+error.message);}
+  const full=!snapshot;
+  // Always consult GitHub. Never fall back to stale history on upstream errors.
+  const raw=await scanHistory({list,cutoff:full?null:Math.max(0,snapshot.head.since-OVERLAP_MS)});
+  const rows=new Map((snapshot?.rows||[]).map(row=>[row.number,row]));
+  for(const value of raw){
+    const row=project(value);
+    if(row)rows.set(value.number,row);else rows.delete(value.number);
+  }
+  const result=[...rows.values()].sort((a,b)=>a.number-b.number);
+  if(client)try{await writeSnapshot(client,kind,result,started,full?started:snapshot.head.fullAt);}
+    catch(error){report("D1 "+kind+" index write deferred: "+error.message);}
+  report("GitHub "+kind+" "+(full?"full audit":"incremental refresh")+": "+raw.length+" fetched; "+result.length+" indexed.");
+  return result;
+}
