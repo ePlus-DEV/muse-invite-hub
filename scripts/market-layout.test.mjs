@@ -31,7 +31,7 @@ test("country disclosure summary is compact and lists the same twenty-three sour
   assert.match(home, /class="availability-summary-main"/);
   assert.match(home, /class="availability-summary-end"/);
   assert.match(home, /Where is Muse available\?/);
-  assert.match(home, /23 supported markets · Updated 10 Dec 2026/);
+  assert.match(home, /23 supported markets · Updated 14 Dec 2026/);
   assert.match(css, /\.availability-summary-main\{display:flex;align-items:center/);
   assert.match(css, /\.availability-market-list\{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
   assert.match(css, /\.availability-market-list\{grid-template-columns:1fr;gap:7px\}/);
@@ -75,7 +75,8 @@ test("every homepage flag and Meta confirmation is present exactly once in the d
     assert.equal((detail.match(new RegExp('src="\\.\\./\\.\\./assets/flags/'+code+'\\.svg"','g'))||[]).length,2);
   }
   const sources=[...home.matchAll(/href="(https:\/\/about\.fb\.com\/[^"]+)"/g)].map(x=>x[1]);
-  assert.equal(sources.length,7);
+  assert.equal(sources.length,8);
+  assert.ok(sources.includes("https://about.fb.com/news/2026/12/meet-muse-your-personal-ai-agent-now-in-the-eu/"));
   for(const url of sources){
     assert.equal(detail.split('href="'+url+'"').length-1,1);
   }

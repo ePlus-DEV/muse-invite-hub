@@ -1,6 +1,6 @@
 # Muse country availability — source audit
 
-Last checked: **10 December 2026** (Asia/Ho_Chi_Minh).
+Last checked: **14 December 2026** (Asia/Ho_Chi_Minh).
 
 This file records **publicly announced Muse rollout markets**. It is not a live signup, waitlist, account-region, invite-redemption or token-reward eligibility checker. A country not yet announced is not necessarily blocked.
 
@@ -61,6 +61,12 @@ Hong Kong (HK) and New Zealand (NZ) were confirmed on 10 December 2026 (local ma
 ## Norway, Iceland, Liechtenstein and Gulf launches — 10 December 2026
 
 On 10 December 2026, official Muse posts announced [Norway](https://x.com/Muse/status/2130922773182923013) (07:09 UTC), [Iceland and Liechtenstein](https://x.com/Muse/status/2130924056975478895) (07:14 UTC), and [United Arab Emirates, Saudi Arabia, Qatar, Kuwait, Oman and Bahrain](https://x.com/Muse/status/2130922118519128415) (07:06 UTC). The posts were read through public mirrors ([Norway](https://nitter.cf/Muse/status/2130922773182923013), [Iceland and Liechtenstein](https://nitter.cf/Muse/status/2130924056975478895), [Gulf countries](https://nitter.cf/Muse/status/2130922118519128415)); direct X access was unavailable. These nine separately announced markets supersede the earlier Norway watchlist and are not counted within EU27. Rollout announcements do not establish account-level eligibility.
+
+## 14 December 2026 source recheck
+
+The [official Muse weekly rollout recap, 11 December 2026 UTC](https://x.com/Muse/status/2131486894445736234) (read via [public mirror](https://nitter.cf/Muse/status/2131486894445736234)) repeats the EU, Switzerland, South Korea, Taiwan, New Zealand, Hong Kong, six Gulf markets, Norway, Iceland and Liechtenstein announcements already included here. No additional market was confirmed in the sources checked on 14 December 2026; the rollout scope remains 49 countries and regions. [Meta's direct EU launch announcement](https://about.fb.com/news/2026/12/meet-muse-your-personal-ai-agent-now-in-the-eu/) also corroborates the EU-wide rollout.
+
+The official X timeline was reviewed through its public mirror because direct X access was unavailable. The Meta Newsroom and contemporaneous independent coverage did not establish a further market launch. This is a public-source review, not direct account testing.
 
 ## Press-reported rollout
 
