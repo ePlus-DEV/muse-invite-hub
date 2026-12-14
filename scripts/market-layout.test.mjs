@@ -75,7 +75,8 @@ test("every homepage flag and Meta confirmation is present exactly once in the d
     assert.equal((detail.match(new RegExp('src="\\.\\./\\.\\./assets/flags/'+code+'\\.svg"','g'))||[]).length,2);
   }
   const sources=[...home.matchAll(/href="(https:\/\/about\.fb\.com\/[^"]+)"/g)].map(x=>x[1]);
-  assert.equal(sources.length,7);
+  assert.equal(sources.length,8);
+  assert.ok(sources.includes("https://about.fb.com/news/2026/12/meet-muse-your-personal-ai-agent-now-in-the-eu/"));
   for(const url of sources){
     assert.equal(detail.split('href="'+url+'"').length-1,1);
   }
