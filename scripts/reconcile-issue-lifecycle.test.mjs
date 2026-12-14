@@ -150,3 +150,30 @@ test("legacy Telegram-only reopening reconciles without losing anonymous reports
   assert.deepEqual(decide({comments:[...comments,humanReport]}),{kind:"recover-comment",commentId:112});
   assert.notEqual(fingerprint(issue,[...comments,{...anonymous,user:{login:"member",id:22,type:"User"}}]),fingerprint(issue,comments));
 });
+
+
+test("a published latest owner count supersedes older English spots and localized count reports",()=>{
+  const latest={...comment,id:104};
+  const older={...comment,id:100,created_at:"2026-11-30T00:00:00Z",updated_at:"2026-11-30T00:00:00Z",body:"Update: my own code ABC123 has 28 spots remaining."};
+  const localized={...older,id:101,body:"代码：ABC123更新类型：所有者数量剩余邀请：25所有者确认：我确认这些数字来自我自己的 Muse 邀请屏幕。"};
+  assert.equal(decide({comments:[older,localized,latest]}).kind,"complete");
+  assert.equal(decide({comments:[older,localized,latest],live:[]}).kind,"pending-publication");
+  assert.equal(decide({comments:[older,localized]}).kind,"contributor");
+});
+
+test("identical same-day redemption repost is reconciled against the approved source, not counted twice",()=>{
+  const reviewed={...comment,id:200,issue_url:"https://api.github.com/repos/ePlus-DEV/muse-invite-hub/issues/192",body:"Code: ABC123\nResult: Muse accepted my code\nWhen I tried: 2026-12-01"};
+  const repeat={...reviewed,id:201,created_at:"2026-12-01T00:01:00Z",updated_at:"2026-12-01T00:01:00Z",body:reviewed.body+"\n"};
+  const ledger={code:"ABC123",users:{"4":{issueNumber:192,commentId:200,recordedAt:"2026-12-01T00:00:00.000Z",outcome:"worked"}}};
+  assert.equal(decide({comments:[reviewed,repeat],loadLedger:()=>ledger,ledgerPublished:true}).kind,"complete");
+  assert.equal(decide({comments:[reviewed,repeat],loadLedger:()=>ledger,ledgerPublished:false}).kind,"pending-publication");
+  assert.deepEqual(decide({comments:[reviewed,{...repeat,body:repeat.body+"Details: a different attempt"}],loadLedger:()=>ledger,ledgerPublished:true}),{kind:"recover-comment",commentId:201});
+});
+
+test("localized and bare-code submissions receive correction reminders, never assumed consent",()=>{
+  for(const title of ["[邀请码] ABC123","[邀請碼] ABC123","ABC123","招待コード ABC123"]){
+    assert.deepEqual(decide({issue:{...issue,title,body:"ABC123",labels:[{name:"needs-triage"}]},catalog:[],comments:[]}),{kind:"contributor",reason:"issue-format"});
+  }
+  assert.deepEqual(decide({issue:{...issue,title:"ABC123",body:"",labels:[{name:"type: invite"}]},catalog:[],comments:[]}),{kind:"contributor",reason:"issue-format"});
+  assert.equal(decide({issue:{...issue,title:"Unrelated bug",body:"ABC123",labels:[{name:"needs-triage"}]},catalog:[],comments:[]}).kind,"skip");
+});
