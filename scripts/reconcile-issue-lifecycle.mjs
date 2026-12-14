@@ -166,7 +166,7 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
   // correction reminder only; it does not establish consent or publish a code.
   if(issue.labels?.some(l=>l.name==="type: invite"))return {kind:"contributor",reason:"issue-format"};
   if(issue.labels?.some(l=>l.name==="needs-triage") &&
-    (/(?:\b(?:muse|invite|referral)\b|邀请码|邀請碼|招待コード)/iu.test(issue.title||"") ||
+    (/(?:\b(?:muse|invite|referral)\b|邀请码|邀請碼|招待コード|초대\s*코드|mã\s*mời|código\s*de\s*invitación)/iu.test(issue.title||"") ||
      /^[A-Z0-9]{6}$/.test(String(issue.title||"").trim())) &&
     /\b[A-Z0-9]{6}\b/.test(issue.body||""))return {kind:"contributor",reason:"issue-format"};
   return {kind:"skip"};
