@@ -6,6 +6,8 @@
   if (!button || !code || !live) return;
 
   const features = window.MuseDirectoryFeatures;
+  features?.refreshRelativeTimes?.(document);
+  if(typeof window.setInterval==="function")window.setInterval(()=>features?.refreshRelativeTimes?.(document),60000);
   const detailSave = document.getElementById("detail-save");
   const detailCode = code.textContent.trim();
   const exhausted = Boolean(document.querySelector(".detail-exhausted-notice")) ||

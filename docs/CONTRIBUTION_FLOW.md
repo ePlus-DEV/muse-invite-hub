@@ -112,3 +112,7 @@ The Pages workflow starts **Recheck published Issues** after live verification. 
 - GitHub Issue labels, contributor self-reports and CI results are **not evidence of live Muse redemption**.
 
 [Back to README](../README.md) · [Contribution instructions](../CONTRIBUTING.md) · [Project guide](PROJECT_GUIDE.md)
+
+## Public listing timeline
+
+Production builds generate `data/invite-lifecycle.json` as a display-only projection; they do not change source invite records, quota reports or deterministic auto-merge checks. The directory keeps legacy `addedAt` dates if precise evidence is unavailable, otherwise it shows relative time for the initial merge, main record addition or original submission and a later record update. Hover a relative time to see the exact instant in the viewer's local time. The detail page distinguishes submission, explicit GitHub approval (only when observed for the merged PR head), merge, main record integration, observed publication and record update. `Published by` means the code was present in an observed successfully deployed catalog, not necessarily its first-ever publication; it is recovered on a later build and is not a new listing timestamp. Optional metadata queries are bounded and fall back safely to existing dates; they do not affect publication or approval decisions.

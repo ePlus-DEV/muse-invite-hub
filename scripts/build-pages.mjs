@@ -7,6 +7,7 @@ import { stampSiteAssets } from "./asset-version.mjs";
 import { fetchGitHubJson } from "./github-api.mjs";
 import { syncCodeIssueMap, validIssueMap } from "./code-issue-map.mjs";
 import { readCatalog, recordPath } from "./catalog.mjs";
+import { collectLifecycle } from "./invite-lifecycle.mjs";
 import { validateCatalog } from "./validate.mjs";
 import { withDisplayQuota } from "./invite-quota-policy.mjs";
 import { summarizeApprovedFeedback, readReviewedFeedback, validateFeedbackDirectory } from "./feedback-ledger.mjs";
@@ -52,6 +53,7 @@ let publicCatalog=withDisplayQuota(code);
 const publicErrors=validateCatalog(publicCatalog);
 if (publicErrors.length) throw Error("Public quota projection invalid: "+publicErrors.join("; "));
 const api = path => fetchGitHubJson(path, TOKEN);
+let listedIssues = [];
 async function listAllRepositoryIssues() {
   const result = [];
   const seen = new Set();
@@ -62,7 +64,7 @@ async function listAllRepositoryIssues() {
     }
     for (const item of batch) seen.add(item.number);
     result.push(...batch.filter(item => !item.pull_request));
-    if (batch.length < 100) return result;
+    if (batch.length < 100) { listedIssues = result; return result; }
   }
 }
 async function createCanonicalIssue(fields) {
@@ -129,7 +131,20 @@ const summary = summarizeApprovedFeedback(
 writeFileSync(join(output,"data","feedback-counts.json"),
   JSON.stringify(summary,null,2) + "\n");
 console.log("Published reviewed feedback from local per-code JSON records.");
-const productionPages = generateSite(output);
+let lifecycle = null;
+if (!offline && !readonly) {
+  try {
+    const legacyIds = new Set(JSON.parse(readFileSync("data/invites.json","utf8")).map(item=>item.id));
+    lifecycle = await collectLifecycle({
+      items:publishedRecords,issues:listedIssues,legacyIds,api,
+      productionHead:execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim()
+    });
+    writeFileSync(join(output,"data/invite-lifecycle.json"),JSON.stringify(lifecycle,null,2)+"\n");
+  } catch(error) {
+    console.warn("::warning title=Optional lifecycle history unavailable::"+error.message);
+  }
+}
+const productionPages = generateSite(output,{lifecycle});
 stampSiteAssets(output); // Hash trusted production asset bytes before deployment.
 console.log("Generated " + productionPages.created + " static invite detail pages and " + productionPages.indexed + " indexable entries.");
 
