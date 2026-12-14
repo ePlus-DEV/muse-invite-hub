@@ -41,18 +41,20 @@ test("country recheck date and source list remain synchronized", () => {
   const readme=read("README.md");
   const llms=read("llms.txt");
   const audit=read("docs/COUNTRY_AVAILABILITY_SOURCES.md");
-  assert.ok(home.includes("23 supported markets · Updated 10 Dec 2026"));
-  assert.ok(home.includes('As of <time datetime="2026-12-10">10 Dec 2026</time>'));
-  assert.ok(page.includes('Last reviewed <time datetime="2026-12-10">10 Dec 2026</time>'));
-  assert.ok(page.includes("Updated 10 Dec 2026"));
-  assert.ok(readme.includes("as rechecked 10 December 2026"));
-  assert.ok(llms.includes("checked 10 December 2026"));
-  assert.ok(audit.includes("Last checked: **10 December 2026**"));
+  assert.ok(home.includes("23 supported markets · Updated 14 Dec 2026"));
+  assert.ok(home.includes('As of <time datetime="2026-12-14">14 Dec 2026</time>'));
+  assert.ok(page.includes('Last reviewed <time datetime="2026-12-14">14 Dec 2026</time>'));
+  assert.ok(page.includes("Updated 14 Dec 2026"));
+  assert.ok(readme.includes("as rechecked 14 December 2026"));
+  assert.ok(llms.includes("checked 14 December 2026"));
+  assert.ok(audit.includes("Last checked: **14 December 2026**"));
   for (const code of expected) assert.ok(audit.includes("| " + code + " |"), code);
+  for (const text of [home,page,readme,llms,audit,guide]) assert.ok(text.includes("https://x.com/Muse/status/2131486894445736234"), "missing latest recap evidence");
+  for (const text of [home,page,readme,llms,audit,guide]) assert.ok(text.includes("https://about.fb.com/news/2026/12/meet-muse-your-personal-ai-agent-now-in-the-eu/"), "missing direct EU launch evidence");
   assert.match(audit, /UK launch evidence/);
   assert.match(audit, /No verified announcement/);
   assert.match(page, /href="https:\/\/about\.fb\.com\/news\/tag\/muse\//);
-  assert.ok(guide.includes("As rechecked 10 December 2026"));
+  assert.ok(guide.includes("As rechecked 14 December 2026"));
   assert.equal(guide.split("# Project guide — Muse Invite Hub").length-1,1);
   assert.ok(guide.includes("`^[A-Z0-9]{6}$`"));
 });
@@ -60,7 +62,7 @@ test("country recheck date and source list remain synchronized", () => {
 test("UK is included in the supported markets with launch evidence", () => {
   const sources = ["https://www.thesun.co.uk/tech/41117674/meta-muse-uk-ai-agent-app/", "https://www.theguardian.com/technology/2026/nov/24/meta-launches-muse-uk-ai-agent-do-christmas-shopping", "https://www.thetimes.com/uk/technology-uk/article/meta-muse-ai-agent-pk020505v", "https://www.threads.com/@muse/post/DgHSJbukY4c"];
   const detail=renderDetailPage({id:"uk",code:"DPNIHH",status:"unverified",addedAt:"2026-11-11",submittedBy:"hoangsvit"});
-  assert.match(home, /23 supported markets · Updated 10 Dec 2026/);
+  assert.match(home, /23 supported markets · Updated 14 Dec 2026/);
   for (const source of sources) {
     assert.ok(home.includes(source), source);
     assert.ok(page.includes(source), source);
