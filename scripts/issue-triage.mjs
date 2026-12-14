@@ -62,6 +62,10 @@ export function classifyIssue(issue) {
   }
   if (/^(?:\[Bug\]|bug:|fix:)/i.test(title)) return "type: bug";
   if (/^(?:\[Feature\]|\[Enhancement\]|feat:|feature:)/i.test(title)) return "type: enhancement";
+  // Localized share-code headings are routing hints only. Keep the trusted
+  // submission parser and contributor consent checks unchanged.
+  if (/^\[(?:邀请码|邀請碼|招待コード|초대\s*코드|mã\s*mời|código\s*de\s*invitación)\]/iu.test(title) &&
+      /\b[A-Z0-9]{6}\b/.test(body)) return "type: invite";
   return "needs-triage";
 }
 
