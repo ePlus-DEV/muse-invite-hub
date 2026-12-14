@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fetchGitHubJson } from "./github-api.mjs";
+import { fetchGitHubJson, GitHubRateLimitError } from "./github-api.mjs";
 
 const path = "repos/ePlus-DEV/muse-invite-hub/issues?state=all&per_page=100&page=1";
 const response = (status, value = [], headers = {}) => ({
@@ -74,4 +74,28 @@ test("only expected repository GET paths and a token are accepted", async () => 
   await assert.rejects(fetchGitHubJson("repos/another/repo/issues","TEST_TOKEN",{fetchImpl:fake}),/Invalid GitHub API path/);
   await assert.rejects(fetchGitHubJson(path,"",{fetchImpl:fake}),/Missing GitHub API token/);
   assert.equal(touched,false);
+});
+
+test("403 secondary throttling retries safe GET only after Retry-After", async () => {
+  const h = harness([response(403,{message:"secondary rate limit"},{"retry-after":"4"}),response(200,[{number:1}])]);
+  assert.deepEqual(await fetchGitHubJson(path,"TEST_TOKEN",h.options),[{number:1}]);
+  assert.deepEqual(h.delays,[4000]);
+});
+test("primary 403 waits until near reset, not a short Retry-After", async () => {
+  const h = harness([response(403,{message:"API rate limit exceeded"},{"x-ratelimit-remaining":"0","x-ratelimit-reset":"1010","retry-after":"2"}),response(200,[])]);
+  assert.deepEqual(await fetchGitHubJson(path,"TEST_TOKEN",{...h.options,now:()=>1000000}),[]);
+  assert.deepEqual(h.delays,[11000]);
+});
+test("long primary reset and long Retry-After defer without hammering API", async () => {
+  for (const headers of [{"x-ratelimit-remaining":"0","x-ratelimit-reset":"1600"},{"retry-after":"120"},{"x-ratelimit-remaining":"0"}]) {
+    const h = harness([response(403,{message:"rate limit exceeded"},headers)]);
+    await assert.rejects(fetchGitHubJson(path,"TEST_TOKEN",{...h.options,now:()=>1000000}),GitHubRateLimitError);
+    assert.equal(h.calls(),1);
+    assert.deepEqual(h.delays,[]);
+  }
+});
+test("ordinary 403 is not retried and is not classified as throttling", async () => {
+  const h = harness([response(403,{message:"Resource not accessible by integration"})]);
+  await assert.rejects(fetchGitHubJson(path,"TEST_TOKEN",h.options),error=>!(error instanceof GitHubRateLimitError)&&/GitHub API 403/.test(error.message));
+  assert.equal(h.calls(),1);
 });

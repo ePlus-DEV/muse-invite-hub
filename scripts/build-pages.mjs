@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { buildPreview, isSafeSiteFile } from "./preview-core.mjs";
 import { generateSite } from "./site-pages.mjs";
 import { stampSiteAssets } from "./asset-version.mjs";
-import { fetchGitHubJson } from "./github-api.mjs";
+import { fetchGitHubJson, GitHubRateLimitError } from "./github-api.mjs";
 import { syncCodeIssueMap, validIssueMap } from "./code-issue-map.mjs";
 import { readCatalog, recordPath } from "./catalog.mjs";
 import { collectLifecycle } from "./invite-lifecycle.mjs";
@@ -190,7 +190,17 @@ const state = {
   origin: ORIGIN,
   previews: []
 };
-for (const pr of (offline ? [] : await listOpenPRs()).slice(0, MAX_PREVIEWS)) {
+// Preview metadata is optional. Do not discard already validated production
+// pages merely because the preview listing hits a documented rate limit.
+let previewPRs = [];
+if (!offline) {
+  try { previewPRs = await listOpenPRs(); }
+  catch (error) {
+    if (!(error instanceof GitHubRateLimitError)) throw error;
+    console.warn("::warning title=Optional PR previews deferred::" + error.message);
+  }
+}
+for (const pr of previewPRs.slice(0, MAX_PREVIEWS)) {
   const head = pr.head.sha;
   const record = { number: pr.number, head_sha: head, status: "pending" };
   state.previews.push(record);
