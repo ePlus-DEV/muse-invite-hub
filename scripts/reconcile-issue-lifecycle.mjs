@@ -2,7 +2,7 @@
 import {createHash} from "node:crypto";
 import {ensureCoreCapacity,isRateLimited,RateLimitDeferred} from "./lifecycle-api-capacity.mjs";
 import {execFileSync,spawnSync} from "node:child_process";
-import {readFileSync} from "node:fs";
+import {readFileSync,appendFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {REPO,issueCodes,isShareCodeIssue,originalIssueNumber,withCanonicalIssueRefs} from "./code-issue-map.mjs";
@@ -240,7 +240,7 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
     const {issue,recovery}=task;
     if(!recovery)summary.scanned++;
     try{
-      const comments=await pages(api,"issues/"+issue.number+"/comments");
+      const comments=issue.comments===0?[]:await pages(api,"issues/"+issue.number+"/comments");
       const decision=classifyIssue({issue,comments,prs,catalog,live,now,loadLedger:readReviewedFeedback,ledgerPublished});
       let kind=decision.kind;
       if(closureOnly && !["complete","no-new-report"].includes(kind))continue;
@@ -327,7 +327,8 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
     }
   }
   console.log("Issue lifecycle: "+JSON.stringify(summary));
-  if(summary.failed)process.exitCode=1;
+  if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,"\n### Issue lifecycle result\n\n```json\n"+JSON.stringify(summary,null,2)+"\n```\n");
+  if(summary.failed||summary.deferred)process.exitCode=1;
   return summary;
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
@@ -335,6 +336,9 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   catch(error){
     if(!(error instanceof RateLimitDeferred))throw error;
     console.warn("::warning::Issue lifecycle deferred: "+error.message+". No additional mutations attempted. Scheduled run will retry.");
-    console.log("Issue lifecycle: "+JSON.stringify({deferred:"rate-limit",scanned:0,actions:0}));
+    const summary={deferred:"rate-limit",scanned:0,actions:0};
+    console.log("Issue lifecycle: "+JSON.stringify(summary));
+    if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,"\n### Issue lifecycle deferred\n\nGitHub API quota unavailable; 0 Issues scanned, 0 actions.\n");
+    process.exitCode=1;
   }
 }
