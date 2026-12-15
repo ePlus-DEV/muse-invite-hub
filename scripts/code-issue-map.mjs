@@ -17,13 +17,18 @@ export function parseInviteCodes(value) {
     new Set(tokens).size === tokens.length;
   if (valid) return tokens;
 
+  // Localized heading pasted into the structured code field (#3148).
+  // Accept a single explicit bracketed label, never scan arbitrary prose.
+  const localized=/^\[(?:邀请码|邀請碼|邀请代码|邀請代碼)\][ \t]+([A-Z0-9]{6})(?:[ \t]+[—–][ \t]+([^\r\n]+))?$/u.exec(input);
+  if (localized && (!localized[2] || !/\b[A-Z0-9]{6}\b/i.test(localized[2])))return [localized[1]];
+
   // Full Muse referral messages may include a standalone Spanish "Código:"
   // line. Accept exactly one explicit label, not arbitrary 6-character tokens
   // from promotional text or links. Preserve consent/source validation.
   const labelled=input.split(/\r?\n/).filter(line =>
-    /^\s*(?:Invite\s+code|Code|C[oó]digo)\s*:/iu.test(line));
+    /^\s*(?:Invite\s+code|Code|C[oó]digo|邀请码|邀請碼|邀请代码|邀請代碼)\s*[:：]/iu.test(line));
   if (labelled.length === 1) {
-    const exact=/^\s*(?:Invite\s+code|Code|C[oó]digo)\s*:\s*([A-Z0-9]{6})\s*$/iu.exec(labelled[0]);
+    const exact=/^\s*(?:Invite\s+code|Code|C[oó]digo|邀请码|邀請碼|邀请代码|邀請代碼)\s*[:：]\s*([A-Z0-9]{6})\s*$/iu.exec(labelled[0]);
     if (exact) return [exact[1].toUpperCase()];
   }
   throw Error("Invite code must contain 1–10 distinct 6-character codes (letters A–Z or digits 0–9; no hyphens), separated by whitespace, commas or semicolons; or a single standalone 'Code: ABC123' / 'Código: ABC123' line in a pasted referral message.");

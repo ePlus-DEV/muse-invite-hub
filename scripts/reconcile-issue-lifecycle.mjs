@@ -1,7 +1,7 @@
 // Trusted main only. Recover missed feedback; never approve or publish it.
 import {createHash} from "node:crypto";
 import {ensureCoreCapacity,isRateLimited,RateLimitDeferred} from "./lifecycle-api-capacity.mjs";
-import {execFileSync} from "node:child_process";
+import {execFileSync,spawnSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -11,7 +11,7 @@ import {planIssueChange,runIssueAutomation,hasRequiredInviteConfirmations} from 
 import {planCommentProposal,proposeCommentDraft} from "./feedback-comment-to-pr.mjs";
 import {isRepeatedOwnerConfirmation} from "./owner-screen-confirmation.mjs";
 import {matchesPublishedQuota,sameQuota} from "./close-published-comment-counts.mjs";
-import {parseReviewableFeedback,readReviewedFeedback,addReviewedFeedback} from "./feedback-ledger.mjs";
+import {parseReviewableFeedback,readReviewedFeedback,addReviewedFeedback,ledgerPath} from "./feedback-ledger.mjs";
 import {feedbackCodeForIssue,hasForeignCodeReference,hasFeedbackIntent,isNonActionableFeedback,isAnonymousTelegramFeedback} from "./reopen-code-feedback.mjs";
 
 const HOUR=3600000, DAY=24*HOUR;
@@ -111,7 +111,7 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
       const planned=planCommentProposal(issue,c,catalog);
       const report=parseReviewableFeedback(issue,c,catalog);
       if(report && feedbackAlreadyReviewed(report,loadLedger,comments,c)){
-        if(!ledgerPublished)pendingPublication=true;
+        if(!(typeof ledgerPublished==="function"?ledgerPublished(report.code):ledgerPublished))pendingPublication=true;
         continue;
       }
       if(matchesPublishedQuota(c,item,{allowNarrative:true})){
@@ -198,7 +198,7 @@ async function pages(api,path) {
   }
   throw Error("Pagination limit reached; refusing partial reconciliation");
 }
-export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITORY,token=process.env.GH_TOKEN,proposalToken=process.env.EPLUS_BOT_TOKEN,now=Date.now(),dryRun=process.env.DRY_RUN==="true"}={}) {
+export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITORY,token=process.env.GH_TOKEN,proposalToken=process.env.EPLUS_BOT_TOKEN,now=Date.now(),dryRun=process.env.DRY_RUN==="true",closureOnly=process.env.CLOSURE_ONLY==="true"}={}) {
   if(repository!==REPO||!token)throw Error("Trusted repository and token required");
   await ensureCoreCapacity(token);
   const api=(method,path,body)=>github(method,path,token,body);
@@ -207,11 +207,24 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
   const checkedOut=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
   const mainUnchanged=async()=>((await api("GET","git/ref/heads/main")).object.sha===checkedOut);
   if(!await mainUnchanged())throw Error("Main changed before lifecycle reconciliation; retry on a fresh checkout");
-  let ledgerPublished=false;
+  let productionHead=null;
   try {
     const manifest=await fetch(ORIGIN+"/pr-preview/manifest.json?lifecycle="+now,{cache:"no-store",signal:AbortSignal.timeout(12000)});
-    if(manifest.ok)ledgerPublished=(await manifest.json()).production_head===checkedOut;
+    if(manifest.ok){
+      const sha=(await manifest.json()).production_head;
+      if(typeof sha==="string" && /^[a-f0-9]{40}$/.test(sha) &&
+        (sha===checkedOut || spawnSync("git",["merge-base","--is-ancestor",sha,checkedOut]).status===0))productionHead=sha;
+    }
   }catch { /* Unknown deployment is not publication evidence. */ }
+  // A newer unrelated main commit must not strand an already deployed report.
+  // Only the exact per-code ledger at a known deployed ancestor can authorize closure.
+  const publishedLedgers=new Map();
+  const ledgerPublished=code=>{
+    if(!productionHead)return false;
+    if(!publishedLedgers.has(code))publishedLedgers.set(code,productionHead===checkedOut ||
+      spawnSync("git",["diff","--quiet",productionHead,checkedOut,"--",ledgerPath(code)]).status===0);
+    return publishedLedgers.get(code);
+  };
   const liveResponse=await fetch(ORIGIN+"/data/invites.json?lifecycle="+now,{cache:"no-store",signal:AbortSignal.timeout(20000)});
   if(!liveResponse.ok)throw Error("Cannot verify live catalog; no mutations attempted");
   const live=await liveResponse.json();
@@ -230,6 +243,7 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
       const comments=await pages(api,"issues/"+issue.number+"/comments");
       const decision=classifyIssue({issue,comments,prs,catalog,live,now,loadLedger:readReviewedFeedback,ledgerPublished});
       let kind=decision.kind;
+      if(closureOnly && !["complete","no-new-report"].includes(kind))continue;
       const retryMarker=retryPrefix+fingerprint(issue,comments)+" -->";
       if(["recover-comment","recover-issue"].includes(kind)&&comments.some(c=>BOT.has(c.user?.login)&&String(c.body||"").startsWith(retryMarker)&&now-time(c)<6*HOUR))kind="retry-cooldown";
       if(!recovery&&["recover-comment","recover-issue"].includes(kind)) {
