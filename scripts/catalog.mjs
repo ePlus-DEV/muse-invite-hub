@@ -107,6 +107,26 @@ export function readCommittedCatalog(sha) {
   return assembleCatalog([...buffers.keys()], path => buffers.get(path));
 }
 
+// Use the Git transport for immutable snapshots that arrived after checkout.
+// One exact-SHA fetch replaces one REST request per record. Never execute
+// fetched code or fall back to a partial catalog if Git is unavailable.
+export function loadProposalCatalog(sha,{read=readCommittedCatalog,fetchCommit=fetchProposalCommit}={}) {
+  if (!SHA.test(sha)) throw Error("Exact commit SHA required for catalog read");
+  const present=read(sha);
+  if(present!==null)return present;
+  fetchCommit(sha);
+  const fetched=read(sha);
+  if(fetched===null)throw Error("Git catalog fetch failed; retry on a fresh trusted checkout");
+  return fetched;
+}
+function fetchProposalCommit(sha) {
+  const result=spawnSync("git",["fetch","--no-tags","--depth=1",
+    "https://github.com/ePlus-DEV/muse-invite-hub.git",sha],{
+    timeout:60000,stdio:"ignore",env:{...process.env,GIT_TERMINAL_PROMPT:"0"}
+  });
+  if(result.status!==0)throw Error("Git catalog fetch failed; retry on a fresh trusted checkout");
+}
+
 // GitHub Contents reads are pinned to one immutable commit SHA. Limiting
 // concurrency avoids excess secondary API rate limits on large catalogs.
 export async function fetchGitHubCatalog(get,sha,blobCache = new Map()) {
