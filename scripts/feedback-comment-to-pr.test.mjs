@@ -159,6 +159,20 @@ test("owner count requires an explicit confirmation and numeric input",()=>{
   assert.match(invalid.reason,/integer/);
 });
 
+test("equivalent present-tense screen confirmation is accepted only for the original GitHub owner",()=>{
+  const author={login:"hoangsvit",type:"User",id:124};
+  const body=ownerCount.replace("I confirm these figures came from my own Muse invite screen.",
+    "I confirm these figures come from my own Muse invite screen.");
+  const proposal=planCommentProposal(issue,member(body,{user:author}),[item]);
+  assert.equal(proposal.outcome,"proposal");
+  assert.equal(proposal.kind,"count");
+  const stranger=planCommentProposal(issue,member(body),[item]);
+  assert.equal(stranger.outcome,"needs-review");
+  const vague=planCommentProposal(issue,member(body.replace("Owner confirmation: I confirm these figures come from my own Muse invite screen.",
+    "Owner confirmation: sure"),{user:author}),[item]);
+  assert.equal(vague.outcome,"needs-review");
+});
+
 test("social-source owner update cannot be automatically proposed by GitHub commenter",()=>{
   const social={id:"social",code:"SOCIA1",status:"unverified",addedAt:"2026-11-11",
     sourceUrl:"https://www.threads.com/@person/post/abcde",feedbackIssueNumber:70};
