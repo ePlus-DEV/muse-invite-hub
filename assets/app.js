@@ -379,10 +379,12 @@
       time.dataset.lifecycleTime="";
       if(compact)time.dataset.compact="true";
       const formatted=features.lifecycleTime(value,Date.now(),compact);
-      time.textContent=formatted.text;
-      time.title=formatted.title;
-      time.setAttribute("aria-label",formatted.text+" — "+formatted.title);
-      line.append(document.createTextNode(label+" "),time);
+      time.dataset.lifecycleLabel=label+" ";
+      time.textContent=time.dataset.lifecycleLabel+formatted.text;
+      time.dataset.tooltip=formatted.title;
+      time.tabIndex=0;
+      time.setAttribute("aria-label",time.dataset.lifecycleLabel+formatted.text+" — "+formatted.title);
+      line.append(time);
     }
     if(listing) {
       appendTime(" "+listing.label,listing.value);
