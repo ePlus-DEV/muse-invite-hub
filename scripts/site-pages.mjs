@@ -90,7 +90,7 @@ function lifecycleRows(item,lifecycle){
     const value=entry[key];
     if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)||!Number.isFinite(Date.parse(value)))continue;
     const absolute=new Date(value).toISOString();
-    rows.push('<div><dt>'+label+'</dt><dd><time datetime="'+escapeHtml(absolute)+'" data-lifecycle-time title="'+escapeHtml(absolute)+'">'+escapeHtml(absolute.replace("T"," ").replace(/\.\d{3}Z$/," UTC"))+'</time></dd></div>');
+    rows.push('<div><dt>'+label+'</dt><dd><time datetime="'+escapeHtml(absolute)+'" data-lifecycle-time tabindex="0" data-tooltip="'+escapeHtml(absolute)+'">'+escapeHtml(absolute.replace("T"," ").replace(/\.\d{3}Z$/," UTC"))+'</time></dd></div>');
   }
   return rows.length?rows.join("")+'<div><dt>Time source</dt><dd>GitHub history. Published by is the earliest observed successful deployment, not necessarily the first publication.</dd></div>':
     '<div><dt>Listed</dt><dd>'+escapeHtml(dateText(item.addedAt))+'</dd></div>';
