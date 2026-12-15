@@ -17,6 +17,11 @@ export function parseInviteCodes(value) {
     new Set(tokens).size === tokens.length;
   if (valid) return tokens;
 
+  // Localized heading pasted into the structured code field (#3148).
+  // Accept a single explicit bracketed label, never scan arbitrary prose.
+  const localized=/^\[(?:邀请码|邀請碼|邀请代码|邀請代碼)\][ \t]+([A-Z0-9]{6})(?:[ \t]+[—–][ \t]+([^\r\n]+))?$/u.exec(input);
+  if (localized && (!localized[2] || !/\b[A-Z0-9]{6}\b/i.test(localized[2])))return [localized[1]];
+
   // Full Muse referral messages may include a standalone Spanish "Código:"
   // line. Accept exactly one explicit label, not arbitrary 6-character tokens
   // from promotional text or links. Preserve consent/source validation.
