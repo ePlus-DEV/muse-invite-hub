@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fetchGitHubCatalog, assembleCatalog, changedRecord, recordPath } from "./catalog.mjs";
+import { fetchGitHubCatalog, loadProposalCatalog, assembleCatalog, changedRecord, recordPath } from "./catalog.mjs";
 import { validateCatalog } from "./validate.mjs";
 
 const entry=(id,code,addedAt="2026-11-13")=>({
@@ -97,4 +97,15 @@ test("remote duplicate checks include files beyond 1,000 and reject partial tree
   await assert.rejects(fetchGitHubCatalog(get,sha,cache), /Duplicate invite code/);
   listing.truncated = true;
   await assert.rejects(fetchGitHubCatalog(get,sha,cache), /Incomplete GitHub catalog tree/);
+});
+
+
+test("proposal snapshot fetches exact commit once and refuses unavailable or malformed snapshots",()=>{
+  const sha="a".repeat(40),records=[entry("test-entry","ABC123")];
+  let fetched=false,calls=0;
+  assert.deepEqual(loadProposalCatalog(sha,{read:ref=>{assert.equal(ref,sha);return fetched?records:null;},fetchCommit:ref=>{assert.equal(ref,sha);calls++;fetched=true;}}),records);
+  assert.equal(calls,1);
+  assert.deepEqual(loadProposalCatalog(sha,{read:()=>records,fetchCommit:()=>assert.fail("unexpected fetch")}),records);
+  assert.throws(()=>loadProposalCatalog(sha,{read:()=>null,fetchCommit:()=>{}}),/Git catalog fetch failed/);
+  assert.throws(()=>loadProposalCatalog("--help",{read:()=>assert.fail("invalid ref")}),/Exact commit SHA/);
 });
