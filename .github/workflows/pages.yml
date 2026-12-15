@@ -299,6 +299,7 @@ jobs:
       contents: read
       pull-requests: read
       issues: write
+      actions: write
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -326,3 +327,8 @@ jobs:
           export DEPLOYED_ANCESTRY_FILE="$RUNNER_TEMP/muse-verified-ancestry.txt"
           git rev-list HEAD > "$DEPLOYED_ANCESTRY_FILE"
           node scripts/recheck-published-issues.mjs
+      - name: Trigger reviewed feedback reconciliation after verified publication
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run issue-lifecycle.yml --repo "$GITHUB_REPOSITORY" --ref main -f dry_run=false -f closure_only=true
