@@ -167,6 +167,8 @@ test("identical same-day redemption repost is reconciled against the approved so
   const ledger={code:"ABC123",users:{"4":{issueNumber:192,commentId:200,recordedAt:"2026-12-01T00:00:00.000Z",outcome:"worked"}}};
   assert.equal(decide({comments:[reviewed,repeat],loadLedger:()=>ledger,ledgerPublished:true}).kind,"complete");
   assert.equal(decide({comments:[reviewed,repeat],loadLedger:()=>ledger,ledgerPublished:false}).kind,"pending-publication");
+  assert.equal(decide({comments:[reviewed,repeat],loadLedger:()=>ledger,ledgerPublished:code=>code===item.code}).kind,"complete");
+  assert.equal(decide({comments:[reviewed,repeat],loadLedger:()=>ledger,ledgerPublished:()=>false}).kind,"pending-publication");
   assert.deepEqual(decide({comments:[reviewed,{...repeat,body:repeat.body+"Details: a different attempt"}],loadLedger:()=>ledger,ledgerPublished:true}),{kind:"recover-comment",commentId:201});
 });
 
