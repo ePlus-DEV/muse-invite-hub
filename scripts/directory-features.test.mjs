@@ -521,3 +521,18 @@ test("directory exposes separate exhaustion filter without replacing source filt
   assert.match(home,/data-availability="exhausted"/);
   assert.match(app,/features.matchesAvailability\(item, availabilityFilter\)/);
 });
+
+
+test("lifecycle timestamps use the shared site tooltip, including after relative refresh", () => {
+  assert.match(app, /time\.dataset\.tooltip=formatted\.title/);
+  assert.match(app, /time\.dataset\.lifecycleLabel=label/);
+  assert.doesNotMatch(app, /time\.title=formatted\.title/);
+  assert.match(read("scripts/site-pages.mjs"), /data-lifecycle-time tabindex="0" data-tooltip=/);
+  const attrs = {datetime:"2026-12-14T00:00:00Z", title:"old native tooltip"};
+  const node = {dataset:{lifecycleLabel:"Merged "}, getAttribute:k=>attrs[k], setAttribute:(k,v)=>{attrs[k]=v;}, removeAttribute:k=>{delete attrs[k];}};
+  features.refreshRelativeTimes({querySelectorAll:()=>[node]}, Date.parse("2026-12-14T00:03:00Z"));
+  assert.equal(node.textContent,"Merged 3 minutes ago");
+  assert.equal(node.tabIndex,0);
+  assert.ok(node.dataset.tooltip.includes("local time"));
+  assert.equal(attrs.title,undefined);
+});
