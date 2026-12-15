@@ -129,7 +129,10 @@ test("every card uses the same status, source, availability and original listing
   assert.match(app,/card\.append\(statusRow, head, contributor, info, actions\)/);
   assert.doesNotMatch(app,/card-featured-label|card-redemption/);
   assert.match(app,/document\.createTextNode\(" Availability: " \+ availability\)/);
-  assert.match(app,/document\.createTextNode\(" Listed: " \+ formatDate\(item\.addedAt\)\)/);
+  assert.match(app,/listed\.textContent=" Listed: "\+listedDate/);
+  assert.match(app,/listed\.dataset\.tooltip="Catalog listing date: "/);
+  assert.match(app,/listed\.tabIndex=0/);
+  assert.match(read("scripts/site-pages.mjs"), /<dt>Listed<\/dt><dd><span tabindex="0" data-tooltip=/);
   assert.match(app,/features\.listingTime\(item\)/);
   assert.match(app,/time\.setAttribute\("datetime",value\)/);
   assert.match(app,/amount\.title = remaining/);
@@ -520,4 +523,26 @@ test("directory exposes separate exhaustion filter without replacing source filt
   assert.match(home,/data-availability="not-exhausted" aria-pressed="true"/);
   assert.match(home,/data-availability="exhausted"/);
   assert.match(app,/features.matchesAvailability\(item, availabilityFilter\)/);
+});
+
+
+test("lifecycle timestamps use the shared site tooltip, including after relative refresh", () => {
+  assert.match(app, /time\.dataset\.tooltip=formatted\.title/);
+  assert.match(app, /time\.dataset\.lifecycleLabel=label/);
+  assert.doesNotMatch(app, /time\.title=formatted\.title/);
+  assert.match(read("scripts/site-pages.mjs"), /data-lifecycle-time tabindex="0" data-tooltip=/);
+  const attrs = {datetime:"2026-12-14T00:00:00Z", title:"old native tooltip"};
+  const node = {dataset:{lifecycleLabel:"Merged "}, getAttribute:k=>attrs[k], setAttribute:(k,v)=>{attrs[k]=v;}, removeAttribute:k=>{delete attrs[k];}};
+  features.refreshRelativeTimes({querySelectorAll:()=>[node]}, Date.parse("2026-12-14T00:03:00Z"));
+  assert.equal(node.textContent,"Merged 3 minutes ago");
+  assert.equal(node.tabIndex,0);
+  assert.ok(node.dataset.tooltip.includes("local time"));
+  assert.equal(attrs.title,undefined);
+});
+
+
+test("shared tooltip preserves focus visibility when pointer leaves", () => {
+  const controller=read("assets/directory-features.js");
+  assert.match(controller, /!active\.contains\(event\.relatedTarget\)\s*&&\s*!active\.contains\(document\.activeElement\)\) hide\(\)/);
+  assert.match(controller, /document\.addEventListener\("focusout", event => \{\s*if \(active === event\.target\) hide\(\)/);
 });

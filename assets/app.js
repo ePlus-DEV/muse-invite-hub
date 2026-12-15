@@ -379,17 +379,24 @@
       time.dataset.lifecycleTime="";
       if(compact)time.dataset.compact="true";
       const formatted=features.lifecycleTime(value,Date.now(),compact);
-      time.textContent=formatted.text;
-      time.title=formatted.title;
-      time.setAttribute("aria-label",formatted.text+" — "+formatted.title);
-      line.append(document.createTextNode(label+" "),time);
+      time.dataset.lifecycleLabel=label+" ";
+      time.textContent=time.dataset.lifecycleLabel+formatted.text;
+      time.dataset.tooltip=formatted.title;
+      time.tabIndex=0;
+      time.setAttribute("aria-label",time.dataset.lifecycleLabel+formatted.text+" — "+formatted.title);
+      line.append(time);
     }
     if(listing) {
       appendTime(" "+listing.label,listing.value);
       const updated=item.lifecycle?.updatedAt;
       if(features.validInstant(updated)&&updated>listing.value)appendTime(" · Updated",updated,true);
     } else {
-      line.append(document.createTextNode(" Listed: " + formatDate(item.addedAt)));
+      const listed=el("span");
+      const listedDate=formatDate(item.addedAt);
+      listed.textContent=" Listed: "+listedDate;
+      listed.dataset.tooltip="Catalog listing date: "+listedDate+". Exact time unavailable.";
+      listed.tabIndex=0;
+      line.append(listed);
     }
     date.append(line);
     info.append(date);

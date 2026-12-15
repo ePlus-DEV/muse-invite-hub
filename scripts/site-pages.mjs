@@ -82,18 +82,18 @@ export function renderDetailMarketAvailability() {
 function lifecycleRows(item,lifecycle){
   const entry=lifecycle?.codes?.[item.code];
   if(entry?.id!==item.id||entry.addedAt!==item.addedAt)
-    return '<div><dt>Listed</dt><dd>'+escapeHtml(dateText(item.addedAt))+'</dd></div>';
+    return '<div><dt>Listed</dt><dd><span tabindex="0" data-tooltip="'+escapeHtml("Catalog listing date: "+dateText(item.addedAt)+". Exact time unavailable.")+'">'+escapeHtml(dateText(item.addedAt))+'</span></dd></div>';
   const rows=[];
-  if(!entry.submittedAt&&!entry.integratedAt&&!entry.mergedAt)rows.push('<div><dt>Listed</dt><dd>'+escapeHtml(dateText(item.addedAt))+'</dd></div>');
+  if(!entry.submittedAt&&!entry.integratedAt&&!entry.mergedAt)rows.push('<div><dt>Listed</dt><dd><span tabindex="0" data-tooltip="'+escapeHtml("Catalog listing date: "+dateText(item.addedAt)+". Exact time unavailable.")+'">'+escapeHtml(dateText(item.addedAt))+'</span></dd></div>');
   for(const [label,key] of [["Submitted","submittedAt"],["Approved","reviewedAt"],["Merged","mergedAt"],["Added to catalog","integratedAt"],["Published by","publishedAt"],["Updated","updatedAt"]]){
     if(key==="integratedAt"&&entry.mergedAt)continue;
     const value=entry[key];
     if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)||!Number.isFinite(Date.parse(value)))continue;
     const absolute=new Date(value).toISOString();
-    rows.push('<div><dt>'+label+'</dt><dd><time datetime="'+escapeHtml(absolute)+'" data-lifecycle-time title="'+escapeHtml(absolute)+'">'+escapeHtml(absolute.replace("T"," ").replace(/\.\d{3}Z$/," UTC"))+'</time></dd></div>');
+    rows.push('<div><dt>'+label+'</dt><dd><time datetime="'+escapeHtml(absolute)+'" data-lifecycle-time tabindex="0" data-tooltip="'+escapeHtml(absolute)+'">'+escapeHtml(absolute.replace("T"," ").replace(/\.\d{3}Z$/," UTC"))+'</time></dd></div>');
   }
   return rows.length?rows.join("")+'<div><dt>Time source</dt><dd>GitHub history. Published by is the earliest observed successful deployment, not necessarily the first publication.</dd></div>':
-    '<div><dt>Listed</dt><dd>'+escapeHtml(dateText(item.addedAt))+'</dd></div>';
+    '<div><dt>Listed</dt><dd><span tabindex="0" data-tooltip="'+escapeHtml("Catalog listing date: "+dateText(item.addedAt)+". Exact time unavailable.")+'">'+escapeHtml(dateText(item.addedAt))+'</span></dd></div>';
 }
 function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = false, lifecycle = null } = {}) {
   const root = origin.replace(/\/+$/, "");
