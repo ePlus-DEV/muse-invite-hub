@@ -527,7 +527,8 @@
       }
     });
     document.addEventListener("pointerout", event => {
-      if (event.pointerType !== "touch" && active && !active.contains(event.relatedTarget)) hide();
+      if (event.pointerType !== "touch" && active && !active.contains(event.relatedTarget)
+        && !active.contains(document.activeElement)) hide();
     });
     document.addEventListener("focusin", event => {
       const target = getTarget(event);
