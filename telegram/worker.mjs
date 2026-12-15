@@ -20,6 +20,7 @@ import { listRecentCodes, submitNewCode, submitFeedback, getCodeStatus, browseCo
 import { writeDecision, WRITE_DAY_MS } from "./write-limit.mjs";
 import { guardedSubmission, atomicWriteAllowed } from "./submission-guard.mjs";
 import { makeBotStateStore } from "./d1-state.mjs";
+import { INDEX_PATH, handleIndexRequest } from "./github-index-worker.mjs";
 export { SubmissionGuard } from "./submission-guard.mjs";
 
 export function botStateStore(env) {
@@ -219,6 +220,11 @@ export async function handleWebhookRequest(request, env, deps = {}) {
   if (url.pathname === "/version" && request.method === "GET") {
     const revision = /^[a-f0-9]{40}$/.test(env?.BUILD_SHA || "") ? env.BUILD_SHA : "unknown";
     return respond(200, JSON.stringify({revision}), "application/json");
+  }
+  if(url.pathname===INDEX_PATH){
+    if(typeof env.BOT_DB?.prepare!=="function")return respond(503,"index not configured");
+    return handleIndexRequest(request,{secret:env.TELEGRAM_NOTIFY_SECRET,
+      store:botStateStore(env),equal:constantTimeEqual});
   }
   if(url.pathname==="/telegram/notify"&&request.method==="POST"){
     const {notificationResponse}=await import("./notifications.mjs");

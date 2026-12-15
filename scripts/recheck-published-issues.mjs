@@ -9,6 +9,7 @@ import {
   acceptedCandidate, closeAcceptedIssues, githubApi, listOpenIssueNumbers, reviewQueue
 } from "./close-accepted-issues.mjs";
 import { commentCountCandidate, closePublishedCommentCounts } from "./close-published-comment-counts.mjs";
+import { indexedHistory, makeIndexClient, projectPR } from "./d1-github-index.mjs";
 
 const repo = "ePlus-DEV/muse-invite-hub";
 
@@ -26,11 +27,18 @@ export async function liveMapping(hash, request = fetch) {
 // open Issues, source comments, delivery markers and live pages on each pass.
 export async function reconcilePublished({
   api, snapshot, containsMerge, token, deployedSha, catalog, request = fetch,
-  sleep = wait, report = console.log
+  sleep = wait, report = console.log, indexClient = null
 }) {
   let open = await listOpenIssueNumbers(api);
   if (!open.size) return report("No open Issues to reconcile.");
-  const queue = await reviewQueue(api, pr => acceptedCandidate(pr) ?? commentCountCandidate(pr));
+  const classify=pr=>acceptedCandidate(pr) ?? commentCountCandidate(pr);
+  const queue = indexClient ? (await indexedHistory({
+    kind:"closed-prs",client:indexClient,project:pr=>projectPR(pr,classify),report,
+    list:(page,delta)=>api("GET","pulls?state=closed&sort="+
+      (delta?"updated&direction=desc":"created&direction=asc")+"&per_page=100&page="+page)
+  })).map(pr=>({pr,candidate:classify(pr)})).filter(row=>row.candidate)
+    .sort((a,b)=>Date.parse(b.pr.merged_at)-Date.parse(a.pr.merged_at))
+    : await reviewQueue(api,classify);
   const groups = [
     ["Contributions", closeAcceptedIssues, queue.filter(row => !row.candidate.commentId)],
     ["Owner counts", closePublishedCommentCounts, queue.filter(row => row.candidate.commentId)]
@@ -65,8 +73,20 @@ export async function reconcilePublished({
     for (const [label,run,candidates] of selected) {
       if (!candidates.length) continue;
       try {
+        // Cached PRs identify candidates only. Re-fetch the exact live PR before
+        // any acceptance/closure; all existing source/ancestry/map checks remain.
+        const verified=[];
+        for(const row of candidates){
+          if(!indexClient){verified.push(row);continue;}
+          const pr=await api("GET","pulls/"+row.pr.number);
+          const candidate=classify(pr);
+          if(candidate&&JSON.stringify(candidate)===JSON.stringify(row.candidate))
+            verified.push({pr,candidate});
+          else report("Deferred changed PR #"+row.pr.number+"; refresh index before closure.");
+        }
+        if(!verified.length)continue;
         const result = await run({
-          repository:repo, token, deployedSha, request, mapping, containsMerge, candidates,
+          repository:repo, token, deployedSha, request, mapping, containsMerge, candidates:verified,
           catalog:catalog.filter(record=>Object.hasOwn(mapping,record.code)),
           openIssueNumbers:open, onPending:number=>pending.add(number),
           onFailure:(number,error)=>{
@@ -96,6 +116,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (!token || GITHUB_REPOSITORY !== repo) throw Error("Expected trusted repository and job token");
   await reconcilePublished({
     api:githubApi(fetch,token), token, deployedSha, catalog:readCatalog(),
+    indexClient:makeIndexClient({endpoint:process.env.TELEGRAM_NOTIFY_URL,secret:process.env.TELEGRAM_NOTIFY_SECRET}),
     containsMerge:loadDeployedAncestry(path,deployedSha), snapshot:()=>liveMapping(hash),
     report:line=>{
       console.log(line);

@@ -330,3 +330,13 @@ Git commit SHA, so catalog-only releases do not resend keyboards.
 - **After merge:** deploy the actual Telegram Worker or OCI service. A
   successful GitHub Pages deployment does not guarantee the Telegram
   webhook runtime was updated. Verify the live runtime before testing.
+
+## D1 GitHub history index (Pages and post-publication reconciliation)
+
+The existing BOT_DB database stores private, expiring `github-index:v1:` keys. No second database or new GitHub token is required. The Pages workflow uses the existing TELEGRAM_NOTIFY_URL (HTTPS /telegram/notify) and TELEGRAM_NOTIFY_SECRET to authenticate domain-separated HMAC requests to /internal/github-index/v1. The route accepts only issues/closed-prs snapshots; it does not access bot profiles, perform GitHub writes, or expose an unsigned endpoint.
+
+- First use or missing/incomplete snapshot: full live GitHub history audit. Later runs read D1 and fetch only recent updated rows, with two-minute overlap. Every 15 minutes a new full audit reconciles deletions and pagination drift. A deleted historical Issue can remain in a candidate index until that audit; do not treat the index as a permanent verification ledger.
+- Only mapping-relevant issue fields and eligible merged PR candidate fields are indexed. Each complete snapshot has an immutable generation and an expiring manifest; interrupted writes do not replace it. TTL is one hour. The two Actions writers are independently serialized by existing concurrency groups.
+- A fresh GitHub delta is required; no stale-cache fallback on GitHub errors. Post-publication mutation additionally re-fetches the exact PR and retains the existing live Issue, ancestry and public-site checks. D1 outage falls back to a full live scan, preserving existing operation during a staggered Worker rollout.
+- Rollout: merge CI-green change, verify Cloudflare Git integration deploys the Worker with the same BOT_DB and notification secret, then verify a Pages run logs a full audit and a subsequent run inside 15 minutes logs incremental refresh. Check both index kinds. If logs show D1 cache miss HTTP 404 or 503, Worker/configuration is not yet ready. Do not attach production database or secrets to Preview deployments.
+- Scope: this indexes the expensive history reads. Auto-merge still verifies candidates and performs mutations on GitHub; a separate event-driven durable queue migration is not included in this change.

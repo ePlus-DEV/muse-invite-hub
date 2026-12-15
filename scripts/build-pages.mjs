@@ -6,6 +6,7 @@ import { generateSite } from "./site-pages.mjs";
 import { stampSiteAssets } from "./asset-version.mjs";
 import { fetchGitHubJson, GitHubRateLimitError } from "./github-api.mjs";
 import { syncCodeIssueMap, validIssueMap } from "./code-issue-map.mjs";
+import { indexedHistory, makeIndexClient, projectIssue } from "./d1-github-index.mjs";
 import { readCatalog, recordPath } from "./catalog.mjs";
 import { collectLifecycle } from "./invite-lifecycle.mjs";
 import { validateCatalog } from "./validate.mjs";
@@ -55,17 +56,13 @@ if (publicErrors.length) throw Error("Public quota projection invalid: "+publicE
 const api = path => fetchGitHubJson(path, TOKEN);
 let listedIssues = [];
 async function listAllRepositoryIssues() {
-  const result = [];
-  const seen = new Set();
-  for (let page = 1;; page++) {
-    const batch = await api("repos/" + REPO + "/issues?state=all&sort=created&direction=asc&per_page=100&page=" + page);
-    if (!Array.isArray(batch) || batch.some(item => !Number.isSafeInteger(item?.number) || seen.has(item.number))) {
-      throw Error("Invalid or repeated GitHub Issue page; refuse incomplete canonical mapping");
-    }
-    for (const item of batch) seen.add(item.number);
-    result.push(...batch.filter(item => !item.pull_request));
-    if (batch.length < 100) { listedIssues = result; return result; }
-  }
+  const client=readonly?null:makeIndexClient({
+    endpoint:process.env.TELEGRAM_NOTIFY_URL,secret:process.env.TELEGRAM_NOTIFY_SECRET
+  });
+  listedIssues=await indexedHistory({kind:"issues",client,project:projectIssue,
+    list:(page,delta)=>api("repos/"+REPO+"/issues?state=all&sort="+
+      (delta?"updated&direction=desc":"created&direction=asc")+"&per_page=100&page="+page)});
+  return listedIssues;
 }
 async function createCanonicalIssue(fields) {
   const res = await fetch("https://api.github.com/repos/" + REPO + "/issues", {
