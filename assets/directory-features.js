@@ -106,9 +106,12 @@
     for(const node of root?.querySelectorAll?.("time[data-lifecycle-time]")||[]){
       const formatted=lifecycleTime(node.getAttribute("datetime"),now,node.dataset.compact==="true");
       if(!formatted)continue;
-      node.textContent=formatted.text;
-      node.title=formatted.title;
-      node.setAttribute("aria-label",formatted.text+" — "+formatted.title);
+      const text=(node.dataset.lifecycleLabel||"")+formatted.text;
+      node.textContent=text;
+      node.removeAttribute("title");
+      node.dataset.tooltip=formatted.title;
+      node.tabIndex=0;
+      node.setAttribute("aria-label",text+" — "+formatted.title);
     }
   }
   function listingTime(item) {
