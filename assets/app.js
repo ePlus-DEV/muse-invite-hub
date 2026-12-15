@@ -391,7 +391,12 @@
       const updated=item.lifecycle?.updatedAt;
       if(features.validInstant(updated)&&updated>listing.value)appendTime(" · Updated",updated,true);
     } else {
-      line.append(document.createTextNode(" Listed: " + formatDate(item.addedAt)));
+      const listed=el("span");
+      const listedDate=formatDate(item.addedAt);
+      listed.textContent=" Listed: "+listedDate;
+      listed.dataset.tooltip="Catalog listing date: "+listedDate+". Exact time unavailable.";
+      listed.tabIndex=0;
+      line.append(listed);
     }
     date.append(line);
     info.append(date);
