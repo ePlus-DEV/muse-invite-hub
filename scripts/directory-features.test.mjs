@@ -539,3 +539,10 @@ test("lifecycle timestamps use the shared site tooltip, including after relative
   assert.ok(node.dataset.tooltip.includes("local time"));
   assert.equal(attrs.title,undefined);
 });
+
+
+test("shared tooltip preserves focus visibility when pointer leaves", () => {
+  const controller=read("assets/directory-features.js");
+  assert.match(controller, /!active\.contains\(event\.relatedTarget\)\s*&&\s*!active\.contains\(document\.activeElement\)\) hide\(\)/);
+  assert.match(controller, /document\.addEventListener\("focusout", event => \{\s*if \(active === event\.target\) hide\(\)/);
+});
