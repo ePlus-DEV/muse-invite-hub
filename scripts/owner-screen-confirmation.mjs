@@ -4,7 +4,8 @@ export function confirmsOwnerScreen(value) {
     "I confirm these figures came from my own Muse invite screen.",
     "I confirm this figure is from my own Muse invite screen.",
     "I confirm this figure came from my own Muse invite screen.",
-    "I confirm these figures are from my own Muse invite screen."
+    "I confirm these figures are from my own Muse invite screen.",
+    "I confirm these figures come from my own Muse invite screen."
   ]).has(String(value||"").trim());
 }
 
