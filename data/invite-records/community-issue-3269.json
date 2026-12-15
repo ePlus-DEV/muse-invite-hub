@@ -1,12 +1,13 @@
 {
   "id": "community-issue-3269",
   "code": "A5EY6E",
-  "status": "unverified",
+  "status": "reported-working",
   "addedAt": "2026-12-15",
   "feedbackIssueNumber": 3269,
   "submittedBy": "soonsoo1004",
   "note": "Community-submitted in issue #3269; redemption not independently verified.",
   "submittedById": 354909887,
   "reportedRemaining": 24,
-  "usageReportedAt": "2026-12-15"
+  "usageReportedAt": "2026-12-15",
+  "checkedAt": "2026-12-15"
 }
