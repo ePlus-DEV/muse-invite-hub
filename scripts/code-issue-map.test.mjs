@@ -439,3 +439,12 @@ test("anonymous Telegram reports do not reopen a published canonical Issue",()=>
   assert.equal(shouldReopen(oldIssue,{...report,user:{login:"member",type:"User"}},[contributor]),true,"a copied marker cannot bypass ordinary feedback handling");
   assert.equal(shouldReopen(oldIssue,{...report,body:"Code: IY56PP\nResult: Muse accepted my code"},[contributor]),true,"a genuine maintainer comment is still actionable");
 });
+
+
+test("localized invite heading accepts one explicit code only",()=>{
+  assert.deepEqual(parseInviteCodes("[邀请码] GOLPSD — 免费分享，双方各得 10 亿 Muse 词元"),["GOLPSD"]);
+  assert.deepEqual(parseInviteCodes("邀請碼：abc123"),["ABC123"]);
+  for(const value of ["[邀请码] ABC123 — XYZ789","邀请码：ABC123\nCode: XYZ789","[邀请码] ABC123, XYZ789","免费分享 ABC123"]){
+    assert.throws(()=>parseInviteCodes(value),/Invite code must contain/);
+  }
+});
