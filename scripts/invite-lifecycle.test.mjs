@@ -96,6 +96,6 @@ test("detail renders semantic time elements and preserves date-only fallback",()
   assert.match(html,/<dt>Merged<\/dt>/);
   assert.match(html,/<dt>Updated<\/dt>/);
   assert.doesNotMatch(html,/<dt>Published by<\/dt>/);
-  assert.match(renderDetailPage(item),/<dt>Listed<\/dt><dd>Dec 14, 2026<\/dd>/);
+  assert.match(renderDetailPage(item),/<dt>Listed<\/dt><dd><span tabindex="0" data-tooltip="Catalog listing date: Dec 14, 2026\. Exact time unavailable\.">Dec 14, 2026<\/span><\/dd>/);
   assert.doesNotMatch(renderDetailPage(item),/data-lifecycle-time/);
 });
