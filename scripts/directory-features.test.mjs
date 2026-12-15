@@ -129,7 +129,10 @@ test("every card uses the same status, source, availability and original listing
   assert.match(app,/card\.append\(statusRow, head, contributor, info, actions\)/);
   assert.doesNotMatch(app,/card-featured-label|card-redemption/);
   assert.match(app,/document\.createTextNode\(" Availability: " \+ availability\)/);
-  assert.match(app,/document\.createTextNode\(" Listed: " \+ formatDate\(item\.addedAt\)\)/);
+  assert.match(app,/listed\.textContent=" Listed: "\+listedDate/);
+  assert.match(app,/listed\.dataset\.tooltip="Catalog listing date: "/);
+  assert.match(app,/listed\.tabIndex=0/);
+  assert.match(read("scripts/site-pages.mjs"), /<dt>Listed<\/dt><dd><span tabindex="0" data-tooltip=/);
   assert.match(app,/features\.listingTime\(item\)/);
   assert.match(app,/time\.setAttribute\("datetime",value\)/);
   assert.match(app,/amount\.title = remaining/);
