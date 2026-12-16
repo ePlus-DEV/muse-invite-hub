@@ -232,6 +232,7 @@ test("unrelated code promotions are removed automatically, never converted into 
   });
   assert.deepEqual(promotionRun.events,[
     "GET issues/55","GET issues/comments/6935502783",
+    "GET issues/55","GET issues/comments/6935502783",
     "DELETE issues/comments/6935502783"
   ]);
   const portuguese=mock({comment:{...promotion,body:
@@ -470,4 +471,92 @@ test("explicit freeform review recognizes actual consent, but not incomplete or 
   assert.equal(reviewedFreeformInviteCode(localized),"ABC123");
   assert.deepEqual(issueCodes({...localized,body:"### Invite code\n\nABC123"}),["ABC123"]);
   assert.deepEqual(issueCodes({...localized,body:"### Invite code\n\nXYZ789"}),[]);
+});
+
+
+test("feedback handler retries a throttled safe GET and does not retry permission failures or writes",async()=>{
+  const repo="ePlus-DEV/muse-invite-hub";
+  const source={id:6935502783,user:{login:"member",type:"User"},body:"Code: MIN0OF\nResult: Does not work",issue_url:"https://api.github.com/repos/"+repo+"/issues/55"};
+  const run=async({status,headers={},message})=>{
+    const calls=[],delays=[];
+    const result=await reopenOnFeedback({repository:repo,token:"mock",issueNumber:55,commentId:source.id,catalog:[contributor],
+      retryOptions:{sleep:async ms=>delays.push(ms),warn:()=>{},now:()=>1000000},
+      request:async(url,{method})=>{
+        calls.push(method+" "+new URL(url).pathname);
+        if(calls.length===1)return Response.json({message},{status,headers});
+        if(calls.length===2)return Response.json({...oldIssue,state:"closed"});
+        return Response.json(source);
+      }});
+    return {result,calls,delays};
+  };
+  const secondary=await run({status:403,headers:{"retry-after":"1"},message:"You have exceeded a secondary rate limit."});
+  assert.equal(secondary.result.outcome,"blocked");
+  assert.equal(secondary.calls.length,3);
+  assert.deepEqual(secondary.delays,[1000]);
+  await assert.rejects(run({status:403,message:"Resource not accessible by integration"}),/GitHub API 403/);
+  await assert.rejects(run({status:403,headers:{"x-ratelimit-remaining":"0","x-ratelimit-reset":"2000"},message:"API rate limit exceeded"}),/primary rate limit/);
+});
+
+
+test("moderation revalidates the Issue and comment after recovered reads before deleting",async()=>{
+  const repo="ePlus-DEV/muse-invite-hub",id=6935502783;
+  const promotion={id,user:{login:"member",id:99,type:"User"},body:"邀请码：MIN0OF\nhttps://muse.ai/join",issue_url:"https://api.github.com/repos/"+repo+"/issues/55"};
+  for(const changed of ["issue","comment","none","throttled"]){
+    let issueReads=0,commentReads=0,deletes=0;
+    const calls=[];
+    const run=reopenOnFeedback({repository:repo,token:"mock",issueNumber:55,commentId:id,catalog:[contributor],
+      retryOptions:{sleep:async()=>{},warn:()=>{},now:()=>1000000},
+      request:async(url,{method})=>{
+        const path=new URL(url).pathname;
+        calls.push(method+" "+path);
+        if(method==="DELETE"){deletes++;return new Response(null,{status:204});}
+        if(path.endsWith("/issues/55")){
+          issueReads++;
+          if(issueReads===2&&changed==="throttled")return Response.json({message:"secondary rate limit"},{status:429,headers:{"retry-after":"1"}});
+          return Response.json(issueReads===2&&changed==="issue"?{...oldIssue,body:oldIssue.body.replace("IY56PP","IY56PP, MIN0OF")}:oldIssue);
+        }
+        commentReads++;
+        if(commentReads===1)return Response.json({message:"secondary rate limit"},{status:429,headers:{"retry-after":"1"}});
+        return Response.json(commentReads===3&&changed==="comment"?{...promotion,body:"Code: IY56PP\nResult: Muse rejected my code"}:promotion);
+      }});
+    if(changed==="throttled")await assert.rejects(run,/rate limit/);
+    else assert.equal((await run).outcome,changed==="none"?"deleted":"blocked");
+    assert.equal(deletes,changed==="none"?1:0);
+    assert.equal(issueReads,2);
+    assert.equal(commentReads,3);
+  }
+});
+
+test("unreadable write error body preserves throttle classification without replaying writes",async()=>{
+  const repo="ePlus-DEV/muse-invite-hub",id=6935502783;
+  const promotion={id,user:{login:"member",id:99,type:"User"},body:"邀请码：MIN0OF\nhttps://muse.ai/join",issue_url:"https://api.github.com/repos/"+repo+"/issues/55"};
+  for(const status of [429,403]){
+    let writes=0;
+    const run=reopenOnFeedback({repository:repo,token:"mock",issueNumber:55,commentId:id,catalog:[contributor],
+      request:async(url,{method})=>{
+        if(method==="DELETE"){
+          writes++;
+          return new Response(new ReadableStream({start(controller){controller.error(new Error("broken body"));}}),
+            {status,headers:status===429?{"retry-after":"1"}:{"x-ratelimit-remaining":"0"}});
+        }
+        return Response.json(new URL(url).pathname.endsWith("/issues/55")?oldIssue:promotion);
+      }});
+    await assert.rejects(run,error=>error.name==="GitHubRateLimitError");
+    assert.equal(writes,1);
+  }
+});
+
+test("moderation shares a deadline across sequential reads and does not start a write after expiry",async()=>{
+  const repo="ePlus-DEV/muse-invite-hub",id=6935502783;
+  let now=1000000,reads=0,writes=0;
+  const promotion={id,user:{login:"member",id:99,type:"User"},body:"邀请码：MIN0OF\nhttps://muse.ai/join",issue_url:"https://api.github.com/repos/"+repo+"/issues/55"};
+  await assert.rejects(reopenOnFeedback({repository:repo,token:"mock",issueNumber:55,commentId:id,catalog:[contributor],
+    retryOptions:{now:()=>now,sleep:async ms=>{now+=ms;},warn:()=>{}},
+    request:async(url,{method})=>{
+      if(method!=="GET"){writes++;throw Error("must not write");}
+      reads++;now+=reads===1?20000:25000;
+      return Response.json(new URL(url).pathname.endsWith("/issues/55")?oldIssue:promotion);
+    }}),error=>error.name==="GitHubRequestDeadlineError");
+  assert.equal(reads,4);
+  assert.equal(writes,0);
 });

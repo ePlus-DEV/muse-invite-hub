@@ -4,8 +4,12 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { issueCodes, issueMarker, originalIssueNumber, withCanonicalIssueRefs, REPO } from "./code-issue-map.mjs";
 import { readCatalog } from "./catalog.mjs";
+import { fetchGitHubJson, GitHubRateLimitError, GitHubRequestDeadlineError, githubRequestTimeout } from "./github-api.mjs";
+import { isRateLimited } from "./lifecycle-api-capacity.mjs";
 
 const ACK_MARKER = "<!-- muse-code-feedback-reopened -->";
+// Reserve the rest of the five-minute job for reporting and the proposal step.
+const MODERATION_BUDGET_MS = 90_000;
 
 export function feedbackCodeForIssue(issue, catalog, commentBody="") {
   if (!issue || issue.pull_request || !Number.isSafeInteger(issue.number)) return null;
@@ -112,7 +116,8 @@ export function shouldReopen(issue, comment, catalog) {
     !hasForeignCodeReference(comment.body,issueCodes(issue));
 }
 
-async function github(method, path, token, body, request=fetch) {
+async function github(method, path, token, body, request=fetch, retryOptions={}) {
+  if(method==="GET")return fetchGitHubJson("repos/"+REPO+"/"+path,token,{...retryOptions,fetchImpl:request});
   const response = await request("https://api.github.com/repos/" + REPO + "/" + path, {
     method,
     headers: {
@@ -122,9 +127,17 @@ async function github(method, path, token, body, request=fetch) {
       ...(body === undefined ? {} : { "Content-Type": "application/json" })
     },
     ...(body === undefined ? {} : {body: JSON.stringify(body)}),
-    signal: AbortSignal.timeout(25000)
+    signal: AbortSignal.timeout(githubRequestTimeout(retryOptions.deadline,retryOptions.now))
   });
-  if (!response.ok) throw Error("GitHub " + method + " " + path + ": HTTP " + response.status);
+  if (!response.ok) {
+    let message="";
+    try { if(typeof response.text==="function")message=await response.text(); }
+    catch { /* Status and headers still classify throttling when the body fails. */ }
+    if(isRateLimited(response.status,response.headers,message))
+      throw new GitHubRateLimitError(response.status,path,"write throttled; reprocess original event",
+        response.headers?.get("x-ratelimit-reset"),response.headers?.get("retry-after"));
+    throw Error("GitHub " + method + " " + path + ": HTTP " + response.status);
+  }
   return response.status === 204 ? null : response.json();
 }
 
@@ -134,6 +147,7 @@ export async function reopenOnFeedback({
   issueNumber=Number(process.env.ISSUE_NUMBER),
   commentId=Number(process.env.COMMENT_ID),
   request=fetch,
+  retryOptions={},
   catalog
 } = {}) {
   if (repository !== REPO || !token ||
@@ -141,7 +155,22 @@ export async function reopenOnFeedback({
       !Number.isSafeInteger(commentId) || commentId <= 0) {
     throw Error("Trusted repository, token, issue and comment identifiers required");
   }
-  const api=(method,path,body)=>github(method,path,token,body,request);
+  const now=retryOptions.now??Date.now;
+  const deadline=Math.min(retryOptions.deadline??Infinity,now()+MODERATION_BUDGET_MS);
+  const options={...retryOptions,now,deadline};
+  const api=async(method,path,body)=>{
+    try { return await github(method,path,token,body,request,options); }
+    catch(error) {
+      // A write may time out at the shared deadline. Its outcome is unknown;
+      // report deferral, never replay a possibly committed write automatically.
+      if(now()>=deadline && ["AbortError","TimeoutError"].includes(error?.name))
+        throw new GitHubRequestDeadlineError();
+      throw error;
+    }
+  };
+  // No retries between revalidation and destructive moderation. A throttled
+  // fresh read fails closed so a later run reclassifies the event from scratch.
+  const fresh=path=>github("GET",path,token,undefined,request,{...options,maxAttempts:1});
   const rawEntries = catalog ?? readCatalog();
   const roots = catalog ? {} : JSON.parse(readFileSync(new URL("../data/code-issues.json", import.meta.url), "utf8"));
   const entries = withCanonicalIssueRefs(rawEntries, roots);
@@ -162,6 +191,26 @@ export async function reopenOnFeedback({
     !comment.user.login.endsWith("[bot]") && comment.user.login!=="eplus-bot";
   const foreign=human ? unrelatedReferralCode(comment.body,issueCodes(issue)) : null;
   if (foreign && feedbackCodeForIssue(issue,entries)) {
+    const [latestIssue,latestComment]=await Promise.all([
+      fresh("issues/"+issueNumber),fresh("issues/comments/"+commentId)
+    ]);
+    // Require unchanged classification inputs and the same association.
+    // GitHub has no atomic conditional comment DELETE; minimize the race
+    // window and preserve the comment whenever either snapshot changed.
+    if(latestIssue.number!==issueNumber || latestIssue.pull_request ||
+       latestIssue.title!==issue.title || latestIssue.body!==issue.body ||
+       latestIssue.state!==issue.state || latestIssue.locked!==issue.locked ||
+       latestIssue.updated_at!==issue.updated_at ||
+       latestComment.id!==commentId || latestComment.issue_url!==comment.issue_url ||
+       latestComment.body!==comment.body || latestComment.updated_at!==comment.updated_at ||
+       latestComment.user?.id!==comment.user?.id ||
+       latestComment.user?.login!==comment.user?.login ||
+       latestComment.user?.type!==comment.user?.type ||
+       !feedbackCodeForIssue(latestIssue,entries) ||
+       unrelatedReferralCode(latestComment.body,issueCodes(latestIssue))!==foreign) {
+      console.log("Preserved comment: Issue or comment changed during moderation; review current state.");
+      return {outcome:"blocked",issueNumber,reason:"Moderation inputs changed; reprocess original event."};
+    }
     await api("DELETE","issues/comments/"+commentId);
     console.log("Removed unrelated invite promotion on Issue #"+issueNumber);
     return {outcome:"deleted",issueNumber,code:foreign};
@@ -192,7 +241,19 @@ export async function reopenOnFeedback({
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const result=await reopenOnFeedback();
+  let result;
+  try { result=await reopenOnFeedback(); }
+  catch(error) {
+    if(error instanceof GitHubRateLimitError || error instanceof GitHubRequestDeadlineError) {
+      const throttled=error instanceof GitHubRateLimitError;
+      const message=throttled
+        ?"Feedback processing deferred by GitHub rate limit. Rerun after the indicated reset; inspect any earlier completed writes."
+        :"Feedback processing deferred by the shared request deadline. Reprocess the original event; inspect any earlier completed writes.";
+      console.warn("::warning title=Feedback deferred::"+message+" No subsequent proposal step was started.");
+      if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,"### Feedback deferred\n"+message+"\n");
+    }
+    throw error;
+  }
   // Never propose feedback from a deleted or mismatched comment.
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT,
     "deleted="+(result.outcome==="deleted"?"true":"false")+"\n"+
