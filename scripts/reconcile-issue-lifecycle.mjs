@@ -110,6 +110,17 @@ function feedbackAlreadyReviewed(report,loadLedger,comments,comment) {
   const source=comments.find(c=>c.id===entry.commentId&&c.user?.id===report.userId);
   return Boolean(source&&String(source.body||"").trim()===String(comment.body||"").trim());
 }
+const normalizedReviews=JSON.parse(readFileSync(new URL("./maintainer-reviewed-normalized.json",import.meta.url),"utf8"));
+export function reviewedNormalizedSubmission(issue,item,reviews=normalizedReviews) {
+  // A public checkbox alone is never authority. Only a reviewed entry in
+  // trusted main, bound to the exact author, Issue body and code, may close.
+  if(!item || item.reporterOnly!==true || item.submittedBy!==issue.user?.login ||
+      originalIssueNumber(item)!==issue.number ||
+      item.note!=="Maintainer-reviewed normalized public referral in GitHub Issue #"+issue.number+". GitHub reporter is not a verified code owner; redemption and quota are unverified.")return false;
+  const hash=createHash("sha256").update(String(issue.body||"")).digest("hex");
+  return reviews.some(review=>review.issueNumber===issue.number&&review.authorId===issue.user?.id&&
+    review.code===item.code&&review.bodySha256===hash);
+}
 function safePlan(issue,catalog) {
   try{return planIssueChange(issue,catalog);}catch(error){
     const reason=String(error?.message||"");
@@ -182,6 +193,8 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
     // A manually reviewed batch PR may have published the original form without
     // a bot acceptance marker. Check all records, attribution and live quota.
     const allLive=codes.every(code=>matchingLive(catalog.find(x=>x.code===code),live.find(x=>x.code===code)));
+    if(allLive && !humans.length && codes.length===1 &&
+      reviewedNormalizedSubmission(issue,catalog.find(x=>x.code===codes[0])))return {kind:"complete",codes};
     if(allLive && !humans.length && codes.length===1 && isShareCodeIssue(issue) &&
       hasRequiredInviteConfirmations(issue.body)){
       const item=catalog.find(x=>x.code===codes[0]);

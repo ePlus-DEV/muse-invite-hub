@@ -217,3 +217,17 @@ test("maintainer reconciliation acknowledgement is not an extra quota report",()
   assert.equal(decide({comments:[comment,ack,repeat]}).kind,"complete");
   assert.notEqual(decide({comments:[comment,{...ack,user:{...ack.user,id:99}},repeat]}).kind,"complete");
 });
+
+
+test("maintainer-normalized review is bound to trusted author, code and exact source body",async()=>{
+  const {reviewedNormalizedSubmission}=await import("./reconcile-issue-lifecycle.mjs");
+  const {createHash}=await import("node:crypto");
+  const source={...issue,body:"### Invite code\n\nABC123\n\n### Maintainer review\n\n- [x] Public referral reviewed."};
+  const record={id:item.id,code:item.code,status:"unverified",addedAt:item.addedAt,feedbackIssueNumber:192,submittedBy:"owner",reporterOnly:true,note:"Maintainer-reviewed normalized public referral in GitHub Issue #192. GitHub reporter is not a verified code owner; redemption and quota are unverified."};
+  const reviews=[{issueNumber:192,authorId:4,code:"ABC123",bodySha256:createHash("sha256").update(source.body).digest("hex")}];
+  assert.equal(reviewedNormalizedSubmission(source,record,reviews),true);
+  assert.equal(reviewedNormalizedSubmission(source,record,[]),false);
+  assert.equal(reviewedNormalizedSubmission({...source,body:source.body+" changed"},record,reviews),false);
+  assert.equal(reviewedNormalizedSubmission({...source,user:{...source.user,id:9}},record,reviews),false);
+  assert.equal(reviewedNormalizedSubmission(source,{...record,reporterOnly:false},reviews),false);
+});

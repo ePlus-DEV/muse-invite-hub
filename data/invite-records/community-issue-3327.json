@@ -1,0 +1,10 @@
+{
+  "id": "community-issue-3327",
+  "code": "BIP7BB",
+  "status": "unverified",
+  "addedAt": "2026-12-15",
+  "feedbackIssueNumber": 3327,
+  "submittedBy": "chinagoodman999",
+  "reporterOnly": true,
+  "note": "Maintainer-reviewed normalized public referral in GitHub Issue #3327. GitHub reporter is not a verified code owner; redemption and quota are unverified."
+}
