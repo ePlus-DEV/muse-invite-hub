@@ -48,6 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       merged: ${{ steps.gate.outputs.merged }}
+      merged_pr: ${{ steps.gate.outputs.merged_pr }}
       progress: ${{ steps.gate.outputs.progress }}
       more: ${{ steps.gate.outputs.more }}
     timeout-minutes: 10
@@ -566,6 +567,7 @@ jobs:
               }
               mergedOne = true;
               core.setOutput("merged", "true");
+              core.setOutput("merged_pr", String(number));
               core.setOutput("more", String(candidates.some(p=>p.number!==number &&
                 /^auto\/issue-[1-9]\d*-invite$/.test(p.head?.ref||""))));
               core.info("Merged PR #" + number + "; publishing main.");
@@ -629,3 +631,13 @@ jobs:
               ...context.repo, workflow_id:"auto-merge.yml",ref:"main",
               inputs:{remaining:String(remaining-1)}
             });
+
+  cleanup:
+    needs: merge
+    if: needs.merge.outputs.merged_pr != ''
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: ./.github/workflows/cleanup-merged-branches.yml
+    with:
+      merged_pr: ${{ needs.merge.outputs.merged_pr }}
