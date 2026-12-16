@@ -5,6 +5,6 @@
   "addedAt": "2026-12-15",
   "feedbackIssueNumber": 3321,
   "submittedBy": "toxy-tech",
-  "note": "Community-submitted in issue #3321; redemption not independently verified.",
-  "submittedById": 190692132
+  "note": "Reported in GitHub Issue #3321. GitHub reporter is not a verified code owner; social source, redemption and quota are unverified.",
+  "reporterOnly": true
 }
