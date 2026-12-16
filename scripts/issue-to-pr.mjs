@@ -1,9 +1,9 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { validateCatalog } from "./validate.mjs";
 import { MAX_INVITES_PER_CODE } from "./invite-quota-policy.mjs";
-import { readCommittedCatalog, fetchGitHubCatalog, changedRecord, changedRecords } from "./catalog.mjs";
+import { loadProposalCatalog, changedRecord, changedRecords } from "./catalog.mjs";
 import { parsePublicSource, listedPlatform, LISTING_PLATFORMS } from "./source-platform.mjs";
 import { isShareCodeIssue, issueCodes, originalIssueNumber, parseInviteCodes, withCanonicalIssueRefs } from "./code-issue-map.mjs";
 
@@ -868,14 +868,9 @@ async function comment(issue,token,body) {
     await api("POST","issues/"+issue.number+"/comments",token,{body:text});
   }
 }
-const catalogBlobCache = new Map();
 const catalogSnapshots = new Map();
-async function getCatalog(token, sha) {
-  if (!catalogSnapshots.has(sha)) {
-    const catalog = readCommittedCatalog(sha) ?? await fetchGitHubCatalog(
-      (path, allow404 = false) => api("GET", path, token, undefined, allow404), sha, catalogBlobCache);
-    catalogSnapshots.set(sha, catalog);
-  }
+function getCatalog(sha) {
+  if (!catalogSnapshots.has(sha))catalogSnapshots.set(sha,loadProposalCatalog(sha));
   return structuredClone(catalogSnapshots.get(sha));
 }
 async function openBotPrs(token){
@@ -1028,8 +1023,9 @@ async function propose(issue,token) {
   if(issue.state!=="open" || issue.pull_request) return {outcome:"skipped",reason:"Issue not open."};
   const ref=await api("GET","git/ref/heads/main",token);
   const mainSHA=ref.object.sha;
-  const roots=JSON.parse(readFileSync(new URL("../data/code-issues.json",import.meta.url),"utf8"));
-  const catalog=withCanonicalIssueRefs(await getCatalog(token,mainSHA),roots);
+  const committed=getCatalog(mainSHA);
+  const roots=JSON.parse(execFileSync("git",["show",mainSHA+":data/code-issues.json"],{encoding:"utf8"}));
+  const catalog=withCanonicalIssueRefs(committed,roots);
   const proposed=planIssueChange(issue,catalog);
   if(proposed.outcome!=="proposal")return proposed;
 
@@ -1063,7 +1059,7 @@ async function propose(issue,token) {
   const encoded=proposed.branch.split("/").map(encodeURIComponent).join("/");
   const existing=await api("GET","git/ref/heads/"+encoded,token,undefined,true);
   if(existing){
-    const prepared=await getCatalog(token,existing.object.sha);
+    const prepared=getCatalog(existing.object.sha);
     if(codes.some(code=>JSON.stringify(prepared.find(x=>x.code===code)) !==
        JSON.stringify(proposed.data.find(x=>x.code===code)))){
       return {outcome:"needs-review",code:proposed.code,

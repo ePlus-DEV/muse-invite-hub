@@ -676,7 +676,7 @@ test("CI completion wakes ready-first queue and bot sync avoids duplicate dispat
   assert.match(workflow,/core\.setOutput\("progress", "true"\);/);
   assert.match(workflow,/CI pending; continuing with other candidates/);
   assert.doesNotMatch(workflow,/workflow_id:"pages\.yml"/);
-  assert.match(workflow,/if: needs\.merge\.outputs\.merged == 'true'/);
+  assert.match(workflow,/if: needs\.merge\.outputs\.merged == 'true' && needs\.merge\.outputs\.more != 'true'/);
   assert.match(workflow,/uses: \.\/\.github\/workflows\/pages\.yml/);
   assert.ok(workflow.includes("startsWith(github.event.workflow_run.head_branch, 'auto/issue-')"));
   assert.match(workflow,/confirmed_merge: true/);
@@ -728,7 +728,7 @@ test("API reserve and deployment coalescing retain a manual escape hatch",()=>{
   assert.equal(hasMergeApiReserve(251),true);
   for(const value of [250,0,null,undefined,"invalid"]) assert.equal(hasMergeApiReserve(value),false);
   const pages=readFileSync(new URL("../.github/workflows/pages.yml",import.meta.url),"utf8");
-  assert.match(pages,/cron: "50 \* \* \* \*"/);
+  assert.match(pages,/cron: "10,30,50 \* \* \* \*"/);
   assert.match(pages,/workflow_dispatch:/);
   assert.doesNotMatch(pages,/pull_request_target:|^  push:/m);
   assert.match(pages,/workflow_run:/);
@@ -741,6 +741,8 @@ test("API reserve and deployment coalescing retain a manual escape hatch",()=>{
   assert.match(pages,/-f state=open -f base=main/);
   assert.match(pages,/cancel-in-progress: false/);
   assert.ok(pages.indexOf("Check production API capacity")<pages.indexOf("Checkout trusted production source"));
+  assert.ok(pages.indexOf("Recheck API reserve immediately before production build")>pages.indexOf("Checkout trusted production source"));
+  assert.ok(pages.indexOf("Recheck API reserve immediately before production build")<pages.indexOf("Build main site and eligible PR previews"));
   assert.doesNotMatch(pages,/node scripts\/requeue-blocked-duplicates\.mjs/);
   const issues=readFileSync(new URL("../.github/workflows/issue-to-pr.yml",import.meta.url),"utf8");
   assert.match(issues,/cron: "5 \* \* \* \*"/);

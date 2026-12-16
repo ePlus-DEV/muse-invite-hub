@@ -5,7 +5,9 @@ import { randomUUID } from "node:crypto";
 import { hmacSignature } from "../telegram/notifications.mjs";
 import { INDEX_PATH } from "../telegram/github-index-worker.mjs";
 import { issueCodes, isShareCodeIssue } from "./code-issue-map.mjs";
-export const FULL_AUDIT_MS=15*60_000;
+// Stay inside the deployed Worker’s one-hour snapshot TTL. Fresh deltas
+// are still mandatory and full audits continue to catch deleted rows.
+export const FULL_AUDIT_MS=45*60_000;
 export const OVERLAP_MS=2*60_000;
 const MAX_CHUNKS=200;
 const MAX_PAGE=200;
