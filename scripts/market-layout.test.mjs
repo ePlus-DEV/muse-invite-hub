@@ -70,12 +70,13 @@ test("detail pages reuse the exact homepage source list and flag assets with cor
 
 test("every homepage flag and Meta confirmation is present exactly once in the detail disclosure",()=>{
   const detail=renderDetailMarketAvailability();
-  for(const code of ["us","ca","jp","sg","mx","au","gb","br","ch","tw","kr","nz","hk","no","is","li","ae","sa","qa","kw","om","bh", "eu"]){
+  for(const code of ["us","ca","jp","sg","mx","au","gb","br","ch","tw","kr","nz","hk","no","is","li","ae","sa","qa","kw","om","bh", "in", "eu"]){
     assert.equal((home.match(new RegExp('src="\\./assets/flags/'+code+'\\.svg"','g'))||[]).length,2);
     assert.equal((detail.match(new RegExp('src="\\.\\./\\.\\./assets/flags/'+code+'\\.svg"','g'))||[]).length,2);
   }
   const sources=[...home.matchAll(/href="(https:\/\/about\.fb\.com\/[^"]+)"/g)].map(x=>x[1]);
-  assert.equal(sources.length,8);
+  assert.equal(sources.length,9);
+  assert.ok(sources.includes("https://about.fb.com/news/2026/12/muse-is-now-available-in-india-the-worlds-first-personal-ai-agent-built-for-everyone/"));
   assert.ok(sources.includes("https://about.fb.com/news/2026/12/meet-muse-your-personal-ai-agent-now-in-the-eu/"));
   for(const url of sources){
     assert.equal(detail.split('href="'+url+'"').length-1,1);
