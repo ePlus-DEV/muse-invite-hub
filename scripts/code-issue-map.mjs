@@ -27,10 +27,13 @@ export function parseInviteCodes(value) {
   // never infer consent, ownership, counts or an invite code from the title.
   const rows=input.split(/\r?\n/);
   const chinese=/^分享我(?:的|本人的|自己的)\s*Muse\s*(?:邀请码|邀請碼)\s*[:：]\s*([A-Z0-9]{6})[，,]\s*免费分享[。.]?$/iu.exec(rows[0]);
-  if(chinese && !rows.slice(1).some(line=>
-    /(?:邀请码|邀請碼|邀请代码|邀請代碼|Invite\s+code|Code|C[oó]digo)\s*[:：]/iu.test(line) ||
-    /^\s*(?:[-*]\s*)?[A-Z0-9]{6}\s*$/u.test(line)))
+  if(chinese) {
+    if(rows.slice(1).some(line=>
+      /(?:邀请码|邀請碼|邀请代码|邀請代碼|Invite\s+code|Code|C[oó]digo)\s*[:：]/iu.test(line) ||
+      /^\s*(?:[-*]\s*)?[A-Z0-9]{6}\s*$/iu.test(line)))
+      throw Error("Invite code must contain a single unambiguous referral code");
     return [chinese[1].toUpperCase()];
+  }
 
   // Full Muse referral messages may include a standalone Spanish "Código:"
   // line. Accept exactly one explicit label, not arbitrary 6-character tokens
