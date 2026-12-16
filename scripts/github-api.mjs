@@ -68,7 +68,7 @@ export async function fetchGitHubJson(path, token, { fetchImpl = fetch, sleep = 
     throw Error("Invalid GitHub GET retry attempts");
   const pause = async (delay, error = new GitHubRequestDeadlineError()) => {
     if (delay >= deadline - now()) throw error;
-    await pause(delay);
+    await sleep(delay);
   };
   let throttleWait = 0;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -122,6 +122,6 @@ export async function fetchGitHubJson(path, token, { fetchImpl = fetch, sleep = 
     }
     const delay = retryDelay(attempt);
     warn("GitHub API " + response.status + "; retry " + (attempt + 1) + "/" + (maxAttempts - 1));
-    await sleep(delay);
+    await pause(delay);
   }
 }
