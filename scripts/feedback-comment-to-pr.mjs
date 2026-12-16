@@ -384,11 +384,12 @@ export async function proposeCommentDraft({
     message:"data: review "+code+" community "+kind+" (comment "+commentId+")",
     tree:tree.sha,parents:[mainSha]});
   await api("POST","git/refs",token,{ref:"refs/heads/"+branch,sha:commit.sha});
+  const countCandidate=kind==="count" && current.action==="update quota";
   const pr=await api("POST","pulls",token,{
     title:"data: review "+code+" "+kind+" from comment #"+commentId,
     head:branch,base:"main",draft:true,maintainer_can_modify:true,
     body:[
-      "## Community feedback — requires human review","",
+      countCandidate ? "## Owner count — pending automated validation" : "## Community feedback — requires human review","",
       "Original Issue: #"+issueNumber,
       "Source comment: https://github.com/"+REPO+"/issues/"+issueNumber+"#issuecomment-"+commentId,
       "Reporter: @"+current.reporter,"Code: **"+code+"**",
@@ -401,12 +402,14 @@ export async function proposeCommentDraft({
       "- [ ] Check CI and preview",
       "- [ ] Review the resulting catalog diff and per-code feedback JSON ledger",
       "",
+      countCandidate ? "Eligible for automatic review after source, owner, record and CI checks." :
       "No auto-merge and no automatic Issue closure. The original Issue stays available for discussion."
     ].join("\n")
   });
   await api("POST","issues/"+issueNumber+"/comments",token,{
-    body:"<!-- muse-comment-draft-pr:"+commentId+" -->\nPrepared review-only [Draft PR #"+pr.number+"]("+pr.html_url+
-      ") for the report on **"+code+"**. A maintainer must approve it before any website status changes."
+    body:"<!-- muse-comment-draft-pr:"+commentId+" -->\nPrepared [Draft PR #"+pr.number+"]("+pr.html_url+
+      ") for the report on **"+code+"**. "+(countCandidate ? "Automatic review requires matching owner, source, record and CI." :
+        "A maintainer must approve it before any website status changes.")
   });
   try {
     await api("POST","actions/workflows/validate.yml/dispatches",token,{ref:branch});
