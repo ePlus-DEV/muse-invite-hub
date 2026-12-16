@@ -471,3 +471,27 @@ test("explicit freeform review recognizes actual consent, but not incomplete or 
   assert.deepEqual(issueCodes({...localized,body:"### Invite code\n\nABC123"}),["ABC123"]);
   assert.deepEqual(issueCodes({...localized,body:"### Invite code\n\nXYZ789"}),[]);
 });
+
+
+test("feedback handler retries a throttled safe GET and does not retry permission failures or writes",async()=>{
+  const repo="ePlus-DEV/muse-invite-hub";
+  const source={id:6935502783,user:{login:"member",type:"User"},body:"Code: MIN0OF\nResult: Does not work",issue_url:"https://api.github.com/repos/"+repo+"/issues/55"};
+  const run=async({status,headers={},message})=>{
+    const calls=[],delays=[];
+    const result=await reopenOnFeedback({repository:repo,token:"mock",issueNumber:55,commentId:source.id,catalog:[contributor],
+      retryOptions:{sleep:async ms=>delays.push(ms),warn:()=>{},now:()=>1000000},
+      request:async(url,{method})=>{
+        calls.push(method+" "+new URL(url).pathname);
+        if(calls.length===1)return Response.json({message},{status,headers});
+        if(calls.length===2)return Response.json({...oldIssue,state:"closed"});
+        return Response.json(source);
+      }});
+    return {result,calls,delays};
+  };
+  const secondary=await run({status:403,headers:{"retry-after":"1"},message:"You have exceeded a secondary rate limit."});
+  assert.equal(secondary.result.outcome,"blocked");
+  assert.equal(secondary.calls.length,3);
+  assert.deepEqual(secondary.delays,[1000]);
+  await assert.rejects(run({status:403,message:"Resource not accessible by integration"}),/GitHub API 403/);
+  await assert.rejects(run({status:403,headers:{"x-ratelimit-remaining":"0","x-ratelimit-reset":"2000"},message:"API rate limit exceeded"}),/primary rate limit/);
+});

@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { issueCodes, issueMarker, originalIssueNumber, withCanonicalIssueRefs, REPO } from "./code-issue-map.mjs";
 import { readCatalog } from "./catalog.mjs";
+import { fetchGitHubJson, GitHubRateLimitError } from "./github-api.mjs";
+import { isRateLimited } from "./lifecycle-api-capacity.mjs";
 
 const ACK_MARKER = "<!-- muse-code-feedback-reopened -->";
 
@@ -112,7 +114,8 @@ export function shouldReopen(issue, comment, catalog) {
     !hasForeignCodeReference(comment.body,issueCodes(issue));
 }
 
-async function github(method, path, token, body, request=fetch) {
+async function github(method, path, token, body, request=fetch, retryOptions={}) {
+  if(method==="GET")return fetchGitHubJson("repos/"+REPO+"/"+path,token,{...retryOptions,fetchImpl:request});
   const response = await request("https://api.github.com/repos/" + REPO + "/" + path, {
     method,
     headers: {
@@ -124,7 +127,13 @@ async function github(method, path, token, body, request=fetch) {
     ...(body === undefined ? {} : {body: JSON.stringify(body)}),
     signal: AbortSignal.timeout(25000)
   });
-  if (!response.ok) throw Error("GitHub " + method + " " + path + ": HTTP " + response.status);
+  if (!response.ok) {
+    const message=typeof response.text==="function"?await response.text():"";
+    if(isRateLimited(response.status,response.headers,message))
+      throw new GitHubRateLimitError(response.status,path,"write throttled; reprocess original event",
+        response.headers?.get("x-ratelimit-reset"),response.headers?.get("retry-after"));
+    throw Error("GitHub " + method + " " + path + ": HTTP " + response.status);
+  }
   return response.status === 204 ? null : response.json();
 }
 
@@ -134,6 +143,7 @@ export async function reopenOnFeedback({
   issueNumber=Number(process.env.ISSUE_NUMBER),
   commentId=Number(process.env.COMMENT_ID),
   request=fetch,
+  retryOptions={},
   catalog
 } = {}) {
   if (repository !== REPO || !token ||
@@ -141,7 +151,7 @@ export async function reopenOnFeedback({
       !Number.isSafeInteger(commentId) || commentId <= 0) {
     throw Error("Trusted repository, token, issue and comment identifiers required");
   }
-  const api=(method,path,body)=>github(method,path,token,body,request);
+  const api=(method,path,body)=>github(method,path,token,body,request,retryOptions);
   const rawEntries = catalog ?? readCatalog();
   const roots = catalog ? {} : JSON.parse(readFileSync(new URL("../data/code-issues.json", import.meta.url), "utf8"));
   const entries = withCanonicalIssueRefs(rawEntries, roots);
@@ -192,7 +202,16 @@ export async function reopenOnFeedback({
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const result=await reopenOnFeedback();
+  let result;
+  try { result=await reopenOnFeedback(); }
+  catch(error) {
+    if(error instanceof GitHubRateLimitError) {
+      const message="Feedback processing deferred by GitHub rate limit. Rerun this event after the indicated reset; the original comment is preserved. No subsequent proposal step was started.";
+      console.warn("::warning title=Feedback rate limited::"+message);
+      if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,"### Feedback deferred\n"+message+"\n");
+    }
+    throw error;
+  }
   // Never propose feedback from a deleted or mismatched comment.
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT,
     "deleted="+(result.outcome==="deleted"?"true":"false")+"\n"+
