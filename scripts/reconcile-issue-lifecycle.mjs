@@ -111,7 +111,21 @@ function feedbackAlreadyReviewed(report,loadLedger,comments,comment) {
   return Boolean(source&&String(source.body||"").trim()===String(comment.body||"").trim());
 }
 function safePlan(issue,catalog) {
-  try{return planIssueChange(issue,catalog);}catch{return {outcome:"needs-review",reason:"Correct the required fields in the original Issue form."};}
+  try{return planIssueChange(issue,catalog);}catch(error){
+    const reason=String(error?.message||"");
+    if(/^(?:Invite code must contain|Invite code field is missing|Contributor permission and privacy confirmations are required|Count\/feedback Issues must reference exactly one Invite code|The owner must confirm|Every per-code remaining count must be a number|Remaining invites field is missing|Reported total, used and remaining figures are inconsistent|Remaining plus used must total|Used invites requires|Total invite quota must be positive)/i.test(reason)||
+      /^(?:Remaining invites|Invite limit|Uses so far|Total invites|Used invites)\b.*must be/i.test(reason))
+      return {outcome:"needs-review",reason:"Correct the required fields in the original Issue form.",contributorCorrection:true};
+    return {outcome:"needs-review",reason:"Unexpected planner failure; maintainer review required."};
+  }
+}
+// A trusted maintainer's historical acknowledgement is not a new owner or
+// redemption report. Keep it in the freshness fingerprint, never use it
+// as evidence of publication, and do not ignore ordinary maintainer feedback.
+function maintainerAcknowledgement(c) {
+  return c.user?.id===11882322 && c.user?.login==="hoangsvit" &&
+    /^Maintainer reconciliation: the latest explicitly confirmed owner report\b[\s\S]*\bvia merged PR #\d+\.[\s\S]*\bClosing the resolved report;/i.test(c.body||"") &&
+    !/^\s*Result\s*:/im.test(c.body||"");
 }
 // Pure decision. All proposals and closure still require a fresh state check.
 export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now(),loadLedger=()=>null,ledgerPublished=false}) {
@@ -122,7 +136,7 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
   const codes=issueCodes(issue);
   const canonical=codes.length>0 && codes.every(code=>originalIssueNumber(catalog.find(x=>x.code===code))===issue.number);
   const baseline=completionBaseline(comments);
-  const humans=sorted(comments.filter(c=>human(c)&&time(c)>baseline));
+  const humans=sorted(comments.filter(c=>human(c)&&time(c)>baseline&&!maintainerAcknowledgement(c)));
   if(canonical) {
     let correction=false, pendingPublication=false;
     const seenOwner=new Set();
@@ -134,7 +148,7 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
       if(!target)continue;
       const item=catalog.find(x=>x.code===target);
       if(humans.some(prior=>isRepeatedOwnerConfirmation(c,prior)&&matchesPublishedQuota(prior,item,{allowNarrative:true})))continue;
-      const owner=Number.isSafeInteger(item.submittedById)?item.submittedById===c.user.id:item.submittedBy===c.user.login;
+      const owner=!item.reporterOnly&&(Number.isSafeInteger(item.submittedById)?item.submittedById===c.user.id:item.submittedBy===c.user.login);
       const count=owner&&ownerCountIntent(c.body);
       if(count && seenOwner.has(target))continue;
       const planned=planCommentProposal(issue,c,catalog);
@@ -168,6 +182,12 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
     // A manually reviewed batch PR may have published the original form without
     // a bot acceptance marker. Check all records, attribution and live quota.
     const allLive=codes.every(code=>matchingLive(catalog.find(x=>x.code===code),live.find(x=>x.code===code)));
+    if(allLive && !humans.length && codes.length===1 && isShareCodeIssue(issue) &&
+      hasRequiredInviteConfirmations(issue.body)){
+      const item=catalog.find(x=>x.code===codes[0]);
+      if(item.reporterOnly===true && item.submittedBy===issue.user?.login &&
+        safePlan(issue,catalog).outcome==="already-published")return {kind:"complete",codes};
+    }
     if(allLive && !humans.length && codes.length===1 &&
       reviewedFreeformInviteCode(issue)===codes[0]){
       const item=catalog.find(x=>x.code===codes[0]);
@@ -200,7 +220,7 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
         item.usageReportedAt===String(issue.created_at||"").slice(0,10)&&matchingLive(item,live.find(x=>x.code===item.code)))return {kind:"complete",codes};
     }
     if(["proposal","already-published","already-listed","duplicate"].includes(planned.outcome))return {kind:"recover-issue"};
-    if(planned.outcome==="needs-review" && actionableCorrection(planned.reason))return {kind:"contributor",reason:"issue-format"};
+    if(planned.outcome==="needs-review" && (planned.contributorCorrection||actionableCorrection(planned.reason)))return {kind:"contributor",reason:"issue-format"};
     return {kind:"maintainer-review"};
   }
   // Triage untranslated titles and bare-code submissions too. This is a
@@ -208,7 +228,7 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
   if(issue.labels?.some(l=>l.name==="type: invite"))return {kind:"contributor",reason:"issue-format"};
   if(issue.labels?.some(l=>l.name==="needs-triage") &&
     (/(?:\b(?:muse|invite|referral)\b|邀请码|邀請碼|招待コード|초대\s*코드|mã\s*mời|código\s*de\s*invitación)/iu.test(issue.title||"") ||
-     /^[A-Z0-9]{6}$/.test(String(issue.title||"").trim())) &&
+     /^(?:\[Share\]\s*)?[A-Z0-9]{6}$/i.test(String(issue.title||"").trim())) &&
     /\b[A-Z0-9]{6}\b/.test(issue.body||""))return {kind:"contributor",reason:"issue-format"};
   return {kind:"skip"};
 }
@@ -284,7 +304,10 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
       const comments=issue.comments===0?[]:await pages(api,"issues/"+issue.number+"/comments");
       const decision=classifyIssue({issue,comments,prs,catalog,live,now,loadLedger:readReviewedFeedback,ledgerPublished});
       let kind=decision.kind;
-      if(closureOnly && !["complete","no-new-report","withdrawal"].includes(kind))continue;
+      if(closureOnly && !["complete","no-new-report","withdrawal"].includes(kind)){
+        summary.reasons[kind]=(summary.reasons[kind]||0)+1;
+        continue;
+      }
       const retryMarker=retryPrefix+fingerprint(issue,comments)+" -->";
       if(["recover-comment","recover-issue"].includes(kind)&&comments.some(c=>BOT.has(c.user?.login)&&String(c.body||"").startsWith(retryMarker)&&now-time(c)<6*HOUR))kind="retry-cooldown";
       if(!recovery&&["recover-comment","recover-issue"].includes(kind)) {

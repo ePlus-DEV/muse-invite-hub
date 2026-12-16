@@ -198,3 +198,22 @@ test("reviewed freeform reporter-only record can close only when live and still 
   assert.equal(decide({issue:src,comments:[],catalog:[record],live:[]}).kind,"pending-publication");
   assert.notEqual(decide({issue:{...src,body:src.body.replace("This code is not a password, 2FA code, session token or private credential.","")},comments:[],catalog:[record],live:[record]}).kind,"complete");
 });
+
+
+test("malformed code fields and bare Share titles enter correction rather than permanent maintainer queue",()=>{
+  for(const source of [{...issue,title:"[Invite]",body:"### Invite code\n\nhttps://muse.ai/join\n\n### Code source\n\nGitHub (my own code)\n\n### Contributor checklist\n\n- [x] I am authorized to share this code publicly; I understand this Issue is public.\n- [x] This code is not a password, 2FA code, session token or private credential."},{...issue,title:"[Invite] ABC123",body:"Code shared by its owner."},{...issue,title:"[Share] ABC123",body:"Muse invite code: **ABC123**",labels:[{name:"needs-triage"}]}]){
+    assert.deepEqual(decide({issue:source,catalog:[],live:[],comments:[]}),{kind:"contributor",reason:"issue-format"});
+  }
+});
+test("published reporter-only fallback form reconciles without conferring owner quota",()=>{
+  const source={...issue,body:"### Invite code\n\nABC123\n\n### Code source\n\nX (Twitter) (public code I found)\n\n### Contributor checklist\n\n- [x] I am authorized to share this code publicly; I understand this Issue is public.\n- [x] This code is not a password, 2FA code, session token or private credential."};
+  const record={id:item.id,code:item.code,status:"unverified",addedAt:item.addedAt,feedbackIssueNumber:192,submittedBy:"owner",reporterOnly:true,note:"Reported in GitHub Issue #192. GitHub reporter is not a verified code owner; social source, redemption and quota are unverified."};
+  assert.equal(decide({issue:source,comments:[],catalog:[record],live:[record]}).kind,"complete");
+  assert.equal(decide({issue:source,comments:[],catalog:[record],live:[]}).kind,"pending-publication");
+});
+test("maintainer reconciliation acknowledgement is not an extra quota report",()=>{
+  const repeat={...comment,id:104,created_at:"2026-12-02T00:00:00Z",updated_at:"2026-12-02T00:00:00Z",body:"Update: still sharing my own Muse invite code ABC123 — 7 of 30 redeemed, 23 spots left."};
+  const ack={...comment,id:103,user:{login:"hoangsvit",id:11882322,type:"User"},body:"Maintainer reconciliation: the latest explicitly confirmed owner report (23 remaining) is now in main via merged PR #2981. Closing the resolved report; no independent Muse balance verification is claimed."};
+  assert.equal(decide({comments:[comment,ack,repeat]}).kind,"complete");
+  assert.notEqual(decide({comments:[comment,{...ack,user:{...ack.user,id:99}},repeat]}).kind,"complete");
+});
