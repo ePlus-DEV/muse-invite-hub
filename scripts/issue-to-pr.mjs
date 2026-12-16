@@ -1097,6 +1097,7 @@ async function propose(issue,token) {
   const telegramAttribution=telegramSource?.platform==="Telegram"
     ? "@"+telegramSource.handle
     : sourceFields["Telegram contributor"]?.split(" ")[0]||"unknown";
+  const reviewCandidate=codes.length>1 || ["update quota","update owner report"].includes(proposed.action);
   const body=[
     autoPublish ? (telegramAutoPublish ? AUTO_PUBLISH_NEW_TELEGRAM_INVITE_MARKER
       : socialAutoPublish ? AUTO_PUBLISH_NEW_SOCIAL_INVITE_MARKER
@@ -1125,6 +1126,7 @@ async function propose(issue,token) {
          "**Automatically publish as unverified only after all checks pass.** "+
            "This does not independently verify any source post, Telegram profile ownership, Muse redemption or actual code ownership. "+
            "Contributors are responsible for what they submit; visitors must check the original source and code themselves."]
+      : reviewCandidate ? ["### Automated review", "The merge queue checks the original source, attribution, exact records and CI. Ambiguous submissions require human review."]
       : ["### Required human checks",
          "- [ ] Verify the submitter, code and any ownership or usage claims",
          proposed.action==="add Telegram source"
@@ -1189,7 +1191,8 @@ async function propose(issue,token) {
         proposed.action!=="add Telegram source"
           ? "No Telegram sender/source was supplied, so the proposal is credited to your GitHub account rather than Telegram. "
           : "")+
-      "This submission needs maintainer review; no website data has been published.");
+      (reviewCandidate ? "Queued for validation. Publication requires passing source, record and CI checks." :
+      "This submission needs maintainer review; no website data has been published."));
   // Explicitly dispatch validation on the generated branch. GITHUB_TOKEN PR
   // activity does not reliably start an ordinary CI workflow automatically.
   try {

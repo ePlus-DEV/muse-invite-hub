@@ -445,7 +445,7 @@ test("eplus-bot CI dispatch prepares validation for the next hourly merge slot",
   assert.equal(calls[1].opts.method,"POST");
   assert.deepEqual(JSON.parse(calls[1].opts.body),{ref:"auto/issue-265-invite"});
 
-  for(const branch of ["main","fix/unrelated","auto/issue-265-count","auto/issue-0-invite"]){
+  for(const branch of ["main","fix/unrelated","auto/issue-265-feedback","auto/issue-0-invite"]){
     await assert.rejects(dispatchBotValidation({branch,token:"FAKE_TOKEN",request}),/trusted repo/);
   }
   await assert.rejects(dispatchBotValidation({
@@ -844,4 +844,43 @@ test("merge core budget ignores unrelated API resources and distinguishes thrott
   assert.equal(mergeThrottleReason({status:403,response:{headers:{"x-ratelimit-remaining":"0"}}}),"primary-rate-limit");
   assert.equal(mergeThrottleReason({status:429}),"http-429");
   assert.equal(mergeThrottleReason({status:403,message:"Resource not accessible by integration"}),null);
+});
+
+import { verifyDataProposal } from "./verify-data-proposal.mjs";
+import { planCommentProposal } from "./feedback-comment-to-pr.mjs";
+const repository = "ePlus-DEV/muse-invite-hub";
+test("only trusted batch drafts enter the queue and require exact per-code counts",()=>{
+  const issue=newCodeIssue("PNSMZZ, ABC123");
+  issue.body+="\n\n### Remaining invites (optional; self-reported)\n\n0,30";
+  const data={...botProposal(issue),repo:repository};
+  Object.assign(data.pr,{draft:true,number:99,body:"Tracks Issue #230."});
+  assert.deepEqual(orderMergeQueue([data.pr,{...data.pr,user:{login:"outsider"}}],
+    repository,()=>null),[data.pr]);
+  assert.equal(verifyDataProposal(data),true);
+  assert.equal(verifyDataProposal({...data,issue:{...issue,body:issue.body.replace("0,30","1,30")}}),false);
+  assert.equal(verifyDataProposal({...data,files:data.files.slice(1)}),false);
+  assert.equal(verifyDataProposal({...data,issue:{...issue,state:"closed"}}),false);
+});
+
+test("verified owner count uses canonical comment, exact diff, and green head",()=>{
+  const issue=newCodeIssue();
+  const catalog=planIssueChange(issue,existingCatalog).data;
+  const comment={id:987,user:issue.user,created_at:"2026-11-16T00:00:00Z",
+    html_url:"https://github.com/"+repository+"/issues/230#issuecomment-987",
+    body:"Code: PNSMZZ\nUpdate type: Owner count\nRemaining invites: 18\nOwner confirmation: I confirm these figures came from my own Muse invite screen."};
+  const plan=planCommentProposal(issue,comment,catalog);
+  const record=changedRecord(catalog,plan.data,"PNSMZZ");
+  const bot=botProposal().pr;
+  bot.head.ref=plan.branch;
+  bot.title="data: review PNSMZZ count from comment #987";
+  const data={pr:bot,issue,comment,catalog,repo:repository,
+    files:[{filename:record.path,status:"modified"}],fileContents:{[record.path]:record.content}};
+  assert.equal(verifyDataProposal(data),true);
+  for(const patch of [{html_url:comment.html_url.replace("230","231")},{user:{...issue.user,id:999}},
+    {body:comment.body.replace("18","31")},{body:comment.body.replace("18","19")}]){
+    assert.equal(verifyDataProposal({...data,comment:{...comment,...patch}}),false);
+  }
+  assert.equal(verifyDataProposal({...data,fileContents:{[record.path]:record.content+" "}}),false);
+  assert.equal(autoMergeDecision({...data,newInviteEligible:true,runs:[run(HEAD,"failure")]}).eligible,false);
+  assert.equal(autoMergeDecision({...data,newInviteEligible:true,runs:[run()]}).method,"verified-owner-count");
 });
