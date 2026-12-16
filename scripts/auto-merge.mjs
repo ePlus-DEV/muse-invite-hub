@@ -1,3 +1,4 @@
+import { proposalSource } from "./verify-data-proposal.mjs";
 import {
   planIssueChange, isAutoPublishableNewGithubInvite, isAutoPublishableNewSocialInvite,
   isAutoPublishableNewTelegramInvite,
@@ -26,7 +27,7 @@ export async function dispatchBotValidation({
   repository="ePlus-DEV/muse-invite-hub", branch, token, request=fetch
 }) {
   if (repository!=="ePlus-DEV/muse-invite-hub" ||
-      !/^auto\/issue-[1-9]\d*-invite$/.test(branch||"") || !token) {
+      !/^auto\/(?:issue-[1-9]\d*-(?:invite|count)|comment-[1-9]\d*-[1-9]\d*-count)$/.test(branch||"") || !token) {
     throw Error("Bot validation dispatch needs the trusted repo, invite branch and bot token.");
   }
   const headers={
@@ -327,7 +328,8 @@ export function autoMergeDecision({pr,comments=[],reviews=[],runs=[],files=[],ne
     return {eligible:false,reason:"Current head SHA has no successful Validate website and invite catalog run."};
   }
   return {eligible:true,sha,method:newInviteEligible && !authorization.authorized
-    ? String(pr.body||"").includes(AUTO_PUBLISH_NEW_TELEGRAM_INVITE_MARKER)
+    ? files.some(f=>f.status==="modified") ? "verified-owner-count"
+      : String(pr.body||"").includes(AUTO_PUBLISH_NEW_TELEGRAM_INVITE_MARKER)
       ? "verified-new-telegram-invite"
       : String(pr.body||"").includes(AUTO_PUBLISH_NEW_SOCIAL_INVITE_MARKER)
         ? "verified-new-social-invite" : "verified-new-github-invite"
@@ -374,7 +376,7 @@ export async function awaitMergeability(pr, get, wait = ms=>new Promise(r=>setTi
 export function orderMergeQueue(prs, repository, sourceIssueNumber) {
   if (!Array.isArray(prs) || typeof sourceIssueNumber !== "function") throw Error("Invalid merge queue");
   const rank = pr => sourceIssueNumber(pr,repository) ?? pr.number;
-  return prs.filter(pr => pr?.state === "open" && !pr.draft &&
+  return prs.filter(pr => pr?.state === "open" && (!pr.draft || proposalSource(pr)) &&
     pr.base?.ref === "main" && pr.head?.repo?.full_name === repository &&
     Number.isSafeInteger(pr.number) && pr.number > 0)
     .sort((a,b)=>rank(a)-rank(b) || a.number-b.number);
