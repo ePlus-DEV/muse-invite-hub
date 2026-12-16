@@ -67,7 +67,10 @@ export function renderDetailMarketAvailability() {
   const end = home.indexOf("</section>", start);
   if (start < 0 || end < start) throw Error("Homepage availability disclosure missing");
   const html = home.slice(start, end + "</section>".length);
-  if ((html.match(/<li data-country="[A-Z]{2}">/g) || []).length !== 23) {
+  const marketCodes=[...html.matchAll(/<li data-country="([A-Z]{2})">/g)].map(match=>match[1]);
+  const declaredCount=Number(/class="availability-count">(\d+) supported markets/.exec(html)?.[1]);
+  if (!Number.isSafeInteger(declaredCount) || declaredCount<1 ||
+      marketCodes.length!==declaredCount || new Set(marketCodes).size!==marketCodes.length || !marketCodes.includes("EU")) {
     throw Error("Unexpected market list in homepage disclosure");
   }
   return html
