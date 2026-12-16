@@ -201,7 +201,7 @@ test("reviewed freeform reporter-only record can close only when live and still 
 
 
 test("malformed code fields and bare Share titles enter correction rather than permanent maintainer queue",()=>{
-  for(const source of [{...issue,title:"[Invite]",body:"### Invite code\n\nhttps://github.com/example/project\n\n### Code source\n\nGitHub (my own code)\n\n### Contributor checklist\n\n- [x] I am authorized to share this code publicly; I understand this Issue is public.\n- [x] This code is not a password, 2FA code, session token or private credential."},{...issue,title:"[Invite] ABC123",body:"Code shared by its owner."},{...issue,title:"[Share] ABC123",body:"Muse invite code: **ABC123**",labels:[{name:"needs-triage"}]}]){
+  for(const source of [{...issue,title:"[Invite]",body:"### Invite code\n\nhttps://muse.ai/join\n\n### Code source\n\nGitHub (my own code)\n\n### Contributor checklist\n\n- [x] I am authorized to share this code publicly; I understand this Issue is public.\n- [x] This code is not a password, 2FA code, session token or private credential."},{...issue,title:"[Invite] ABC123",body:"Code shared by its owner."},{...issue,title:"[Share] ABC123",body:"Muse invite code: **ABC123**",labels:[{name:"needs-triage"}]}]){
     assert.deepEqual(decide({issue:source,catalog:[],live:[],comments:[]}),{kind:"contributor",reason:"issue-format"});
   }
 });
