@@ -99,3 +99,21 @@ test("ordinary 403 is not retried and is not classified as throttling", async ()
   await assert.rejects(fetchGitHubJson(path,"TEST_TOKEN",h.options),error=>!(error instanceof GitHubRateLimitError)&&/GitHub API 403/.test(error.message));
   assert.equal(h.calls(),1);
 });
+
+
+test("shared deadline caps retry waits without changing the rate-limit classification",async()=>{
+  const h=harness([response(429,[],{"retry-after":"30"})]);
+  await assert.rejects(fetchGitHubJson(path,"TEST_TOKEN",{...h.options,now:()=>1000000,deadline:1010000}),GitHubRateLimitError);
+  assert.equal(h.calls(),1);
+  assert.deepEqual(h.delays,[]);
+});
+
+test("expired shared deadline fails before another GET; one-attempt fresh checks never wait",async()=>{
+  const expired=harness([response(200,[])]);
+  await assert.rejects(fetchGitHubJson(path,"TEST_TOKEN",{...expired.options,now:()=>1000000,deadline:1000000}),error=>error.name==="GitHubRequestDeadlineError");
+  assert.equal(expired.calls(),0);
+  const fresh=harness([response(429,[],{"retry-after":"1"})]);
+  await assert.rejects(fetchGitHubJson(path,"TEST_TOKEN",{...fresh.options,maxAttempts:1}),GitHubRateLimitError);
+  assert.equal(fresh.calls(),1);
+  assert.deepEqual(fresh.delays,[]);
+});

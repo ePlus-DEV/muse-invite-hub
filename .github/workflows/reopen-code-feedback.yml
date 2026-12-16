@@ -50,6 +50,9 @@ jobs:
           node --test scripts/code-issue-map.test.mjs scripts/feedback-comment-to-pr.test.mjs
       - name: Handle feedback or delete unrelated referral promotion
         id: moderation
+        # The script shares a 90-second request budget; leave time for its
+        # failure summary and the downstream review-only proposal.
+        timeout-minutes: 2
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUMBER: ${{ github.event.issue.number || inputs.issue_number }}

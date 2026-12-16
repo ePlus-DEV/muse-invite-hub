@@ -20,6 +20,19 @@ export class GitHubRateLimitError extends Error {
   }
 }
 
+// Optional absolute deadline shared by every request in a caller's operation.
+export class GitHubRequestDeadlineError extends Error {
+  constructor() {
+    super("GitHub request deadline exhausted; reprocess the original event.");
+    this.name = "GitHubRequestDeadlineError";
+  }
+}
+export function githubRequestTimeout(deadline = Infinity, now = Date.now) {
+  const remaining = deadline - now();
+  if (!(remaining >= 1)) throw new GitHubRequestDeadlineError();
+  return Math.min(REQUEST_TIMEOUT_MS, Math.floor(remaining));
+}
+
 function throttleInfo(response, message, now) {
   if (![403,429].includes(response.status)) return null;
   const header = name => response.headers?.get?.(name);
@@ -45,14 +58,21 @@ function transientNetworkError(error) {
   return error instanceof TypeError || error?.name === "TimeoutError" || error?.name === "AbortError";
 }
 
-export async function fetchGitHubJson(path, token, { fetchImpl = fetch, sleep = wait, warn = console.warn, now = Date.now } = {}) {
+export async function fetchGitHubJson(path, token, { fetchImpl = fetch, sleep = wait, warn = console.warn, now = Date.now, deadline = Infinity, maxAttempts = MAX_ATTEMPTS } = {}) {
   if (!/^repos\/ePlus-DEV\/muse-invite-hub\/[a-zA-Z0-9_/?=&.\/-]+$/.test(path)) {
     throw Error("Invalid GitHub API path");
   }
   if (!token) throw Error("Missing GitHub API token");
 
+  if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > MAX_ATTEMPTS)
+    throw Error("Invalid GitHub GET retry attempts");
+  const pause = async (delay, error = new GitHubRequestDeadlineError()) => {
+    if (delay >= deadline - now()) throw error;
+    await pause(delay);
+  };
   let throttleWait = 0;
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const timeout = githubRequestTimeout(deadline, now);
     let response;
     try {
       response = await fetchImpl("https://api.github.com/" + path, {
@@ -62,17 +82,27 @@ export async function fetchGitHubJson(path, token, { fetchImpl = fetch, sleep = 
           Accept: "application/vnd.github+json",
           "X-GitHub-Api-Version": "2022-11-28"
         },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        signal: AbortSignal.timeout(timeout)
       });
     } catch (error) {
-      if (attempt === MAX_ATTEMPTS - 1 || !transientNetworkError(error)) throw error;
+      if (now() >= deadline) throw new GitHubRequestDeadlineError();
+      if (attempt === maxAttempts - 1 || !transientNetworkError(error)) throw error;
       const delay = retryDelay(attempt);
-      warn("Transient GitHub API connection error; retry " + (attempt + 1) + "/" + (MAX_ATTEMPTS - 1));
-      await sleep(delay);
+      warn("Transient GitHub API connection error; retry " + (attempt + 1) + "/" + (maxAttempts - 1));
+      await pause(delay);
       continue;
     }
 
-    if (response.ok) return response.json();
+    if (response.ok) {
+      try {
+        const value = await response.json();
+        githubRequestTimeout(deadline, now);
+        return value;
+      } catch (error) {
+        if (now() >= deadline) throw new GitHubRequestDeadlineError();
+        throw error;
+      }
+    }
     let message = "";
     if ([403,429].includes(response.status)) {
       try { message = String((await response.json())?.message || ""); } catch { /* Headers may still identify throttling. */ }
@@ -81,17 +111,17 @@ export async function fetchGitHubJson(path, token, { fetchImpl = fetch, sleep = 
     if (throttle) {
       const error = new GitHubRateLimitError(response.status, path, throttle.reason, throttle.reset, throttle.retryAfter);
       const delay = Math.max(throttle.delay, retryDelay(attempt));
-      if (attempt === MAX_ATTEMPTS - 1 || throttleWait + delay > MAX_THROTTLE_WAIT_MS) throw error;
+      if (attempt === maxAttempts - 1 || throttleWait + delay > MAX_THROTTLE_WAIT_MS || delay >= deadline - now()) throw error;
       throttleWait += delay;
       warn(error.message + " Retrying safe GET after " + delay + " ms.");
-      await sleep(delay);
+      await pause(delay, error);
       continue;
     }
-    if (!TRANSIENT_HTTP.has(response.status) || attempt === MAX_ATTEMPTS - 1) {
+    if (!TRANSIENT_HTTP.has(response.status) || attempt === maxAttempts - 1) {
       throw Error("GitHub API " + response.status + ": " + path);
     }
     const delay = retryDelay(attempt);
-    warn("GitHub API " + response.status + "; retry " + (attempt + 1) + "/" + (MAX_ATTEMPTS - 1));
+    warn("GitHub API " + response.status + "; retry " + (attempt + 1) + "/" + (maxAttempts - 1));
     await sleep(delay);
   }
 }
