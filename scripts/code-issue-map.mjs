@@ -22,6 +22,16 @@ export function parseInviteCodes(value) {
   const localized=/^\[(?:邀请码|邀請碼|邀请代码|邀請代碼)\][ \t]+([A-Z0-9]{6})(?:[ \t]+[—–][ \t]+([^\r\n]+))?$/u.exec(input);
   if (localized && (!localized[2] || !/\b[A-Z0-9]{6}\b/i.test(localized[2])))return [localized[1]];
 
+  // A structured Invite code field sometimes contains the Chinese Muse
+  // referral template. Only recognize an explicit first-line own-code label;
+  // never infer consent, ownership, counts or an invite code from the title.
+  const rows=input.split(/\r?\n/);
+  const chinese=/^分享我(?:的|本人的|自己的)\s*Muse\s*(?:邀请码|邀請碼)\s*[:：]\s*([A-Z0-9]{6})[，,]\s*免费分享[。.]?$/iu.exec(rows[0]);
+  if(chinese && !rows.slice(1).some(line=>
+    /(?:邀请码|邀請碼|邀请代码|邀請代碼|Invite\s+code|Code|C[oó]digo)\s*[:：]/iu.test(line) ||
+    /^\s*(?:[-*]\s*)?[A-Z0-9]{6}\s*$/u.test(line)))
+    return [chinese[1].toUpperCase()];
+
   // Full Muse referral messages may include a standalone Spanish "Código:"
   // line. Accept exactly one explicit label, not arbitrary 6-character tokens
   // from promotional text or links. Preserve consent/source validation.
