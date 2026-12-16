@@ -448,3 +448,12 @@ test("localized invite heading accepts one explicit code only",()=>{
     assert.throws(()=>parseInviteCodes(value),/Invite code must contain/);
   }
 });
+
+
+test("Issue #3350 explicit Chinese referral field keeps ambiguous reports rejected",()=>{
+  const input="分享我的 Muse 邀请码：C4DZ9R，免费分享。\n\n加入链接：https://muse.ai/join\n披露：这是我本人的邀请码，不需要付费，也不需要提供任何密码。";
+  assert.deepEqual(parseInviteCodes(input),["C4DZ9R"]);
+  assert.deepEqual(parseInviteCodes("分享我本人的 Muse 邀请码：abc123，免费分享。"),["ABC123"]);
+  for(const invalid of [input+"\n邀请码：XYZ789",input+"\nXYZ789","分享我的 Muse 邀请码：ABC123, XYZ789，免费分享。","分享我的 Muse 邀请码：ABC123，其他文字"])
+    assert.throws(()=>parseInviteCodes(invalid),/Invite code must contain/);
+});
