@@ -1,0 +1,41 @@
+name: Clean merged automation branches
+on:
+  workflow_call:
+    inputs:
+      merged_pr:
+        required: true
+        type: string
+  pull_request_target:
+    branches: [main]
+    types: [closed]
+  schedule:
+    - cron: '42 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  cleanup:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'pull_request_target' ||
+       (github.event.pull_request.merged &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.event.pull_request.head.ref, 'auto/')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      # Never check out or execute the PR head. Credentials are used for leased pushes.
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 1
+      - uses: actions/github-script@v8
+        env:
+          MERGED_PR: ${{ inputs.merged_pr || github.event.pull_request.number || '' }}
+        with:
+          script: |
+            const { cleanup } = await import(process.env.GITHUB_WORKSPACE + '/scripts/cleanup-merged-branches.mjs');
+            await cleanup(github, context.repo, core, process.env.MERGED_PR, Number(process.env.GITHUB_RUN_NUMBER));
