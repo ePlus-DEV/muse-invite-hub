@@ -931,7 +931,8 @@ async function resolveListedInvite(issue,result,token){
   const originalRefs=[];
   for(const n of [...new Set(refs)]){
     if(!Number.isSafeInteger(n) || n<1 || n===issue.number)continue;
-    const original=await api("GET","issues/"+n,token);
+    const original=await api("GET","issues/"+n,token,undefined,true);
+    if(!original)return {...result,outcome:"maintainer-review",reason:"Original discussion unavailable: #"+n};
     if(!original.pull_request && codes.some(code=>issueCodes(original).includes(code))){
       originalRefs.push(n);
     }
@@ -1019,6 +1020,16 @@ async function resolvePendingRepeat(issue,pr,codes,token){
   return {outcome:"closed-duplicate",code:codes.join(", "),url:original.html_url};
 }
 
+// Triage only. A bare Share title never establishes ownership or consent.
+export function existingInviteForReview(issue,catalog) {
+  const codes=issueCodes(issue);
+  if(!codes.length){
+    const match=/^\[Share\]\s+([A-Z0-9]{6})$/i.exec(String(issue.title||"").trim());
+    if(match && String(issue.body||"").toUpperCase().includes(match[1].toUpperCase()))codes.push(match[1].toUpperCase());
+  }
+  return codes.some(code=>catalog.some(item=>item.code===code&&originalIssueNumber(item)!==issue.number));
+}
+
 async function propose(issue,token) {
   if(issue.state!=="open" || issue.pull_request) return {outcome:"skipped",reason:"Issue not open."};
   const ref=await api("GET","git/ref/heads/main",token);
@@ -1026,6 +1037,14 @@ async function propose(issue,token) {
   const committed=getCatalog(mainSHA);
   const roots=JSON.parse(execFileSync("git",["show",mainSHA+":data/code-issues.json"],{encoding:"utf8"}));
   const catalog=withCanonicalIssueRefs(committed,roots);
+  if (inviteNeedsConfirmationReview(issue)) {
+    if(existingInviteForReview(issue,catalog))return {outcome:"maintainer-review",reason:"Existing listing; verify original discussion before requesting consent."};
+    // GitHub Issue Forms require consent, but API/other clients may omit the
+    // checklist entirely. Preserve the contributor's Issue for manual triage.
+    // Never synthesize consent, publish a code, or penalize the contributor.
+    await comment(issue,token,missingInviteConfirmationGuidance());
+    return {outcome:"needs-review",guidanceSent:true,reason:"Missing confirmations in submitted Issue body; retained open for investigation."};
+  }
   const proposed=planIssueChange(issue,catalog);
   if(proposed.outcome!=="proposal")return proposed;
 
@@ -1211,17 +1230,10 @@ export async function runIssueAutomation({
   if(!token)throw Error("Missing GitHub Actions token.");
   if(!Number.isSafeInteger(number)||number<=0)throw Error("Missing valid Issue number.");
   const issue=await api("GET","issues/"+number,token);
-  if (inviteNeedsConfirmationReview(issue)) {
-    // GitHub Issue Forms require consent, but API/other clients may omit the
-    // checklist entirely. Preserve the contributor's Issue for manual triage.
-    // Never synthesize consent, publish a code, or penalize the contributor.
-    await comment(issue,token,missingInviteConfirmationGuidance());
-    return {outcome:"needs-review",reason:"Missing confirmations in submitted Issue body; retained open for investigation."};
-  }
   try{
     const result=await propose(issue,token);
     console.log(JSON.stringify(result));
-    if(result.outcome==="needs-review"||result.outcome==="duplicate"){
+    if(!result.guidanceSent&&(result.outcome==="needs-review"||result.outcome==="duplicate")){
       await comment(issue,token,"No automatic Draft PR was created for this Issue: "+
         result.reason+". A maintainer can review the report manually. No change has been published.");
     }
