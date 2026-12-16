@@ -158,7 +158,16 @@ export async function reopenOnFeedback({
   const now=retryOptions.now??Date.now;
   const deadline=Math.min(retryOptions.deadline??Infinity,now()+MODERATION_BUDGET_MS);
   const options={...retryOptions,now,deadline};
-  const api=(method,path,body)=>github(method,path,token,body,request,options);
+  const api=async(method,path,body)=>{
+    try { return await github(method,path,token,body,request,options); }
+    catch(error) {
+      // A write may time out at the shared deadline. Its outcome is unknown;
+      // report deferral, never replay a possibly committed write automatically.
+      if(now()>=deadline && ["AbortError","TimeoutError"].includes(error?.name))
+        throw new GitHubRequestDeadlineError();
+      throw error;
+    }
+  };
   // No retries between revalidation and destructive moderation. A throttled
   // fresh read fails closed so a later run reclassifies the event from scratch.
   const fresh=path=>github("GET",path,token,undefined,request,{...options,maxAttempts:1});
