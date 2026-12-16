@@ -5,7 +5,7 @@ import {execFileSync,spawnSync} from "node:child_process";
 import {readFileSync,appendFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
-import {REPO,issueCodes,isShareCodeIssue,originalIssueNumber,withCanonicalIssueRefs} from "./code-issue-map.mjs";
+import {REPO,issueCodes,isShareCodeIssue,reviewedFreeformInviteCode,originalIssueNumber,withCanonicalIssueRefs} from "./code-issue-map.mjs";
 import {readCatalog} from "./catalog.mjs";
 import {planIssueChange,runIssueAutomation,hasRequiredInviteConfirmations} from "./issue-to-pr.mjs";
 import {planCommentProposal,proposeCommentDraft} from "./feedback-comment-to-pr.mjs";
@@ -20,6 +20,8 @@ const BOT=new Set(["github-actions[bot]","eplus-bot"]);
 const ORIGIN="https://muse.eplus.dev";
 const MARK="<!-- muse-lifecycle-wait:v1:";
 const COMPLETE="<!-- muse-lifecycle-complete:v1:";
+const withdrawals=JSON.parse(readFileSync(new URL("./reviewed-withdrawals.json",import.meta.url),"utf8"));
+const codeHash=code=>createHash("sha256").update(code).digest("hex");
 const human=c=>c?.user?.login && !BOT.has(c.user.login) && c.user.type!=="Bot" && !c.user.login.endsWith("[bot]") && !isAnonymousTelegramFeedback(c);
 const time=c=>Date.parse(c?.updated_at||c?.created_at||"");
 const sorted=cs=>[...cs].sort((a,b)=>time(a)-time(b)||a.id-b.id);
@@ -55,7 +57,8 @@ function completionBaseline(comments) {
 }
 function matchingLive(main,live) {
   return Boolean(main&&live&&sameQuota(main,live)&&main.status===live.status&&
-    main.submittedBy===live.submittedBy&&main.submittedById===live.submittedById&&main.sourceUrl===live.sourceUrl);
+    main.submittedBy===live.submittedBy&&main.submittedById===live.submittedById&&main.sourceUrl===live.sourceUrl&&
+    Boolean(main.reporterOnly)===Boolean(live.reporterOnly));
 }
 function actionableCorrection(reason) {
   return /confirmation|confirm|provide|select|choose|duplicate owner-count field|non-negative|whole numbers|quota figure|reconcile|cannot exceed|must be|invalid.*(?:count|quota|code)|remaining invites|owner may report|original github code owner|listing platform/i.test(reason||"") &&
@@ -69,6 +72,30 @@ function ownerCountIntent(body) {
   // Supersession is only for count reports, never an independent redemption result.
   if(/^\s*Result\s*:/im.test(body||""))return false;
   return /(?:owner count|owner confirmation|owner update|remaining invites|\b\d+\s+(?:uses?|invites?|slots?|spots?)\s+(?:left|remaining)|\b\d+\s+(?:of|\/)\s*\d+\s+(?:uses?|redeemed)|(?:更新类型|更新類型)\s*[:：]\s*(?:所有者数量|所有者數量|擁有者數量)|(?:剩余邀请|剩餘邀請)\s*[:：]\s*\d+)/iu.test(body||"");
+}
+// An exact repeat of an already displayed remaining count is not a new
+// quota update. Do not change the reviewed report date or count, and do not
+// discard a changed count or redemption report.
+export function unchangedOwnerCount(comment,item) {
+  if(!item || item.reporterOnly || !Number.isSafeInteger(item.submittedById) ||
+     item.submittedById!==comment.user?.id || !Number.isInteger(item.reportedRemaining) ||
+     !item.usageReportedAt)return false;
+  const body=String(comment.body||"");
+  if(/^\s*(?:Result|Status|Owner confirmation|Update type)\s*:/im.test(body) ||
+     !/(?:\bstill\b|仍有)/iu.test(body) || !body.includes(item.code))return false;
+  const amounts=[...body.matchAll(/(?:\bRemaining invites\s*:\s*(\d+)|\b(\d+)\s+(?:spots?|slots?|uses?|invites?)\s+(?:left|remaining)|仍有\s*(\d+)\s*個未用邀請)/giu)].map(m=>Number(m[1]??m[2]??m[3]));
+  if(!amounts.length||amounts.some(n=>n!==item.reportedRemaining))return false;
+  const redeemed=[...body.matchAll(/\b(\d+)\s+of\s+(\d+)\s+redeemed\b/gi)];
+  if(redeemed.some(m=>Number(m[2])-Number(m[1])!==item.reportedRemaining))return false;
+  const ratios=[...body.matchAll(/\((\d+)\/(\d+)\)/g)];
+  if(ratios.some(m=>Number(m[1])!==item.reportedRemaining||Number(m[2])<Number(m[1])))return false;
+  return !/\b(?:rejected|failed|exhausted|not working|invalid)\b/i.test(body);
+}
+export function reviewedWithdrawal(issue,catalog,live) {
+  const entries=withdrawals.filter(x=>x.request===issue.number&&x.ownerId===issue.user?.id);
+  const codes=issueCodes(issue);
+  if(entries.length!==1||codes.length!==1||codeHash(codes[0])!==entries[0].hash)return null;
+  return [...catalog,...live].some(x=>x.code===codes[0])?null:codes;
 }
 function feedbackAlreadyReviewed(report,loadLedger,comments,comment) {
   if(!report)return false;
@@ -90,6 +117,8 @@ function safePlan(issue,catalog) {
 export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now(),loadLedger=()=>null,ledgerPublished=false}) {
   if(issue.state!=="open" || issue.pull_request || issue.locked || issue.labels?.some(l=>["do-not-close","keep-open","pinned"].includes(l.name)))return {kind:"skip"};
   if(prs.some(pr=>relevantPR(issue,pr)))return {kind:"pending-pr"};
+  const withdrawn=reviewedWithdrawal(issue,catalog,live);
+  if(withdrawn)return {kind:"withdrawal",codes:withdrawn};
   const codes=issueCodes(issue);
   const canonical=codes.length>0 && codes.every(code=>originalIssueNumber(catalog.find(x=>x.code===code))===issue.number);
   const baseline=completionBaseline(comments);
@@ -114,6 +143,11 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
         if(!(typeof ledgerPublished==="function"?ledgerPublished(report.code):ledgerPublished))pendingPublication=true;
         continue;
       }
+      if(!report && unchangedOwnerCount(c,item)){
+        seenOwner.add(target);
+        if(!matchingLive(item,live.find(x=>x.code===target)))pendingPublication=true;
+        continue;
+      }
       if(matchesPublishedQuota(c,item,{allowNarrative:true})){
         if(count)seenOwner.add(target);
         if(!matchingLive(item,live.find(x=>x.code===target)))pendingPublication=true;
@@ -134,6 +168,13 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
     // A manually reviewed batch PR may have published the original form without
     // a bot acceptance marker. Check all records, attribution and live quota.
     const allLive=codes.every(code=>matchingLive(catalog.find(x=>x.code===code),live.find(x=>x.code===code)));
+    if(allLive && !humans.length && codes.length===1 &&
+      reviewedFreeformInviteCode(issue)===codes[0]){
+      const item=catalog.find(x=>x.code===codes[0]);
+      if(item.reporterOnly===true && item.submittedBy===issue.user?.login &&
+        item.note==="Maintainer-reviewed freeform referral in GitHub Issue #"+issue.number+". GitHub reporter is not a verified code owner; redemption and quota are unverified.")
+        return {kind:"complete",codes};
+    }
     if(allLive && (!humans.length || humans.every(c=>!hasFeedbackIntent(c.body)||!reportTarget(issue,c,catalog)))) {
       if(baseline>0 && humans.length) {
         if(humans.every(c=>isNonActionableFeedback(c.body)))return {kind:"no-new-report",codes};
@@ -243,7 +284,7 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
       const comments=issue.comments===0?[]:await pages(api,"issues/"+issue.number+"/comments");
       const decision=classifyIssue({issue,comments,prs,catalog,live,now,loadLedger:readReviewedFeedback,ledgerPublished});
       let kind=decision.kind;
-      if(closureOnly && !["complete","no-new-report"].includes(kind))continue;
+      if(closureOnly && !["complete","no-new-report","withdrawal"].includes(kind))continue;
       const retryMarker=retryPrefix+fingerprint(issue,comments)+" -->";
       if(["recover-comment","recover-issue"].includes(kind)&&comments.some(c=>BOT.has(c.user?.login)&&String(c.body||"").startsWith(retryMarker)&&now-time(c)<6*HOUR))kind="retry-cooldown";
       if(!recovery&&["recover-comment","recover-issue"].includes(kind)) {
@@ -255,10 +296,10 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
       if(kind==="contributor"){wait=waitDecision(issue,comments,now);kind=wait.kind;}
       summary.reasons[kind]=(summary.reasons[kind]||0)+1;
       console.log("Issue #"+issue.number+": "+kind);
-      if(!["recover-comment","recover-issue","remind","expire","complete","no-new-report"].includes(kind))continue;
+      if(!["recover-comment","recover-issue","remind","expire","complete","no-new-report","withdrawal"].includes(kind))continue;
       // Closure gets a separate budget; an old backlog of malformed comments
       // or branch recovery cannot prevent newer published Issues from closing.
-      const closing=["expire","complete","no-new-report"].includes(kind);
+      const closing=["expire","complete","no-new-report","withdrawal"].includes(kind);
       if(closing?summary.closures>=30:summary.recoveries>=10)continue;
       if(closing)summary.closures++;else summary.recoveries++;
       summary.actions++;
@@ -283,7 +324,7 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
         await api("POST","issues/"+issue.number+"/comments",{body:MARK+wait.key+" -->\n"+
           "⚠️ **Waiting for contributor correction**\n\n"+guidance(decision.reason)+
           "\n\nIf no contributor update is received within "+WAIT_DAYS+" days, this Issue will close as not planned. You can edit or submit a valid report later. No catalog data or availability status has changed."});
-      } else if(kind==="expire" || kind==="complete" || kind==="no-new-report"){
+      } else if(kind==="expire" || kind==="complete" || kind==="no-new-report" || kind==="withdrawal"){
         let links="";
         if(kind==="complete" || kind==="no-new-report") {
           // Verify canonical HTML too, not only the public JSON feed.
@@ -296,10 +337,22 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
           }
           links=decision.codes.map(code=>"[View "+code+"]("+ORIGIN+"/codes/"+code+"/)").join(" · ");
         }
+        if(kind==="withdrawal"){
+          if(!productionHead)continue;
+          const response=await fetch(ORIGIN+"/data/code-issues.json?lifecycle="+now,{cache:"no-store",signal:AbortSignal.timeout(12000)});
+          if(!response.ok)throw Error("Cannot verify live withdrawal mapping");
+          const map=await response.json();
+          if(!map||typeof map!=="object"||Array.isArray(map)||decision.codes.some(code=>Object.hasOwn(map,code)))continue;
+          for(const code of decision.codes){
+            const page=await fetch(ORIGIN+"/codes/"+code+"/?lifecycle="+now,{cache:"no-store",redirect:"manual",signal:AbortSignal.timeout(12000)});
+            if(![404,410].includes(page.status))throw Error("Live withdrawn detail is not confirmed absent");
+          }
+        }
         if(!await mainUnchanged())continue;
         const marker=COMPLETE+fingerprint(issue,comments)+":"+kind+" -->";
         if(!freshComments.some(c=>BOT.has(c.user?.login)&&String(c.body||"").startsWith(marker))){
-          await api("POST","issues/"+issue.number+"/comments",{body:marker+"\n"+(kind==="complete"?
+          await api("POST","issues/"+issue.number+"/comments",{body:marker+"\n"+(kind==="withdrawal"?
+            "✅ **Owner withdrawal completed.** The reviewed record is absent from the current catalog, public catalog, live canonical map and detail page. Closing this removal request. The code is not eligible for republication.":kind==="complete"?
             "✅ **Published report reconciled.** The reviewed catalog entry and live detail match. "+links+
             "\n\nClosing this completed discussion; new valid feedback can reopen it. Publication is not verification by Muse.":kind==="no-new-report"?
             "ℹ️ **No new actionable feedback.** The code is already published: "+links+
@@ -311,7 +364,7 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
         const lastComments=await pages(api,"issues/"+issue.number+"/comments");
         const lastPrs=await pages(api,"pulls?state=open");
         if(last.state==="open"&&!last.locked&&!last.labels?.some(l=>["do-not-close","keep-open","pinned"].includes(l.name))&&await mainUnchanged()&&fingerprint(last,lastComments)===fingerprint(issue,comments)&&
-          !lastPrs.some(pr=>relevantPR(last,pr)))await api("PATCH","issues/"+issue.number,{state:"closed",state_reason:kind==="complete"?"completed":"not_planned"});
+          !lastPrs.some(pr=>relevantPR(last,pr)))await api("PATCH","issues/"+issue.number,{state:"closed",state_reason:["complete","withdrawal"].includes(kind)?"completed":"not_planned"});
       }
     }catch(error){
       // Proposal handlers use their own API wrappers; their 403 bodies include

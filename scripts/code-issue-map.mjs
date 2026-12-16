@@ -88,21 +88,47 @@ export function originalIssueNumber(item) {
   return match ? Number(match[1]) : null;
 }
 
+// This extracts an explicitly public, single-code freeform submission for
+// maintainer review only. It never fabricates form consent or grants ownership.
+export function reviewedFreeformInviteCode(issue) {
+  if (!issue || issue.pull_request || isShareCodeIssue(issue)) return null;
+  const body=String(issue.body||"");
+  const title=/^\[(?:Invite|邀请码|邀請碼)\]\s+([A-Z0-9]{6})(?:\s*[—–-]\s*[^\r\n]+)?$/u.exec(String(issue.title||"").trim());
+  if(!title || !/^This code is not a password, 2FA code, session token or private credential\.\s*$/m.test(body))return null;
+  if(!/(?:分享我(?:的|本人的|自己的)\s*Muse\s*邀请码|这是我(?:的|本人的|自己的)\s*(?:Muse\s*)?邀请码|免费分享我(?:的|本人的|自己的)\s*Muse\s*邀请码)/u.test(body) ||
+      !/免费分享/u.test(body) || !/https:\/\/muse\.ai\/join\b/u.test(body))return null;
+  const labels=[...body.matchAll(/(?:邀请码|邀請碼|Invite\s+code|Code)\s*[:：]\s*\*{0,2}([A-Z0-9]{6})(?![A-Z0-9])/gu)].map(m=>m[1]);
+  const field=/^### Invite code[ \t]*\r?\n(?:[ \t]*\r?\n)*([A-Z0-9]{6})[ \t]*(?:\r?\n|$)/m.exec(body);
+  if(field)labels.push(field[1]);
+  // Title-only submissions require explicit publication authorization too.
+  if(!labels.length && !/^I am authorized to share this code publicly; I understand this Issue is public\.\s*$/m.test(body))return null;
+  if(labels.some(c=>c!==title[1]))return null;
+  if(/withdrawn|撤回|下架|not (?:my|mine)|not authorized/i.test(body))return null;
+  return title[1];
+}
+
 export function issueCodes(issue) {
   if (issue?.pull_request) return [];
   const body = String(issue?.body || "");
   const marker = new RegExp("<!-- " + MARKER + ": ([A-Z0-9]{6}) -->").exec(body) ||
     /<!-- muse-code-feedback-root:([A-Z0-9]{6}) -->/.exec(body);
   if (marker) return [marker[1]];
+  const reviewed=reviewedFreeformInviteCode(issue);
+  if(reviewed)return [reviewed];
+  // D1's minimal projection retains the normalized heading and title for
+  // reviewed localized submissions. This does not make them Issue Forms.
+  const localizedTitle=/^\[(?:邀请码|邀請碼)\]\s+([A-Z0-9]{6})(?:\s*[—–-]\s*[^\r\n]+)?$/u.exec(String(issue?.title||"").trim());
   if (!/^\[(?:Invite|Count update|Code feedback)\]/.test(String(issue?.title || "")) &&
-      !isShareCodeIssue(issue)) return [];
+      !isShareCodeIssue(issue) && !localizedTitle) return [];
   const heading = /^### Invite code[ \t]*\r?$/m.exec(body);
   if (!heading) return [];
   const rest = body.slice(heading.index + heading[0].length).replace(/^\r?\n/, "");
   const next = rest.search(/^### /m);
   const value = (next < 0 ? rest : rest.slice(0, next)).trim();
   try {
-    return parseInviteCodes(value);
+    const parsed=parseInviteCodes(value);
+    if(localizedTitle&&!isShareCodeIssue(issue) && (parsed.length!==1||parsed[0]!==localizedTitle[1]))return [];
+    return parsed;
   } catch {
     return [];
   }

@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { parsePublicSource } from "./source-platform.mjs";
 import { readCatalog } from "./catalog.mjs";
 import { MAX_INVITES_PER_CODE, displayQuota } from "./invite-quota-policy.mjs";
 
+const withdrawnHashes=new Set(JSON.parse(readFileSync(new URL("./reviewed-withdrawals.json",import.meta.url),"utf8")).map(x=>x.hash));
 const statuses = new Set(["unverified", "reported-working", "reported-not-working"]);
 const allowedKeys = new Set(["id", "code", "status", "addedAt", "submittedBy", "note", "sourceUrl", "checkedAt", "reportedUses", "reportedCapacity", "reportedRemaining", "usageReportedAt", "quotaUpdateCount", "submittedById", "featured", "ownerConfirmed", "feedbackIssueNumber", "quotaDisplay", "reporterOnly"]);
 
@@ -44,7 +46,10 @@ export function validateCatalog(data) {
       errors.push(at + ": code must be exactly 6 uppercase letters or digits (A–Z, 0–9).");
     } else if (codes.has(item.code.toUpperCase())) {
       errors.push(at + ": duplicate code " + item.code + ".");
-    } else codes.add(item.code.toUpperCase());
+    } else {
+      codes.add(item.code.toUpperCase());
+      if(withdrawnHashes.has(createHash("sha256").update(item.code).digest("hex")))errors.push(at+": owner-withdrawn code cannot be republished.");
+    }
 
     if (item.feedbackIssueNumber !== undefined) {
       const issueNo = item.feedbackIssueNumber;

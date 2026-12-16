@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  issueMarker, issueCode, issueCodes, parseInviteCodes, originalIssueNumber, canonicalThreadBody,
+  issueMarker, issueCode, issueCodes, reviewedFreeformInviteCode, parseInviteCodes, originalIssueNumber, canonicalThreadBody,
   syncCodeIssueMap, validIssueMap, resolveExistingIssue, withCanonicalIssueRefs
 } from "./code-issue-map.mjs";
 import { feedbackCodeForIssue, shouldReopen, unrelatedReferralCode, hasForeignCodeReference, reopenOnFeedback } from "./reopen-code-feedback.mjs";
@@ -456,4 +456,18 @@ test("Issue #3350 explicit Chinese referral field keeps ambiguous reports reject
   assert.deepEqual(parseInviteCodes("分享我本人的 Muse 邀请码：abc123，免费分享。"),["ABC123"]);
   for(const invalid of [input+"\n邀请码：XYZ789",input+"\nXYZ789","分享我的 Muse 邀请码：ABC123, XYZ789，免费分享。","分享我的 Muse 邀请码：ABC123，其他文字"])
     assert.throws(()=>parseInviteCodes(invalid),/Invite code must contain/);
+});
+
+
+test("explicit freeform review recognizes actual consent, but not incomplete or conflicting reports",()=>{
+  const body="这是我本人的 Muse 邀请码，免费分享。加入链接：https://muse.ai/join\nI am authorized to share this code publicly; I understand this Issue is public.\nThis code is not a password, 2FA code, session token or private credential.";
+  const issue={title:"[Invite] ABC123",body};
+  assert.equal(reviewedFreeformInviteCode(issue),"ABC123");
+  assert.deepEqual(issueCodes(issue),["ABC123"]);
+  assert.equal(reviewedFreeformInviteCode({...issue,body:body.replace("This code is not a password, 2FA code, session token or private credential.","")}),null);
+  assert.equal(reviewedFreeformInviteCode({...issue,body:body+"\n邀请码：XYZ789"}),null);
+  const localized={title:"[邀请码] ABC123 — 免费分享",body:"### Invite code\n\nABC123\n\n分享我的 Muse 邀请码：**ABC123**，免费分享。https://muse.ai/join\nThis code is not a password, 2FA code, session token or private credential."};
+  assert.equal(reviewedFreeformInviteCode(localized),"ABC123");
+  assert.deepEqual(issueCodes({...localized,body:"### Invite code\n\nABC123"}),["ABC123"]);
+  assert.deepEqual(issueCodes({...localized,body:"### Invite code\n\nXYZ789"}),[]);
 });

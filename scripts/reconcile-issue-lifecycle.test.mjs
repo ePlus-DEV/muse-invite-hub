@@ -4,7 +4,7 @@ import {validateCatalog} from "./validate.mjs";
 import {planCommentProposal} from "./feedback-comment-to-pr.mjs";
 import {matchesPublishedQuota} from "./close-published-comment-counts.mjs";
 import {hasFeedbackIntent,shouldReopen,isNonActionableFeedback} from "./reopen-code-feedback.mjs";
-import {classifyIssue,fingerprint,relevantPR,waitDecision,WAIT_DAYS} from "./reconcile-issue-lifecycle.mjs";
+import {classifyIssue,fingerprint,relevantPR,waitDecision,WAIT_DAYS,unchangedOwnerCount,reviewedWithdrawal} from "./reconcile-issue-lifecycle.mjs";
 const date="2026-12-01T00:00:00Z", now=Date.parse(date);
 const issue={number:192,title:"[Invite] ABC123",body:"### Invite code\n\nABC123",state:"open",user:{login:"owner",id:4},updated_at:date};
 const item={id:"community-issue-192",code:"ABC123",status:"unverified",addedAt:"2026-12-01",feedbackIssueNumber:192,submittedBy:"owner",submittedById:4,reportedRemaining:23,usageReportedAt:"2026-12-01"};
@@ -178,4 +178,23 @@ test("localized and bare-code submissions receive correction reminders, never as
   }
   assert.deepEqual(decide({issue:{...issue,title:"ABC123",body:"",labels:[{name:"type: invite"}]},catalog:[],comments:[]}),{kind:"contributor",reason:"issue-format"});
   assert.equal(decide({issue:{...issue,title:"Unrelated bug",body:"ABC123",labels:[{name:"needs-triage"}]},catalog:[],comments:[]}).kind,"skip");
+});
+
+
+test("unchanged owner narrative is no new quota mutation; changed or untrusted counts still require review",()=>{
+  const repeat={...comment,body:"Update: still sharing my own Muse invite code ABC123 — 7 of 30 redeemed, 23 spots left."};
+  assert.equal(unchangedOwnerCount(repeat,item),true);
+  assert.equal(unchangedOwnerCount({...repeat,body:repeat.body.replace("23 spots","22 spots")},item),false);
+  assert.equal(unchangedOwnerCount({...repeat,user:{...repeat.user,id:99}},item),false);
+  assert.equal(unchangedOwnerCount({...repeat,body:repeat.body+"\nResult: Muse rejected my code"},item),false);
+  assert.equal(unchangedOwnerCount(repeat,{...item,reporterOnly:true}),false);
+  assert.equal(decide({comments:[repeat]}).kind,"complete");
+  assert.equal(decide({comments:[repeat],live:[{...item,reportedRemaining:24}]}).kind,"pending-publication");
+});
+test("reviewed freeform reporter-only record can close only when live and still matches explicit submission",()=>{
+  const src={...issue,title:"[Invite] ABC123",body:"这是我本人的 Muse 邀请码，免费分享。加入链接：https://muse.ai/join\nI am authorized to share this code publicly; I understand this Issue is public.\nThis code is not a password, 2FA code, session token or private credential."};
+  const record={id:item.id,code:item.code,status:"unverified",addedAt:item.addedAt,feedbackIssueNumber:192,submittedBy:"owner",reporterOnly:true,note:"Maintainer-reviewed freeform referral in GitHub Issue #192. GitHub reporter is not a verified code owner; redemption and quota are unverified."};
+  assert.equal(decide({issue:src,comments:[],catalog:[record],live:[record]}).kind,"complete");
+  assert.equal(decide({issue:src,comments:[],catalog:[record],live:[]}).kind,"pending-publication");
+  assert.notEqual(decide({issue:{...src,body:src.body.replace("This code is not a password, 2FA code, session token or private credential.","")},comments:[],catalog:[record],live:[record]}).kind,"complete");
 });
