@@ -7,7 +7,7 @@ import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {REPO,issueCodes,isShareCodeIssue,reviewedFreeformInviteCode,originalIssueNumber,withCanonicalIssueRefs} from "./code-issue-map.mjs";
 import {readCatalog} from "./catalog.mjs";
-import {planIssueChange,runIssueAutomation,hasRequiredInviteConfirmations} from "./issue-to-pr.mjs";
+import {inviteNeedsConfirmationReview,existingInviteForReview,planIssueChange,runIssueAutomation,hasRequiredInviteConfirmations} from "./issue-to-pr.mjs";
 import {planCommentProposal,proposeCommentDraft} from "./feedback-comment-to-pr.mjs";
 import {isRepeatedOwnerConfirmation} from "./owner-screen-confirmation.mjs";
 import {matchesPublishedQuota,sameQuota} from "./close-published-comment-counts.mjs";
@@ -41,9 +41,17 @@ export function relevantPR(issue,pr) {
 }
 export function waitDecision(issue,comments,now) {
   const key=fingerprint(issue,comments);
-  const marker=MARK+key+" -->";
-  const notice=comments.find(c=>BOT.has(c.user?.login)&&String(c.body||"").startsWith(marker));
-  if(!notice || !Number.isFinite(time(notice)))return {kind:"remind",key};
+  const baseline=completionBaseline(comments);
+  const notice=sorted(comments.filter(c=>BOT.has(c.user?.login)&&time(c)>baseline&&
+    /^<!-- muse-lifecycle-wait:v1:[a-f0-9]{24} -->/.test(c.body||""))).at(-1);
+  if(!notice)return {kind:"remind",key};
+  const matches=k=>notice.body.startsWith(MARK+k+" -->");
+  // Keep the full fingerprint for mutation checks. Administrative notes alone
+  // should neither produce another comment nor extend the correction period.
+  const beforeNotes=comments.filter(c=>!(time(c)>time(notice)&&
+    ["OWNER","MEMBER","COLLABORATOR"].includes(c.author_association)&&
+    c.user?.login!==issue.user?.login&&!hasFeedbackIntent(c.body)));
+  if(!matches(key)&&!matches(fingerprint(issue,beforeNotes)))return {kind:"remind",key,notice};
   return {kind:now-time(notice)>=WAIT_DAYS*DAY?"expire":"waiting",key};
 }
 function completionBaseline(comments) {
@@ -219,6 +227,8 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
     if(allLive && humans.length && !correction)return {kind:"complete",codes};
     return {kind:"pending-publication"};
   }
+  if((inviteNeedsConfirmationReview(issue)||/^\[Share\]/i.test(issue.title||""))&&
+    existingInviteForReview(issue,catalog))return {kind:"maintainer-review"};
   // Recover abandoned submission PRs through the original trusted planner.
   if(isShareCodeIssue(issue)||/^\[(?:Invite|Count update|Code feedback)\]/.test(issue.title||"")) {
     if(isShareCodeIssue(issue)&&!hasRequiredInviteConfirmations(issue.body))return {kind:"contributor",reason:"issue-format"};
@@ -346,6 +356,10 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
       prs=await pages(api,"pulls?state=open");
       if(latest.state!=="open"||latest.locked||latest.updated_at!==issue.updated_at||
         fingerprint(latest,freshComments)!==fingerprint(issue,comments)||prs.some(pr=>relevantPR(latest,pr)))continue;
+      if(wait){
+        const fresh=waitDecision(latest,freshComments,now);
+        if(fresh.kind!==kind||fresh.notice?.id!==wait.notice?.id)continue;
+      }
       if(kind==="recover-comment"){
         const result=await proposeCommentDraft({repository,token,issueNumber:issue.number,commentId:decision.commentId});
         console.log("Feedback recovery #"+issue.number+": "+JSON.stringify({outcome:result.outcome,reason:result.reason}));
@@ -357,9 +371,14 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
         const result=await runIssueAutomation({repository,token:proposalToken,number:issue.number});
         if(result.outcome==="needs-review"&&/older automation branch|already changes/i.test(result.reason||""))await api("POST","issues/"+issue.number+"/comments",{body:retryMarker+"\n⚠️ **Maintainer review required.** A prior branch or proposal needs reconciliation. No catalog data changed. Automatic retries are paused for six hours."});
       } else if(kind==="remind"){
-        await api("POST","issues/"+issue.number+"/comments",{body:MARK+wait.key+" -->\n"+
+        const body=MARK+wait.key+" -->\n"+
           "⚠️ **Waiting for contributor correction**\n\n"+guidance(decision.reason)+
-          "\n\nIf no contributor update is received within "+WAIT_DAYS+" days, this Issue will close as not planned. You can edit or submit a valid report later. No catalog data or availability status has changed."});
+          "\n\nIf no contributor update is received within "+WAIT_DAYS+" days, this Issue will close as not planned. You can edit or submit a valid report later. No catalog data or availability status has changed.";
+        if(wait.notice){
+          const authorToken=wait.notice.user.login==="eplus-bot"?proposalToken:token;
+          if(!authorToken)throw Error("Missing reminder author token");
+          await github("PATCH","issues/comments/"+wait.notice.id,authorToken,{body});
+        }else await api("POST","issues/"+issue.number+"/comments",{body});
       } else if(kind==="expire" || kind==="complete" || kind==="no-new-report" || kind==="withdrawal"){
         let links="";
         if(kind==="complete" || kind==="no-new-report") {

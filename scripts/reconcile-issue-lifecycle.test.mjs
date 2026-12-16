@@ -231,3 +231,26 @@ test("maintainer-normalized review is bound to trusted author, code and exact so
   assert.equal(reviewedNormalizedSubmission({...source,user:{...source.user,id:9}},record,reviews),false);
   assert.equal(reviewedNormalizedSubmission(source,{...record,reporterOnly:false},reviews),false);
 });
+
+test("3193: existing Share and normalized incomplete Invite require maintainer review",()=>{
+  const catalog=[{code:"1IS9D6",feedbackIssueNumber:1836,submittedById:5}];
+  const share={...issue,number:3193,title:"[Share] 1IS9D6",body:"Muse invite code: **1IS9D6**",labels:[{name:"type: invite"}]};
+  const normalized={...share,title:"[Invite] 1IS9D6",body:"### Invite code\n\n1IS9D6\n\n### Code source\n\n_No response_\n\n### Contributor checklist\n\n- [ ] Consent"};
+  for(const submission of [share,normalized]){
+    assert.equal(decide({issue:submission,catalog,comments:[]}).kind,"maintainer-review");
+    assert.equal(decide({issue:submission,catalog:[],comments:[]}).kind,"contributor");
+  }
+});
+test("reuse latest trusted reminder for corrections, preserve deadline for staff notes",()=>{
+  const bot={id:103,user:{login:"github-actions[bot]"},created_at:date,body:"<!-- muse-lifecycle-wait:v1:"+fingerprint(issue,[comment])+" -->"};
+  const note={id:104,user:{login:"staff"},author_association:"MEMBER",created_at:"2026-12-02T00:00:00Z",body:"Assigned to the review team."};
+  const later=now+8*86400000;
+  assert.equal(waitDecision(issue,[comment,bot,note],later).kind,"expire");
+  const edited={...issue,body:issue.body+" corrected"};
+  const update=waitDecision(edited,[comment,bot],later);
+  assert.equal(update.kind,"remind");
+  assert.equal(update.notice.id,103);
+  const patched={...bot,body:"<!-- muse-lifecycle-wait:v1:"+update.key+" -->",updated_at:new Date(later).toISOString()};
+  assert.equal(waitDecision(edited,[comment,patched],later).kind,"waiting");
+  assert.equal(waitDecision(issue,[comment,{...bot,user:{login:"imposter"}}],later).notice,undefined);
+});
