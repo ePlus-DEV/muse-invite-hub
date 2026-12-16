@@ -1,0 +1,4 @@
+# Invite records are validated by the existing catalog CI.
+reviews:
+  path_filters:
+    - '!data/invite-records/*.json'
