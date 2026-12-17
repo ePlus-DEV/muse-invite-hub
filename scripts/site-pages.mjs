@@ -1,3 +1,4 @@
+import { aggregate, writeContributors } from "./contributors.mjs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateCatalog } from "./validate.mjs";
@@ -276,12 +277,12 @@ export function renderDetailPage(item, options) {
 }
 export function generateSitemap(items, origin = SITE_ORIGIN) {
   const base = origin.replace(/\/+$/, "");
-  const paths = ["/", "/countries/", ...items.filter(canIndexDetail).map(item => codePath(item.code))];
+  const paths = ["/", "/countries/", "/contributors/", ...items.filter(canIndexDetail).map(item => codePath(item.code))];
   const rows = paths.map(path => "  <url><loc>" + escapeHtml(base + path) + "</loc></url>").join("\n");
   return '<?xml version="1.0" encoding="UTF-8"?>\n' +
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + rows + '\n</urlset>\n';
 }
-export function generateSite(root, { origin = SITE_ORIGIN, basePath = "/", preview = false, lifecycle = null } = {}) {
+export function generateSite(root, { origin = SITE_ORIGIN, basePath = "/", preview = false, lifecycle = null, contributors = null } = {}) {
   const items = JSON.parse(readFileSync(join(root, "data/invites.json"), "utf8"));
   const errors = validateCatalog(items);
   if (errors.length) throw Error("Invalid catalog for static pages: " + errors.join("; "));
@@ -292,6 +293,9 @@ export function generateSite(root, { origin = SITE_ORIGIN, basePath = "/", previ
     writeFileSync(join(folder, "index.html"), renderDetailPage(item, { origin, basePath, preview, lifecycle }));
     created++;
   }
+  writeContributors(root, contributors ?? {
+    people:aggregate([],items,()=>null,[]), images:new Map(), updated:null, commitsAt:null
+  }, preview);
   // Previews are never indexed; production sitemap includes every published code.
   if (!preview) writeFileSync(join(root, "sitemap.xml"), generateSitemap(items, origin));
   return { created, indexed: items.filter(canIndexDetail).length };

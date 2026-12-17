@@ -1,3 +1,4 @@
+import { projectActivity, syncContributors } from "./sync-contributors.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, copyFileSync, lstatSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -6,7 +7,7 @@ import { generateSite } from "./site-pages.mjs";
 import { stampSiteAssets } from "./asset-version.mjs";
 import { fetchGitHubJson, GitHubRateLimitError } from "./github-api.mjs";
 import { syncCodeIssueMap, validIssueMap } from "./code-issue-map.mjs";
-import { indexedHistory, makeIndexClient, projectIssue } from "./d1-github-index.mjs";
+import { indexedHistory, makeIndexClient } from "./d1-github-index.mjs";
 import { readCatalog, recordPath } from "./catalog.mjs";
 import { collectLifecycle } from "./invite-lifecycle.mjs";
 import { validateCatalog } from "./validate.mjs";
@@ -53,15 +54,26 @@ if (catalogErrors.length) throw Error("Production catalog invalid: " + catalogEr
 let publicCatalog=withDisplayQuota(code);
 const publicErrors=validateCatalog(publicCatalog);
 if (publicErrors.length) throw Error("Public quota projection invalid: "+publicErrors.join("; "));
-const api = path => fetchGitHubJson(path, TOKEN);
+let remaining = 0;
+const api = path => fetchGitHubJson(path, TOKEN, {
+  maxAttempts:path.includes("/contributors?") ? 1 : 4,
+  fetchImpl:async (...args)=>{
+    const response = await fetch(...args);
+    remaining = Number(response.headers.get("x-ratelimit-remaining"));
+    return response;
+  }
+});
+let history = [], client = null;
 let listedIssues = [];
 async function listAllRepositoryIssues() {
-  const client=readonly?null:makeIndexClient({
+  client=readonly?null:makeIndexClient({
     endpoint:process.env.TELEGRAM_NOTIFY_URL,secret:process.env.TELEGRAM_NOTIFY_SECRET
   });
-  listedIssues=await indexedHistory({kind:"issues",client,project:projectIssue,
+  history=await indexedHistory({kind:"issues",client,project:projectActivity,
+    accept:row=>typeof row.pr==="boolean" && Object.hasOwn(row,"author"),
     list:(page,delta)=>api("repos/"+REPO+"/issues?state=all&sort="+
       (delta?"updated&direction=desc":"created&direction=asc")+"&per_page=100&page="+page)});
+  listedIssues=history.filter(row=>!row.pr);
   return listedIssues;
 }
 async function createCanonicalIssue(fields) {
@@ -141,7 +153,10 @@ if (!offline && !readonly) {
     console.warn("::warning title=Optional lifecycle history unavailable::"+error.message);
   }
 }
-const productionPages = generateSite(output,{lifecycle});
+const contributors = readonly ? null : await syncContributors({
+  history,catalog:publishedRecords,feedback:readReviewedFeedback,api,remaining:()=>remaining,client
+});
+const productionPages = generateSite(output,{lifecycle,contributors});
 stampSiteAssets(output); // Hash trusted production asset bytes before deployment.
 console.log("Generated " + productionPages.created + " static invite detail pages and " + productionPages.indexed + " indexable entries.");
 

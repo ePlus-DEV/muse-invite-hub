@@ -58,6 +58,16 @@ No coding required:
 
 All Issues and comments are public. New GitHub-owned codes may publish automatically after repository checks, **without human review of validity**; never share passwords, session tokens or private account information. See the [contribution guide](CONTRIBUTING.md) for instructions.
 
+## Community contributors
+
+[![Unique GitHub contributors](https://muse.eplus.dev/contributors/badge.svg)](https://muse.eplus.dev/contributors/)
+
+[![GitHub contributors, 15 per row](https://muse.eplus.dev/contributors/wall.svg)](https://muse.eplus.dev/contributors/)
+
+[View all accounts and statistics](https://muse.eplus.dev/contributors/) · [Download JSON](https://muse.eplus.dev/contributors/contributors.json) · [How counts are calculated](telegram/WORKERS.md#community-contributors)
+
+Thanks to everyone opening Issues and PRs, sharing invite codes, reviewing redemption results and contributing commits. Each GitHub account appears once. The gallery updates with production Pages builds.
+
 ## Optional Telegram Bot (OCI ARM64)
 
 The Telegram bot is an **optional**, separate Node.js 24 webhook service for an Oracle Cloud Ampere A1 ARM64 VM. Its Docker image can be built manually for `linux/arm64` and served behind Caddy HTTPS. GitHub Pages and the trusted `main` catalog remain the source of public website data.
