@@ -1,0 +1,53 @@
+name: Validate Telegram OCI ARM64
+
+# Read-only smoke test. Publishing stays in the manual trusted-main workflow.
+on:
+  pull_request:
+    paths: &oci_paths
+      - 'telegram/**'
+      - '.dockerignore'
+      - '.github/workflows/validate-telegram-oci.yml'
+      - '.github/workflows/telegram-oci-image.yml'
+  push:
+    branches: [main]
+    paths: *oci_paths
+  merge_group:
+    types: [checks_requested]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-oci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  oci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: ${{ github.event_name == 'merge_group' && 0 || 1 }}
+          persist-credentials: false
+      # merge_group does not provide the pull_request path filter.
+      - name: Check queued changes for OCI inputs
+        if: github.event_name == 'merge_group'
+        id: queue
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          if git diff --quiet "$BASE_SHA" HEAD -- telegram/ .dockerignore .github/workflows/{validate-telegram-oci,telegram-oci-image}.yml; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Validate optional OCI Compose and ARM64 image build
+        if: steps.queue.outputs.skip != 'true'
+        env:
+          BOT_DOMAIN: bot.example.com
+          TELEGRAM_BOT_TOKEN: TESTONLY_FAKE_BOT_TOKEN_NOT_A_SECRET
+          TELEGRAM_WEBHOOK_SECRET: TESTONLY_FAKE_WEBHOOK_SECRET_NOT_A_SECRET
+          GITHUB_ISSUES_TOKEN: TESTONLY_FAKE_GITHUB_TOKEN_NOT_A_SECRET
+        run: |
+          docker compose -f telegram/compose.yaml config --quiet
+          docker buildx build --platform linux/arm64 --file telegram/Dockerfile --output type=cacheonly .
