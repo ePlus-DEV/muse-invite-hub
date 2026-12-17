@@ -347,7 +347,8 @@ test("single, 4-code, 6-code and quota notifications render clean balanced grids
   await transport.send(1,single.text,single);
   const [method,data]=calls[0];
   assert.equal(method,"sendMessage");
-  assert.match(data.text,/^<b>A &amp; B<\/b>\n\n<code>IT8ZP2<\/code>/);
+  assert.match(data.text,/^<b>A &amp; B<\/b>\n\n<b><a href="https:\/\/muse\.eplus\.dev\/codes\/IT8ZP2\/">IT8ZP2<\/a><\/b>/);
+  assert.match(data.text,/Nhấn vào mã để xem chi tiết/);
   assert.deepEqual(data.reply_markup.inline_keyboard,[[
     {text:"Sao chép IT8ZP2",copy_text:{text:"IT8ZP2"},style:"primary"},
     {text:"Chi tiết",url:"https://muse.eplus.dev/codes/IT8ZP2/"}
