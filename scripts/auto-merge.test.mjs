@@ -676,7 +676,6 @@ test("CI completion wakes ready-first queue and bot sync avoids duplicate dispat
   assert.match(workflow,/core\.setOutput\("progress", "true"\);/);
   assert.match(workflow,/CI pending; continuing with other candidates/);
   assert.doesNotMatch(workflow,/workflow_id:"pages\.yml"/);
-  assert.match(workflow,/if: needs\.merge\.outputs\.merged == 'true' && needs\.merge\.outputs\.more != 'true'/);
   assert.match(workflow,/uses: \.\/\.github\/workflows\/pages\.yml/);
   assert.ok(workflow.includes("startsWith(github.event.workflow_run.head_branch, 'auto/issue-')"));
   assert.match(workflow,/confirmed_merge: true/);
@@ -883,4 +882,19 @@ test("verified owner count uses canonical comment, exact diff, and green head",(
   assert.equal(verifyDataProposal({...data,fileContents:{[record.path]:record.content+" "}}),false);
   assert.equal(autoMergeDecision({...data,newInviteEligible:true,runs:[run(HEAD,"failure")]}).eligible,false);
   assert.equal(autoMergeDecision({...data,newInviteEligible:true,runs:[run()]}).method,"verified-owner-count");
+});
+
+test("a blocked continuation still publishes earlier merges (#3628)", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/auto-merge.yml", import.meta.url), "utf8");
+  const publish = workflow.split("\n  publish:")[1].split("\n  continue_queue:")[0];
+  const wake = workflow.split("\n  continue_queue:")[1].split("\n  cleanup:")[0];
+  const pending = "needs.merge.outputs.merged == 'true' || inputs.pending_publish == true";
+  assert.ok(workflow.includes("candidates.slice(candidates.indexOf(candidate) + 1)"));
+  assert.match(workflow, /unscanned\.some\(p=>\s*!p\.draft && proposalSource\(p\)/);
+  assert.ok(publish.includes("needs: [merge, continue_queue]"));
+  assert.ok(publish.includes("!cancelled() && needs.continue_queue.outputs.dispatched != 'true' &&"));
+  assert.ok(publish.includes("(" + pending + ")"));
+  assert.ok(wake.includes("PENDING_PUBLISH: ${{ " + pending + " }}"));
+  assert.ok(wake.includes("dispatched: ${{ steps.wake.outputs.dispatched }}"));
+  assert.match(wake, /remaining < 1[\s\S]*return;[\s\S]*await github\.rest\.actions\.createWorkflowDispatch[\s\S]*pending_publish:process\.env\.PENDING_PUBLISH[\s\S]*core\.setOutput\("dispatched", "true"\)/);
 });
