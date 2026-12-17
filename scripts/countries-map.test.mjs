@@ -134,6 +134,7 @@ test("all three page types navigate to map and sitemap contains it exactly once"
   assert.deepEqual(urls, [
     "https://muse.eplus.dev/",
     "https://muse.eplus.dev/countries/",
+    "https://muse.eplus.dev/contributors/",
     "https://muse.eplus.dev/codes/DPNIHH/"
   ]);
 });

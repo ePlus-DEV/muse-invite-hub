@@ -107,6 +107,31 @@ export function makeBotStateStore(db, now = () => Date.now()) {
       if(result.meta.changes!==keys.length+1)throw Error("Notification lease expired");
     },
 
+    // Staged chunks expire on interrupted uploads. Promote a complete set
+    // and retire its predecessor atomically, even across concurrent requests.
+    async publishContributors(root, head, old) {
+      await ensureSchema();
+      const keys = value => {
+        const {generation,count} = JSON.parse(value);
+        return JSON.stringify(Array.from({length:count},(_,i)=>root+generation+":"+i));
+      };
+      const key = root+"head";
+      const next = keys(head);
+      const previous = old ? keys(old) : "[]";
+      const result = await db.batch([
+        db.prepare("INSERT OR REPLACE INTO bot_state (key,value,expires_at) SELECT ?,?,NULL "+
+          "WHERE (SELECT value FROM bot_state WHERE key=?) IS ? "+
+          "AND (SELECT count(*) FROM bot_state WHERE key IN (SELECT value FROM json_each(?)) "+
+          "AND expires_at>?)=json_array_length(?)").bind(key,head,key,old,next,now(),next),
+        db.prepare("UPDATE bot_state SET expires_at=NULL WHERE key IN (SELECT value FROM json_each(?)) "+
+          "AND (SELECT value FROM bot_state WHERE key=?)=?").bind(next,key,head),
+        db.prepare("DELETE FROM bot_state WHERE key IN (SELECT value FROM json_each(?)) "+
+          "AND key NOT IN (SELECT value FROM json_each(?)) "+
+          "AND (SELECT value FROM bot_state WHERE key=?)=?").bind(previous,next,key,head)
+      ]);
+      if(result[0].meta.changes!==1)throw Error("Incomplete or stale contributor snapshot");
+    },
+
     async put(key, value, options = {}) {
       await putToD1(key, value, options?.expirationTtl);
     },

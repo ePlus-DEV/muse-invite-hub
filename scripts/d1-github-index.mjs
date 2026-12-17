@@ -75,7 +75,7 @@ async function readSnapshot(client,kind,now) {
     throw Error("Invalid D1 history snapshot");
   return {head,rows};
 }
-async function writeSnapshot(client,kind,rows,since,fullAt) {
+export async function writeSnapshot(client,kind,rows,since,fullAt) {
   const generation=randomUUID(),chunks=chunksFor(rows);
   for(let i=0;i<chunks.length;i++)
     await client(kind,{action:"put",generation,index:i,rows:chunks[i]});
@@ -95,9 +95,10 @@ export async function scanHistory({list,cutoff=null}) {
   }
   throw Error("GitHub history pagination bound exceeded");
 }
-export async function indexedHistory({kind,list,project,client=null,now=Date.now,report=reportDefault}) {
+export async function indexedHistory({kind,list,project,accept=()=>true,client=null,now=Date.now,report=reportDefault}) {
   const started=now();let snapshot=null;
   if(client)try{snapshot=await readSnapshot(client,kind,started);}catch(error){report("D1 "+kind+" cache miss: "+error.message);}
+  if(snapshot && !snapshot.rows.every(accept))snapshot=null;
   const full=!snapshot;
   // Always consult GitHub. Never fall back to stale history on upstream errors.
   const raw=await scanHistory({list,cutoff:full?null:Math.max(0,snapshot.head.since-OVERLAP_MS)});
