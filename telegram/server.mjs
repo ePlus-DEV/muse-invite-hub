@@ -256,7 +256,7 @@ export function createTelegramApp({
       });
       const response=await notificationResponse(request,{
         secret:notifySecret,state:notifyState,
-        catalog:async()=> (await import("./github.mjs")).publishedCatalog(),
+        catalog:async()=> (await import("./github.mjs")).rawPublishedCatalog(),
         ...notificationTransport(call),
         logger:msg=>console.error(msg)
       });

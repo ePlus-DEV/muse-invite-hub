@@ -245,7 +245,7 @@ export async function handleWebhookRequest(request, env, deps = {}) {
     return notificationResponse(request,{
       secret:env.TELEGRAM_NOTIFY_SECRET,
       state:makeWorkerNotifyState(botStateStore(env)),
-      catalog:async()=> (await import("./github.mjs")).publishedCatalog(),
+      catalog:async()=> (await import("./github.mjs")).rawPublishedCatalog(),
       ...notificationTransport(notifyCall),
       logger:msg=>console.error(msg)
     });

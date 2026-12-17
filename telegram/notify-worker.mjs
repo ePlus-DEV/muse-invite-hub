@@ -1,5 +1,5 @@
 import { isNotificationKey } from "./notifications.mjs";
-/* D1 delivery markers. Retries after a failed marker write can repeat delivery. */
+/* One lease per chat covers both sends and edits across overlapping Pages runs. */
 export function makeWorkerNotifyState(store) {
   const marker = (id,code) => "notify:sent:"+id+":"+code;
   return {
@@ -9,18 +9,22 @@ export function makeWorkerNotifyState(store) {
     async saveSnapshot(sha,keys) {
       await store.put("notify:snapshot:"+sha,JSON.stringify(keys),{expirationTtl:3600});
     },
-    async loadSnapshot(sha) {
+    async loadSnapshot(sha,cursor) {
+      if(!/^profile:[1-9]\d{0,17}$/.test(cursor))throw Error("Invalid notification cursor");
       const value=await store.get("notify:snapshot:"+sha);
       if(!value)throw Error("Notification snapshot expired");
       return JSON.parse(value);
     },
+    acquireDelivery:id=>store.acquireLease("notify:lease:"+id,60000),
+    releaseDelivery:lease=>store.releaseLease(lease),
     async pendingCodes(id,codes) {
       const seen = await store.existingKeys(codes.map(code=>marker(id,code)));
       return codes.filter(code=>!seen.has(marker(id,code)));
     },
-    async markDelivered(id,codes) {
+    async markDelivered(id,codes,digest,lease) {
       if (!codes.every(isNotificationKey)) throw Error("Invalid delivery marker");
-      await store.markDelivered(codes.map(code=>marker(id,code)));
+      if(!Number.isSafeInteger(digest.messageId)||digest.messageId<=0)throw Error("Invalid Telegram message ID");
+      await store.markDelivered(lease,codes.map(code=>marker(id,code)),"notify:digest:"+id,digest);
     },
     async getBaseline(){
       const value=await store.get("notify:baseline");
@@ -32,7 +36,7 @@ export function makeWorkerNotifyState(store) {
       const profiles=[];
       for(const item of page.keys) {
         const id=item.name.slice("profile:".length);
-        if(!/^\d{1,18}$/.test(id)||!Number.isSafeInteger(Number(id)))continue;
+        if(!/^[1-9]\d{0,17}$/.test(id)||!Number.isSafeInteger(Number(id)))continue;
         const raw=await store.get(item.name);
         if(!raw)continue;
         profiles.push({chatId:Number(id),profile:JSON.parse(raw)});
