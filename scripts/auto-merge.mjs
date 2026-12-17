@@ -407,9 +407,9 @@ export function staleSyncDecision({behindBy, reuseAcrossBase=false,
   return "manual";
 }
 
-// Preserve Pages' 750-request floor plus a cushion. A non-core endpoint
+// Preserve Pages' 200-request floor plus a cushion. A non-core endpoint
 // must never overwrite the core budget with its unrelated quota headers.
-export const MERGE_CORE_RESERVE = 800;
+export const MERGE_CORE_RESERVE = 250;
 export function mergeCoreRemaining(previous, headers = {}) {
   const resource = headers["x-ratelimit-resource"];
   const value = headers["x-ratelimit-remaining"];

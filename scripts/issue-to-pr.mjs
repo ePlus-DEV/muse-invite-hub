@@ -857,13 +857,16 @@ async function api(method,path,token,payload,allow404=false) {
   return response.json();
 }
 async function comment(issue,token,body) {
-  const messages=await api("GET","issues/"+issue.number+"/comments?per_page=100",token);
+  const messages=issue.comments===0 ? [] :
+    await api("GET","issues/"+issue.number+"/comments?per_page=100",token);
   // Only edit comments owned by the current authenticated eplus-bot.
   // It cannot PATCH legacy github-actions[bot] comments (GitHub HTTP 403).
   const previous=messages.find(entry=>entry.user?.login==="eplus-bot"&&
     entry.body?.includes(MARKER));
-  const text=MARKER+"\n"+body;
+  const checked=issue.updated_at ? "\n<!-- muse-checked:"+issue.updated_at+" -->" : "";
+  const text=MARKER+"\n"+body+checked;
   if(previous){
+    if(previous.body===text)return;
     await api("PATCH","issues/comments/"+previous.id,token,{body:text});
   } else {
     await api("POST","issues/"+issue.number+"/comments",token,{body:text});
@@ -874,9 +877,12 @@ function getCatalog(sha) {
   if (!catalogSnapshots.has(sha))catalogSnapshots.set(sha,loadProposalCatalog(sha));
   return structuredClone(catalogSnapshots.get(sha));
 }
-async function openBotPrs(token){
+async function openBotPrs(token, cache=null){
+  if(cache?.openPrs)return cache.openPrs;
   const result=await api("GET","pulls?state=open&per_page=100",token);
-  return result.filter(pr=>pr.head?.repo?.full_name===REPO);
+  const filtered=result.filter(pr=>pr.head?.repo?.full_name===REPO);
+  if(cache)cache.openPrs=filtered;
+  return filtered;
 }
 // Never close a new Issue merely because a 6-character token appeared in it.
 // The trusted planner must first establish a valid, fully submitted invite,
@@ -984,23 +990,29 @@ export function earlierRepeatedInvite(issue,issues,codes){
   return issues.filter(other=>Number.isSafeInteger(other?.number)&&other.number<issue.number&&
     isRepeatedPendingInvite(issue,other,codes)).sort((a,b)=>a.number-b.number)[0]||null;
 }
-export async function resolveRepeatBeforeProposal(issue,codes,token,earlierIssue){
+export async function resolveRepeatBeforeProposal(issue,codes,token,earlierIssue,openIssues=null){
   if(!isShareCodeIssue(issue)||!hasRequiredInviteConfirmations(issue.body))return null;
   // D1 is a lookup hint, never evidence for closing an Issue.
   let original=null;
   if(earlierIssue){
     try {
-      const hinted=await api("GET","issues/"+earlierIssue,token,undefined,true);
+      const hinted=Array.isArray(openIssues)
+        ? (openIssues.find(other=>other?.number===earlierIssue) || await api("GET","issues/"+earlierIssue,token,undefined,true))
+        : await api("GET","issues/"+earlierIssue,token,undefined,true);
       if(hinted?.number===earlierIssue&&isRepeatedPendingInvite(issue,hinted,codes))original=hinted;
     } catch(error) {
       if(!error.message.includes("returned HTTP 410:"))throw error;
     }
   }
-  for(let page=1;!original&&page<=5;page++){
-    const batch=await api("GET","issues?state=open&sort=created&direction=asc&per_page=100&page="+page,token);
-    const match=earlierRepeatedInvite(issue,batch,codes);
-    if(match){original=match;break;}
-    if(batch.length<100)break;
+  if(!original && Array.isArray(openIssues)){
+    original=earlierRepeatedInvite(issue,openIssues,codes);
+  }else{
+    for(let page=1;!original&&page<=5;page++){
+      const batch=await api("GET","issues?state=open&sort=created&direction=asc&per_page=100&page="+page,token);
+      const match=earlierRepeatedInvite(issue,batch,codes);
+      if(match){original=match;break;}
+      if(batch.length<100)break;
+    }
   }
   if(!original)return null;
   const [latest,root,comments]=await Promise.all([
@@ -1040,10 +1052,10 @@ export function existingInviteForReview(issue,catalog) {
   return codes.some(code=>catalog.some(item=>item.code===code&&originalIssueNumber(item)!==issue.number));
 }
 
-async function propose(issue,token) {
+async function propose(issue,token,{openIssues=null,cache=null}={}) {
   if(issue.state!=="open" || issue.pull_request) return {outcome:"skipped",reason:"Issue not open."};
-  const ref=await api("GET","git/ref/heads/main",token);
-  const mainSHA=ref.object.sha;
+  const mainSHA=cache?.mainSHA || (await api("GET","git/ref/heads/main",token)).object.sha;
+  if(cache)cache.mainSHA=mainSHA;
   const committed=getCatalog(mainSHA);
   const roots=JSON.parse(execFileSync("git",["show",mainSHA+":data/code-issues.json"],{encoding:"utf8"}));
   const catalog=withCanonicalIssueRefs(committed,roots);
@@ -1068,11 +1080,11 @@ async function propose(issue,token) {
     try { registry=await inspectProposal(codes,issue.number); }
     catch { throw Error("Invite registry unavailable or busy"); }
   }
-  const prs=await openBotPrs(token);
+  const prs=await openBotPrs(token,cache);
   const matching=prs.find(pr=>pr.head.ref===proposed.branch);
   if(matching)return {outcome:"already-open",url:matching.html_url,code:codesLabel};
   if(proposed.kind==="invite"){
-    const repeated=await resolveRepeatBeforeProposal(issue,codes,token,registry?.earlierIssue);
+    const repeated=await resolveRepeatBeforeProposal(issue,codes,token,registry?.earlierIssue,openIssues);
     if(repeated)return repeated;
   }
   for (const pr of prs.filter(pr=>pr.head.ref.startsWith("auto/"))) {
@@ -1219,6 +1231,7 @@ async function propose(issue,token) {
       title,head:proposed.branch,base:"main",body,draft:!autoPublish,
       maintainer_can_modify:true
     });
+    if(cache?.openPrs)cache.openPrs.push(pr);
   } catch(error){
     if(/HTTP 403/.test(error.message)){
       await comment(issue,token,"⚠️ A dedicated branch was prepared for **"+proposed.code+
@@ -1257,23 +1270,25 @@ async function propose(issue,token) {
   return {outcome:"created",url:pr.html_url,number:pr.number,code:codesLabel};
 }
 export async function runIssueAutomation({
-  number, token=process.env.GH_TOKEN, repository=process.env.GITHUB_REPOSITORY
+  number, token=process.env.GH_TOKEN, repository=process.env.GITHUB_REPOSITORY,
+  issue:preloadedIssue=null, openIssues=null, cache=null
 }={}) {
   if(repository!==REPO)throw Error("Unexpected repository; refusing write actions.");
   if(!token)throw Error("Missing GitHub Actions token.");
   if(!Number.isSafeInteger(number)||number<=0)throw Error("Missing valid Issue number.");
-  const issue=await api("GET","issues/"+number,token);
+  const issue=preloadedIssue && preloadedIssue.number===number ? preloadedIssue : await api("GET","issues/"+number,token);
   try{
-    const result=await propose(issue,token);
-    console.log(JSON.stringify(result));
-    if(!result.guidanceSent&&(result.outcome==="needs-review"||result.outcome==="duplicate")){
+    const planned=await propose(issue,token,{openIssues,cache});
+    console.log(JSON.stringify(planned));
+    const result=(planned.outcome==="already-published"||planned.outcome==="already-listed")
+      ? await resolveListedInvite(issue,planned,token) : planned;
+    if(result!==planned)console.log("Resolved existing invite Issue: "+JSON.stringify(result));
+    if(!result.guidanceSent && ["needs-review","duplicate","maintainer-review"].includes(result.outcome)){
       await comment(issue,token,"No automatic Draft PR was created for this Issue: "+
         result.reason+". A maintainer can review the report manually. No change has been published.");
     }
-    if(result.outcome==="already-published"||result.outcome==="already-listed"){
-      const resolved=await resolveListedInvite(issue,result,token);
-      console.log("Resolved existing invite Issue: "+JSON.stringify(resolved));
-      return resolved;
+    if(planned.outcome==="already-published"||planned.outcome==="already-listed"){
+      return result;
     }
     if(result.outcome==="already-open"){
       await comment(issue,token,"A [PR]("+result.url+") already exists for this Issue. "+

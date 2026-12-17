@@ -215,3 +215,15 @@ test("D1 conflicts re-enter FIFO without waiting for an Issue edit",()=>{
   assert.equal(stuckReason(inviteIssue(),[botComment(body,NOW-HOUR)],NOW),"publication-retry");
   assert.equal(stuckReason(inviteIssue(),[botComment(body,NOW-1000)],NOW),null);
 });
+test("reconcile shares loaded openIssues and cache with run callback",async()=>{
+  let received=null;
+  const first=inviteIssue({number:10,comments:0});
+  await reconcileStuckIssues({
+    repository:"ePlus-DEV/muse-invite-hub",token:"test",now:NOW,
+    listOpenIssues:async()=>[first],
+    run:async args=>{received=args;}
+  });
+  assert.equal(received.issue.number,10);
+  assert.equal(received.openIssues.length,1);
+  assert.equal(typeof received.cache,"object");
+});

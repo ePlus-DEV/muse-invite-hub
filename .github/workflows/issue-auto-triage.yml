@@ -44,7 +44,7 @@ jobs:
             } else {
               // Catch issues opened by repository GITHUB_TOKEN automation;
               // restrict reconciliation to recent submissions.
-              const cutoff = Date.now() - 48 * 60 * 60 * 1000;
+              const cutoff = Date.now() - 4 * 60 * 60 * 1000;
               issues = [];
               // Iterate across pages instead of silently dropping Issues
               // when more than 100 PRs/Issues were created in 48 hours.

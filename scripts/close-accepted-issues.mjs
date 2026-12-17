@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { loadDeployedAncestry } from "./deployed-ancestry.mjs";
 import { fileURLToPath } from "node:url";
@@ -158,9 +159,33 @@ export async function reviewQueue(api, classify) {
   return [...queue.values()].sort((a,b) => Date.parse(b.pr.merged_at) - Date.parse(a.pr.merged_at));
 }
 
+const DIFF_STATUS = new Map([["A","added"],["M","modified"],["D","removed"]]);
+export function gitPullFiles(mergeSha) {
+  if (!SHA.test(mergeSha || "")) return null;
+  try {
+    const out = execFileSync("git", [
+      "diff-tree","--root","--no-commit-id","--name-status","-z","-r","-m","--first-parent","--no-renames",mergeSha
+    ], { encoding:"utf8", maxBuffer:4*1024*1024, timeout:15000, stdio:["ignore","pipe","pipe"] });
+    const parts = out.split("\0").filter(Boolean);
+    const files = [];
+    for (let i = 0; i + 1 < parts.length; i += 2) {
+      files.push({ status: DIFF_STATUS.get(parts[i][0]) || "changed", filename: parts[i + 1] });
+    }
+    return files;
+  } catch { return null; }
+}
+export function gitCommittedFile(mergeSha, filePath) {
+  if (!SHA.test(mergeSha || "") || typeof filePath !== "string" || !filePath || filePath.startsWith("-")) return null;
+  try {
+    return execFileSync("git", ["show", mergeSha + ":" + filePath], {
+      encoding:"utf8", maxBuffer:512*1024, timeout:10000, stdio:["ignore","pipe","pipe"]
+    });
+  } catch { return null; }
+}
+
 // A reviewed duplicate may have been removed in a later cleanup commit.
 // Verify both historical and canonical ownership before acknowledging it.
-async function duplicateSource(api, candidate, issue, files, record, mapping) {
+async function duplicateSource(api, candidate, issue, files, record, mapping, readCommittedFile) {
   const {issueNumber,code,mergeSha,kind} = candidate;
   const original = originalIssueNumber(record);
   const owner = issue.user?.id;
@@ -173,17 +198,21 @@ async function duplicateSource(api, candidate, issue, files, record, mapping) {
   const canonical = await api("GET","issues/" + original);
   if (canonical.pull_request || canonical.state !== "closed" || canonical.state_reason !== "completed" ||
       canonical.user?.id !== owner || !issueCodes(canonical).includes(code)) return null;
-  const file = await api("GET","contents/" + files[0].filename + "?ref=" + mergeSha);
-  if (file.encoding !== "base64") return null;
+  let rawAdded = readCommittedFile ? readCommittedFile(mergeSha, files[0].filename) : null;
+  if (rawAdded === null) {
+    const file = await api("GET","contents/" + files[0].filename + "?ref=" + mergeSha);
+    if (file.encoding !== "base64") return null;
+    rawAdded = Buffer.from(file.content,"base64").toString("utf8");
+  }
   let added;
-  try { added = JSON.parse(Buffer.from(file.content,"base64").toString("utf8")); }
+  try { added = JSON.parse(rawAdded); }
   catch { return null; }
   return added?.id === id && added.code === code && added.submittedById === owner &&
     added.feedbackIssueNumber === issueNumber ? original : null;
 }
 
 export async function closeAcceptedIssues({
-  token, deployedSha, repository=REPO, request=fetch, catalog, mapping, containsMerge, openIssueNumbers, candidates, onPending, onFailure
+  token, deployedSha, repository=REPO, request=fetch, catalog, mapping, containsMerge, openIssueNumbers, candidates, readPullFiles=null, readCommittedFile=null, verifyClosedPR=null, onPending, onFailure, onClosedTelegramVerified
 } = {}) {
   if (repository !== REPO || !token || !SHA.test(deployedSha || "")) {
     throw Error("Expected trusted repo, GitHub token and exact deployed main SHA.");
@@ -287,7 +316,8 @@ export async function closeAcceptedIssues({
           if (!canonicalClosed) { defer("canonical issue not completed"); continue; }
         }
       }
-      const files = await api("GET","pulls/" + prNumber + "/files?per_page=100");
+      const files = (containsMerge && readPullFiles ? readPullFiles(mergeSha, prNumber) : null) ??
+        await api("GET","pulls/" + prNumber + "/files?per_page=100");
       const selected=codes.map(value=>records.find(item=>item.code===value));
       const recordFiles=selected.map(item=>item?.id?recordPath(item):null);
       // Each batch changes precisely one independent JSON record per code.
@@ -299,7 +329,7 @@ export async function closeAcceptedIssues({
       const migration = codes.length===1 && prNumber===95 && recordFiles[0] &&
         files.some(file=>file.filename===recordFiles[0]);
       const duplicate = ordinary || batch || migration || !selected[0] ? null :
-        await duplicateSource(api,candidate,issue,files,selected[0],mapping);
+        await duplicateSource(api,candidate,issue,files,selected[0],mapping,containsMerge ? readCommittedFile : null);
       if (selected.some(item=>!item) || !(ordinary || batch || migration || duplicate)) {
         defer("reviewed files or canonical ownership mismatch"); continue;
       }
@@ -309,14 +339,31 @@ export async function closeAcceptedIssues({
         const comparison = await api("GET","compare/" + mergeSha + "..." + deployedSha);
         if (!["identical","ahead"].includes(comparison.status)) { defer("merge not deployed"); continue; }
       }
+      // Order matters: post the accepted detail link, THEN close the Issue.
+      // For already-closed Telegram backfill checks, check comments first so
+      // completed records skip live HTTP polling; still confirm live before posting.
+      let flags = closedTelegram ? await issueCommentFlags(api,issueNumber) : null;
+      if (closedTelegram && flags.feedbackReopened) { summary.skipped++; continue; }
+      if (closedTelegram && flags.accepted) {
+        onClosedTelegramVerified?.(prNumber);
+        seen.add(issueNumber);
+        summary.skipped++;
+        continue;
+      }
+      if (closedTelegram && verifyClosedPR) {
+        const livePr = await verifyClosedPR(prNumber);
+        const verifiedCandidate = acceptedCandidate(livePr);
+        if (!verifiedCandidate || JSON.stringify(verifiedCandidate) !== JSON.stringify(candidate)) {
+          defer("reviewed PR state mismatch"); continue;
+        }
+      }
       let allLive=true;
       for (const value of codes) {
         if (!await liveDetailReady(request, value)) { allLive=false; break; }
       }
       if (!allLive) { defer("detail page not live"); continue; }
 
-      // Order matters: post the accepted detail link, THEN close the Issue.
-      const flags = await issueCommentFlags(api,issueNumber);
+      flags ??= await issueCommentFlags(api,issueNumber);
       // Once a user has reported on a closed canonical Issue, do not let the
       // historical acceptance PR close it again on every production deploy.
       if (flags.feedbackReopened) { summary.skipped++; continue; }
@@ -330,6 +377,7 @@ export async function closeAcceptedIssues({
         summary.notified++;
       }
       if (closedTelegram) {
+        onClosedTelegramVerified?.(prNumber);
         seen.add(issueNumber);
         // Keep the original completed state intact; do not reopen or
         // generate another comment on the next successful deployment.
@@ -359,6 +407,7 @@ export async function closeAcceptedIssues({
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const deployedMap=JSON.parse(readFileSync("_site/data/code-issues.json","utf8"));
+    const hasAncestryFile = Boolean(process.env.DEPLOYED_ANCESTRY_FILE);
     await closeAcceptedIssues({
       token:process.env.GH_TOKEN,
       deployedSha:process.env.DEPLOYED_SHA,
@@ -366,6 +415,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       mapping:deployedMap,
       catalog:readCatalog().filter(item => Object.hasOwn(deployedMap,item.code)),
       containsMerge:loadDeployedAncestry(process.env.DEPLOYED_ANCESTRY_FILE,process.env.DEPLOYED_SHA),
+      readPullFiles:hasAncestryFile?gitPullFiles:null,
+      readCommittedFile:hasAncestryFile?gitCommittedFile:null,
       openIssueNumbers:await listOpenIssueNumbers(githubApi(fetch,process.env.GH_TOKEN))
     });
   } catch (error) {

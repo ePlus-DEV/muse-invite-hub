@@ -71,6 +71,22 @@ test("collector uses the latest observed successful deployment for the exact pub
   assert.equal(result.codes.ABC123.reviewedAt,"2026-12-14T01:25:00.000Z");
   assert.equal(calls.some(p=>p.includes("/deployments/2/")),false);
 });
+test("collector skips deployments, closed pulls and review lookups when previous lifecycle already covers current records",async()=>{
+  const getPublic=async p=>{
+    if(p.includes("manifest.json"))return {production_head:head};
+    if(p==="/data/invites.json")return [item];
+    if(p==="/data/invite-lifecycle.json")return {
+      source:LIFECYCLE_SOURCE,production_head:head,
+      codes:{ABC123:{id:item.id,addedCommit:sha,mergedAt:added,prNumber:202,reviewedAt:"2026-12-14T01:25:00.000Z",publishedAt:"2026-12-14T02:40:00.000Z"}}
+    };
+    return null;
+  };
+  const calls=[];
+  const result=await collectLifecycle({items:[item],issues:[origin],history,productionHead:head,legacyIds:new Set(),getPublic,api:async p=>{calls.push(p);return [];}});
+  assert.deepEqual(calls,[]);
+  assert.equal(result.codes.ABC123.publishedAt,"2026-12-14T02:40:00.000Z");
+  assert.equal(result.codes.ABC123.reviewedAt,"2026-12-14T01:25:00.000Z");
+});
 test("relative times have honest fallbacks and use full local timestamp for hover",()=>{
   const now=Date.parse("2026-12-14T02:00:00Z");
   assert.equal(features.lifecycleTime("2026-12-14T01:59:50Z",now).text,"Just now");

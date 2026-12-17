@@ -6,10 +6,10 @@ import { setTimeout as wait } from "node:timers/promises";
 import { readCatalog } from "./catalog.mjs";
 import { loadDeployedAncestry } from "./deployed-ancestry.mjs";
 import {
-  acceptedCandidate, closeAcceptedIssues, githubApi, listOpenIssueNumbers, reviewQueue
+  acceptedCandidate, closeAcceptedIssues, githubApi, gitPullFiles, gitCommittedFile, listOpenIssueNumbers, reviewQueue
 } from "./close-accepted-issues.mjs";
 import { commentCountCandidate, closePublishedCommentCounts } from "./close-published-comment-counts.mjs";
-import { indexedHistory, makeIndexClient, projectPR } from "./d1-github-index.mjs";
+import { indexedHistory, makeIndexClient, projectPR, writeSnapshot } from "./d1-github-index.mjs";
 
 const repo = "ePlus-DEV/muse-invite-hub";
 
@@ -27,13 +27,19 @@ export async function liveMapping(hash, request = fetch) {
 // open Issues, source comments, delivery markers and live pages on each pass.
 export async function reconcilePublished({
   api, snapshot, containsMerge, token, deployedSha, catalog, request = fetch,
-  sleep = wait, report = console.log, indexClient = null
+  sleep = wait, report = console.log, indexClient = null,
+  readPullFiles = null, readCommittedFile = null, coldTelegramLimit = 40
 }) {
   let open = await listOpenIssueNumbers(api);
   if (!open.size) return report("No open Issues to reconcile.");
   const classify=pr=>acceptedCandidate(pr) ?? commentCountCandidate(pr);
+  let d1Snapshot = null;
   const queue = indexClient ? (await indexedHistory({
-    kind:"closed-prs",client:indexClient,project:pr=>projectPR(pr,classify),report,
+    kind:"closed-prs",client:indexClient,project:pr=>projectPR(pr,classify),
+    preserve:(next,prev)=>prev?.telegramVerified===true && prev.merge_commit_sha===next.merge_commit_sha
+      ? {...next,telegramVerified:true} : next,
+    onSnapshot:snap=>{d1Snapshot=snap;},
+    report,
     list:(page,delta)=>api("GET","pulls?state=closed&sort="+
       (delta?"updated&direction=desc":"created&direction=asc")+"&per_page=100&page="+page)
   })).map(pr=>({pr,candidate:classify(pr)})).filter(row=>row.candidate)
@@ -50,10 +56,19 @@ export async function reconcilePublished({
       open = await listOpenIssueNumbers(api);
     }
     const pending = new Set();
-    const selected = groups.map(([label,run,rows]) => [label,run,rows.filter(({candidate:c}) =>
-      containsMerge(c.mergeSha,deployedSha) &&
-      (targets ? targets.has(c.issueNumber) && open.has(c.issueNumber) :
-        open.has(c.issueNumber) || c.telegram))]);
+    let coldTelegramChecked = 0;
+    const selected = groups.map(([label,run,rows]) => [label,run,rows.filter(row => {
+      const c = row.candidate;
+      if (!containsMerge(c.mergeSha,deployedSha)) return false;
+      if (targets) return targets.has(c.issueNumber) && open.has(c.issueNumber);
+      if (open.has(c.issueNumber)) return true;
+      if (label === "Contributions" && c.telegram && !row.pr?.telegramVerified &&
+          coldTelegramChecked < coldTelegramLimit) {
+        coldTelegramChecked++;
+        return true;
+      }
+      return false;
+    })]);
     if (!selected.some(([, , rows]) => rows.length)) return report("No remaining eligible Issues.");
     let mapping;
     try { mapping = await snapshot(); }
@@ -70,14 +85,15 @@ export async function reconcilePublished({
       continue;
     }
     const failures = [];
+    const verifiedClosedPrs = new Set();
     for (const [label,run,candidates] of selected) {
       if (!candidates.length) continue;
       try {
-        // Cached PRs identify candidates only. Re-fetch the exact live PR before
-        // any acceptance/closure; all existing source/ancestry/map checks remain.
+        // Cached PRs identify candidates only. Re-fetch live PRs for open
+        // Issues upfront; closed Telegram backfill re-validates only on write.
         const verified=[];
         for(const row of candidates){
-          if(!indexClient){verified.push(row);continue;}
+          if(!indexClient || !open.has(row.candidate.issueNumber)){verified.push(row);continue;}
           const pr=await api("GET","pulls/"+row.pr.number);
           const candidate=classify(pr);
           if(candidate&&JSON.stringify(candidate)===JSON.stringify(row.candidate))
@@ -88,7 +104,10 @@ export async function reconcilePublished({
         const result = await run({
           repository:repo, token, deployedSha, request, mapping, containsMerge, candidates:verified,
           catalog:catalog.filter(record=>Object.hasOwn(mapping,record.code)),
-          openIssueNumbers:open, onPending:number=>pending.add(number),
+          openIssueNumbers:open, readPullFiles, readCommittedFile,
+          verifyClosedPR:indexClient ? prNumber => api("GET","pulls/"+prNumber) : null,
+          onClosedTelegramVerified:prNumber => verifiedClosedPrs.add(prNumber),
+          onPending:number=>pending.add(number),
           onFailure:(number,error)=>{
             if (pass === 1 && open.has(number)) pending.add(number);
             else failures.push(error);
@@ -99,6 +118,23 @@ export async function reconcilePublished({
       } catch (error) {
         if (/HTTP (401|403|429)$/.test(error.message)) throw error;
         failures.push(error);
+      }
+    }
+    if (pass === 1 && indexClient && d1Snapshot && verifiedClosedPrs.size) {
+      let changed = false;
+      const updated = d1Snapshot.rows.map(row => {
+        if (verifiedClosedPrs.has(row.number) && row.telegramVerified !== true) {
+          changed = true;
+          return {...row,telegramVerified:true};
+        }
+        return row;
+      });
+      if (changed) {
+        try {
+          await writeSnapshot(indexClient,"closed-prs",updated,d1Snapshot.since,d1Snapshot.fullAt);
+        } catch (error) {
+          report("D1 closed-prs backfill cache write deferred: " + error.message);
+        }
       }
     }
     if (failures.length) throw failures[0];
@@ -118,6 +154,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     api:githubApi(fetch,token), token, deployedSha, catalog:readCatalog(),
     indexClient:makeIndexClient({endpoint:process.env.TELEGRAM_NOTIFY_URL,secret:process.env.TELEGRAM_NOTIFY_SECRET}),
     containsMerge:loadDeployedAncestry(path,deployedSha), snapshot:()=>liveMapping(hash),
+    readPullFiles:path?gitPullFiles:null,
+    readCommittedFile:path?gitCommittedFile:null,
     report:line=>{
       console.log(line);
       if (GITHUB_STEP_SUMMARY) appendFileSync(GITHUB_STEP_SUMMARY,"- " + line + "\n");

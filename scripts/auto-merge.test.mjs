@@ -832,9 +832,9 @@ test("only merge decisions and ready Pages deployments hold their respective loc
 
 
 test("merge core budget ignores unrelated API resources and distinguishes throttling",()=>{
-  assert.equal(MERGE_CORE_RESERVE,800);
-  assert.equal(hasMergeApiReserve(801,MERGE_CORE_RESERVE),true);
-  assert.equal(hasMergeApiReserve(800,MERGE_CORE_RESERVE),false);
+  assert.equal(MERGE_CORE_RESERVE,250);
+  assert.equal(hasMergeApiReserve(251,MERGE_CORE_RESERVE),true);
+  assert.equal(hasMergeApiReserve(250,MERGE_CORE_RESERVE),false);
   assert.equal(mergeCoreRemaining(1200,{"x-ratelimit-resource":"search","x-ratelimit-remaining":"0"}),1200);
   assert.equal(mergeCoreRemaining(1200,{"x-ratelimit-resource":"core","x-ratelimit-remaining":"799"}),799);
   assert.equal(mergeCoreRemaining(1200,{"x-ratelimit-remaining":""}),1200);

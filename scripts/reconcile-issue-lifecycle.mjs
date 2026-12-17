@@ -321,12 +321,23 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
   } catch { console.warn("::warning::Invite registry unavailable. Skipping lifecycle sync."); }
   const issues=(await pages(api,"issues?state=open&sort=created&direction=asc")).filter(i=>!i.pull_request);
   let prs=await pages(api,"pulls?state=open");
+  let prsFetchedAt=Date.now();
+  let prCacheDirty=false;
+  const refreshOpenPrs=async(force=false)=>{
+    if(force || prCacheDirty || Date.now()-prsFetchedAt>=5000){
+      prs=await pages(api,"pulls?state=open");
+      prsFetchedAt=Date.now();
+      prCacheDirty=false;
+    }
+    return prs;
+  };
   if(registry&&await mainUnchanged())try {
     const changed=await reconcileRegistry({...registry,issues,prs,catalog,plan:planIssueChange});
     console.log("Reconciled invite registry rows: "+changed);
   } catch { console.warn("::warning::Invite registry changed or unavailable. Retry on next lifecycle run."); }
   const summary={scanned:0,actions:0,closures:0,recoveries:0,reasons:{},failed:0};
   const retryPrefix="<!-- muse-lifecycle-retry:v1:";
+  const catalogCodes=new Set(catalog.map(item=>item.code));
   // Process closures and contributor reminders first. Expensive proposal
   // recovery is deferred so a failed PR cannot strand later completed Issues.
   const queue=issues.map(issue=>({issue,recovery:false}));
@@ -334,6 +345,16 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
     const {issue,recovery}=task;
     if(!recovery)summary.scanned++;
     try{
+      if(closureOnly && !recovery){
+        const codes=issueCodes(issue);
+        const maybeCanonical=codes.length>0 && codes.every(code=>originalIssueNumber(catalog.find(x=>x.code===code))===issue.number);
+        const maybeSingleCatalog=isShareCodeIssue(issue) && codes.length===1 && catalogCodes.has(codes[0]);
+        const maybeWithdrawal=Boolean(reviewedWithdrawal(issue,catalog,live));
+        if(!maybeCanonical && !maybeSingleCatalog && !maybeWithdrawal){
+          summary.reasons.skip=(summary.reasons.skip||0)+1;
+          continue;
+        }
+      }
       const comments=issue.comments===0?[]:await pages(api,"issues/"+issue.number+"/comments");
       const decision=classifyIssue({issue,comments,prs,catalog,live,now,loadLedger:readReviewedFeedback,ledgerPublished});
       let kind=decision.kind;
@@ -362,23 +383,25 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
       if(dryRun)continue;
       // Read both the latest Issue and all comments immediately before mutation.
       const latest=await api("GET","issues/"+issue.number);
-      const freshComments=await pages(api,"issues/"+issue.number+"/comments");
-      prs=await pages(api,"pulls?state=open");
+      const freshComments=latest.comments===0&&issue.comments===0?[]:await pages(api,"issues/"+issue.number+"/comments");
+      const currentPrs=await refreshOpenPrs(closing);
       if(latest.state!=="open"||latest.locked||latest.updated_at!==issue.updated_at||
-        fingerprint(latest,freshComments)!==fingerprint(issue,comments)||prs.some(pr=>relevantPR(latest,pr)))continue;
+        fingerprint(latest,freshComments)!==fingerprint(issue,comments)||currentPrs.some(pr=>relevantPR(latest,pr)))continue;
       if(wait){
         const fresh=waitDecision(latest,freshComments,now);
         if(fresh.kind!==kind||fresh.notice?.id!==wait.notice?.id)continue;
       }
       if(kind==="recover-comment"){
         const result=await proposeCommentDraft({repository,token,issueNumber:issue.number,commentId:decision.commentId});
+        if(result.outcome==="created")prCacheDirty=true;
         console.log("Feedback recovery #"+issue.number+": "+JSON.stringify({outcome:result.outcome,reason:result.reason}));
         if(result.outcome==="needs-review"&&/previous proposal branch|already changes this code/i.test(result.reason||"")){
           await api("POST","issues/"+issue.number+"/comments",{body:retryMarker+"\n⚠️ **Maintainer review required.** The feedback could not be recovered because a prior proposal branch or another review overlaps this code. No report was overwritten. The queue will retry after six hours or after new contributor activity."});
         }
       } else if(kind==="recover-issue"){
         if(!proposalToken)throw Error("EPLUS_BOT_TOKEN is required for original Issue proposal recovery");
-        const result=await runIssueAutomation({repository,token:proposalToken,number:issue.number});
+        const result=await runIssueAutomation({repository,token:proposalToken,number:issue.number,issue:latest});
+        if(result.outcome==="created")prCacheDirty=true;
         if(result.outcome==="needs-review"&&/older automation branch|already changes/i.test(result.reason||""))await api("POST","issues/"+issue.number+"/comments",{body:retryMarker+"\n⚠️ **Maintainer review required.** A prior branch or proposal needs reconciliation. No catalog data changed. Automatic retries are paused for six hours."});
       } else if(kind==="remind"){
         const body=MARK+wait.key+" -->\n"+
@@ -426,8 +449,8 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
         }
         // Recheck for human input or an open PR after the acknowledgement.
         const last=await api("GET","issues/"+issue.number);
-        const lastComments=await pages(api,"issues/"+issue.number+"/comments");
-        const lastPrs=await pages(api,"pulls?state=open");
+        const lastComments=last.comments===0&&freshComments.length===0?[]:await pages(api,"issues/"+issue.number+"/comments");
+        const lastPrs=await refreshOpenPrs(closing);
         if(last.state==="open"&&!last.locked&&!last.labels?.some(l=>["do-not-close","keep-open","pinned"].includes(l.name))&&await mainUnchanged()&&fingerprint(last,lastComments)===fingerprint(issue,comments)&&
           !lastPrs.some(pr=>relevantPR(last,pr)))await api("PATCH","issues/"+issue.number,{state:"closed",state_reason:["complete","withdrawal"].includes(kind)?"completed":"not_planned"});
       }
