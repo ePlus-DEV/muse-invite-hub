@@ -164,6 +164,7 @@ jobs:
           test -s _site/assets/social-preview.png
           test -s _site/pr-preview/manifest.json
           test -s _site/sitemap.xml
+          node scripts/verify-pages-sitemap.mjs
           grep -Fq 'rel="canonical" href="https://muse.eplus.dev/"' _site/index.html
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
@@ -172,16 +173,6 @@ jobs:
           if (Object.keys(issueMap).length !== entries.length ||
               entries.some(item => !Number.isSafeInteger(issueMap[item.code]) || issueMap[item.code] <= 0)) {
             throw Error('Every published invite code must link to a canonical GitHub Issue');
-          }
-          const expectedUrls = [
-            'https://muse.eplus.dev/',
-            'https://muse.eplus.dev/countries/',
-            ...entries.map(({code}) => 'https://muse.eplus.dev/codes/' + code + '/')
-          ];
-          const sitemap = fs.readFileSync('_site/sitemap.xml', 'utf8');
-          const actualUrls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match => match[1]);
-          if (JSON.stringify(actualUrls) !== JSON.stringify(expectedUrls)) {
-            throw Error('Production sitemap must include Home, Country map and every published code exactly once');
           }
           const countryPage = fs.readFileSync('_site/countries/index.html','utf8');
           if(!countryPage.includes('rel="canonical" href="https://muse.eplus.dev/countries/"') ||
