@@ -4,8 +4,8 @@
 import { formatCodeStatus } from "./bot.mjs";
 import { mutateProfile } from "./profiles.mjs";
 import { tr } from "./i18n.mjs";
+import { SITE, codeUrl, escapeHtml, formatResourceLink } from "./html.mjs";
 
-const SITE="https://muse.eplus.dev";
 const ISSUE=/^https:\/\/github\.com\/ePlus-DEV\/muse-invite-hub\/issues\/[1-9]\d*$/;
 
 export async function handleLegacy({action,profiles,send,complete,services,githubToken,allowWrite}) {
@@ -14,48 +14,53 @@ export async function handleLegacy({action,profiles,send,complete,services,githu
   const msg=(key,params)=>tr(language,key,params);
   switch(type) {
     case "private-only":
-      return send(chatId,msg("privateOnly"));
+      return send(chatId,escapeHtml(msg("privateOnly")));
     case "codes": {
       const latest=await services.listRecentCodes();
       return send(chatId,latest.length
-        ? msg("browseHeading")+"\n"+latest.map(x=>"• "+x).join("\n")
-        : msg("emptyCodes"),[[{text:msg("browseAll"),url:SITE+"/#codes"}]]);
+        ? "🎟 <b>"+escapeHtml(msg("browseHeading"))+"</b>\n\n"+
+            latest.map(x=>"• "+formatResourceLink(codeUrl(x),x)).join("\n")
+        : escapeHtml(msg("emptyCodes")),[[{text:msg("browseAll"),url:SITE+"/#codes"}]]);
     }
     case "status": {
       const entry=await services.getCodeStatus(code,githubToken);
+      const actionRow=entry.kind==="listed"
+        ? [{text:msg("copy",{code}),copy_text:{text:code},style:"primary"},
+           {text:msg("openOnWeb"),url:entry.url||codeUrl(code)}]
+        : [{text:msg(["pending","closed"].includes(entry.kind)?"viewIssue":"openDirectory"),url:entry.url||SITE+"/#codes"}];
       return send(chatId,formatCodeStatus(code,entry,language),[
-        [{text:msg("openDirectory"),url:SITE+"/#codes"}],
+        actionRow,
         [{text:msg("backList"),data:"t:back-list"},
          {text:msg("backMenu"),data:"t:home"}]
       ]);
     }
-    case "usage-code":return send(chatId,msg("usageCode"));
-    case "usage-status":return send(chatId,msg("usageStatus"));
-    case "privacy":return send(chatId,msg("privacy"));
-    case "count":return send(chatId,msg("count"),[
+    case "usage-code":return send(chatId,escapeHtml(msg("usageCode")));
+    case "usage-status":return send(chatId,escapeHtml(msg("usageStatus")));
+    case "privacy":return send(chatId,escapeHtml(msg("privacy")));
+    case "count":return send(chatId,escapeHtml(msg("count")),[
       [{text:msg("openDirectory"),url:SITE+"/#codes"}]
     ]);
-    case "usage-submit":return send(chatId,msg("usageSubmit"));
-    case "usage-report":return send(chatId,msg("usageReport"));
+    case "usage-submit":return send(chatId,escapeHtml(msg("usageSubmit")));
+    case "usage-report":return send(chatId,escapeHtml(msg("usageReport")));
     case "confirm-submit":
-      if(!action.telegramUsername)return send(chatId,msg("submitNeedsUsername"));
-      return send(chatId,msg("confirmSubmit",{code,user:"@"+action.telegramUsername}),[
-        [{text:msg("confirmSubmission"),data:"t:submit:"+code}],
+      if(!action.telegramUsername)return send(chatId,escapeHtml(msg("submitNeedsUsername")));
+      return send(chatId,escapeHtml(msg("confirmSubmit",{code,user:"@"+action.telegramUsername})),[
+        [{text:msg("confirmSubmission"),data:"t:submit:"+code,style:"primary"}],
         [{text:msg("cancel"),data:"t:cancel"},
          {text:msg("backMenu"),data:"t:home"}]
       ]);
     case "confirm-report":
-      return send(chatId,msg("confirmReport",{
+      return send(chatId,escapeHtml(msg("confirmReport",{
         code,outcome:msg(result==="worked"?"worked":"failed")
-      }),[
-        [{text:msg("confirmReport"),data:"t:report:"+code+":"+result}],
+      })),[
+        [{text:msg("confirmReportButton"),data:"t:report:"+code+":"+result,style:"primary"}],
         [{text:msg("cancel"),data:"t:cancel"},
          {text:msg("backMenu"),data:"t:home"}]
       ]);
-    case "cancel":return complete(msg("cancelled"));
+    case "cancel":return complete(escapeHtml(msg("cancelled")));
     case "submit": {
-      if(!action.telegramUsername)return complete(msg("submitNeedsUsername"));
-      if(!await allowWrite(chatId,code))return complete(msg("rateSubmit"));
+      if(!action.telegramUsername)return complete(escapeHtml(msg("submitNeedsUsername")));
+      if(!await allowWrite(chatId,code))return complete(escapeHtml(msg("rateSubmit")));
       const outcome=await services.submitNewCode(code,updateId,githubToken,action.telegramUsername);
       if(outcome.kind==="submitted"&&ISSUE.test(outcome.url||"")){
         await mutateProfile(profiles,chatId,p=>{
@@ -67,16 +72,16 @@ export async function handleLegacy({action,profiles,send,complete,services,githu
       const key={
         listed:"submitListed",pending:"submitPending",closed:"submitClosed",submitted:"submitSubmitted"
       }[outcome.kind]||"submitOther";
-      return complete(msg(key)+"\n"+outcome.url);
+      return complete(escapeHtml(msg(key))+(outcome.url?"\n\n"+formatResourceLink(outcome.url,msg("openOnWeb")):""));
     }
     case "report": {
-      if(!await allowWrite(chatId,code))return complete(msg("rateReport"));
+      if(!await allowWrite(chatId,code))return complete(escapeHtml(msg("rateReport")));
       const outcome=await services.submitFeedback(code,result,updateId,githubToken);
       const key={
         unknown:"reportUnknown",unmapped:"reportUnmapped",
         "already-reported":"reportDuplicate",reported:"reportSubmitted"
       }[outcome.kind]||"reportOther";
-      return complete(msg(key)+"\n"+outcome.url);
+      return complete(escapeHtml(msg(key))+(outcome.url?"\n\n"+formatResourceLink(outcome.url,msg("openOnWeb")):""));
     }
   }
 }

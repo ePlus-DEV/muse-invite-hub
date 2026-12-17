@@ -1,26 +1,64 @@
 import { tr } from "./i18n.mjs";
+import { SITE, codeUrl, escapeHtml } from "./html.mjs";
 
-const escape = value => value.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
-const site = "https://muse.eplus.dev";
+const MAX_ITEMS = 12;
 
-export function notificationView(language,headline,items) {
-  const visible=items.slice(0,12);
-  const lines=[],keyboard=[];
-  const details=escape(tr(language,"details"));
-  for(const {code,detail} of visible) {
-    const link='<a href="'+site+'/codes/'+code+'/">'+details+'</a>';
-    lines.push("<code>"+code+"</code> · "+link+(detail?"\n"+escape(detail):""));
-    if(lines.length%2===1)keyboard.push([]);
-    keyboard.at(-1).push({text:tr(language,"copy",{code}),copy_text:{text:code}});
+export function notificationView(language, headline, items) {
+  const visible = items.slice(0, MAX_ITEMS);
+  const more = items.length - visible.length;
+  const title = "<b>" + escapeHtml(headline) + "</b>";
+  const note = "<i>" + escapeHtml(tr(language, "notifyDisclaimer")) + "</i>";
+
+  if (visible.length === 1) {
+    const [{ code, detail }] = visible;
+    const body = ["<code>" + escapeHtml(code) + "</code>"];
+    if (detail) body.push(escapeHtml(detail));
+    return {
+      text: [title, "", ...body, "", note].join("\n"),
+      reply_markup: {
+        inline_keyboard: [[
+          { text: tr(language, "copy", { code }), copy_text: { text: code }, style: "primary" },
+          { text: tr(language, "details"), url: codeUrl(code) }
+        ]]
+      }
+    };
   }
-  const more=items.length-visible.length;
-  const footer='<a href="'+site+'/#codes">'+escape(tr(language,"browseAll"))+
-    (more?' (+'+more+')':'')+'</a>';
-  const title="<b>"+escape(headline)+"</b>";
-  const note=escape(tr(language,"notifyDisclaimer"));
+
+  const hasDetails = visible.some(item => item.detail);
+  const cols = visible.length === 2 || visible.length === 4 ? 2 : 3;
+  const bodyLines = [];
+  if (hasDetails) {
+    for (const { code, detail } of visible) {
+      const linked = '<b><a href="' + escapeHtml(codeUrl(code)) + '">' + escapeHtml(code) + "</a></b>";
+      bodyLines.push("• " + linked + (detail ? " — " + escapeHtml(detail) : ""));
+    }
+  } else {
+    for (let i = 0; i < visible.length; i += cols) {
+      const group = visible.slice(i, i + cols);
+      bodyLines.push(group.map(({ code }) =>
+        '<b><a href="' + escapeHtml(codeUrl(code)) + '">' + escapeHtml(code) + "</a></b>"
+      ).join("  ·  "));
+    }
+  }
+
+  const keyboard = [];
+  for (let i = 0; i < visible.length; i += cols) {
+    keyboard.push(visible.slice(i, i + cols).map(({ code }) => ({
+      text: code,
+      copy_text: { text: code }
+    })));
+  }
+  if (visible.length > 0) {
+    keyboard.push([{
+      text: tr(language, "browseAll") + (more > 0 ? " (+" + more + ")" : ""),
+      url: SITE + "/#codes"
+    }]);
+  }
+
+  const hint = visible.length > 0 ? "<i>" + escapeHtml(tr(language, "notifyActionHint")) + "</i>" : null;
   return {
-    text:[title,"",...lines,"",footer,"<i>"+note+"</i>"].join("\n"),
-    reply_markup:{inline_keyboard:keyboard}
+    text: [title, "", ...bodyLines, ...(hint ? ["", hint, note] : ["", note])].join("\n"),
+    reply_markup: { inline_keyboard: keyboard }
   };
 }
 

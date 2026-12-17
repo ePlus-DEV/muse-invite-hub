@@ -98,8 +98,16 @@ function notice(profile,keys) {
     :profile.subscribed===true||personal(key)||(settings.watched&&watched(key)));
   if(!relevant.length)return null;
   const language=profile.language||"en";
-  const headline=tr(language,relevant.some(key=>QUOTA.test(key))?"notifyQuotaHeadline":
-    relevant.some(personal)?"notifyPersonal":settings.watched&&relevant.some(watched)?"notifyWatched":"notifyNew");
+  const count=relevant.length;
+  const hasQuota=relevant.some(key=>QUOTA.test(key));
+  const hasPersonal=relevant.some(personal);
+  const hasWatched=settings.watched&&relevant.some(watched);
+  const headlineKey=hasQuota
+    ? (count>1?"notifyQuotaHeadlineMany":"notifyQuotaHeadline")
+    : hasPersonal?"notifyPersonal"
+    : hasWatched?"notifyWatched"
+    : (count>1?"notifyNewMany":"notifyNew");
+  const headline=tr(language,headlineKey,{count});
   const view=notificationView(language,headline,relevant.map(key=>{
     const q=QUOTA.exec(key);
     return {code:codeOf(key),detail:q?tr(language,"notifyQuotaRemaining",{count:q[2]})+" ("+q[3]+")":""};

@@ -1,5 +1,6 @@
 /* Localized Telegram keyboards; callback values remain stable across languages. */
 import { LOCALES, MENU_KEYS, ENTRY_MENU_KEYS, ROLE_MENU_KEYS, menuText, tr } from "./i18n.mjs";
+import { codeUrl, escapeHtml } from "./html.mjs";
 export const MENU = MENU_KEYS.map(row=>row.map(key=>menuText("en",key)));
 export function replyKeyboard(language="en",role="legacy") {
   const layout=role===null?ENTRY_MENU_KEYS:ROLE_MENU_KEYS[role]||MENU_KEYS;
@@ -39,11 +40,11 @@ export function menuChoice(text) { return actions.get(text)||null; }
 export function codeButtons(code,language="en") {
   return [
     [{text:tr(language,"copy",{code}),copy_text:{text:code},style:"primary"},
-     {text:tr(language,"details"),url:"https://muse.eplus.dev/codes/"+code+"/",style:"primary"}],
-    [{text:tr(language,"watch"),data:"t:watch:"+code},
-     {text:tr(language,"worked"),data:"t:pick:"+code+":worked",style:"success"},
+     {text:tr(language,"openOnWeb"),url:codeUrl(code)}],
+    [{text:tr(language,"worked"),data:"t:pick:"+code+":worked",style:"success"},
      {text:tr(language,"failed"),data:"t:pick:"+code+":failed",style:"danger"}],
-    [{text:menuText(language,"refresh"),data:"t:refresh-code:"+code}],
+    [{text:tr(language,"watch"),data:"t:watch:"+code},
+     {text:menuText(language,"refresh"),data:"t:refresh-code:"+code}],
     [{text:tr(language,"backList"),data:"t:back-list"},
      {text:tr(language,"backMenu"),data:"t:home"}]
   ];
@@ -51,20 +52,20 @@ export function codeButtons(code,language="en") {
 export function codeDescription(entry,language="en") {
   const code=entry.code;
   if(!/^[A-Z0-9]{6}$/.test(code))throw Error("Invalid published code");
-  const status=entry.status==="reported-working"?"cardStatusWorking":
-    entry.status==="reported-not-working"?"cardStatusFailed":"statusUnverified";
+  const status=entry.status==="reported-working"?"statusWorking":
+    entry.status==="reported-not-working"?"statusFailed":"statusUnverified";
   const count=entry.remaining===null||entry.remaining===undefined
     ? tr(language,"cardUnknown")
     : entry.basis==="default" && entry.remaining===30 && !entry.usageReportedAt
       ? tr(language,"listDefaultCount")
       : tr(language,"cardRemaining",{count:entry.remaining,date:entry.usageReportedAt});
-  const extra=[
-    tr(language,"platformLabel")+" "+(entry.platform||"GitHub"),
-    ...(entry.submittedBy?[tr(language,"contributorLabel")+" "+entry.submittedBy]:[]),
-    ...(entry.addedAt?[tr(language,"addedLabel")+" "+entry.addedAt]:[])
+  const meta=[
+    "• "+escapeHtml(tr(language,"statusLabel"))+" "+escapeHtml(tr(language,status)),
+    "• "+escapeHtml(tr(language,"platformLabel"))+" "+escapeHtml(entry.platform||"GitHub"),
+    ...(entry.submittedBy?["• "+escapeHtml(tr(language,"contributorLabel"))+" "+escapeHtml(entry.submittedBy)]:[]),
+    ...(entry.addedAt?["• "+escapeHtml(tr(language,"addedLabel"))+" "+escapeHtml(entry.addedAt)]:[]),
+    "• "+escapeHtml(tr(language,"remainingLabel"))+" "+escapeHtml(count)
   ];
-  return "🎟 "+tr(language,"detailTitle")+" — "+code+"\n"+
-    tr(language,status)+" · "+tr(language,"cardHeader")+"\n"+
-    extra.join("\n")+"\n"+
-    tr(language,"remainingLabel")+" "+count+"\n"+tr(language,"cardDisclaimer");
+  return "🎟 <b>"+escapeHtml(tr(language,"detailTitle"))+"</b> · <code>"+escapeHtml(code)+"</code>\n\n"+
+    meta.join("\n")+"\n\n<i>"+escapeHtml(tr(language,"cardDisclaimer"))+"</i>";
 }

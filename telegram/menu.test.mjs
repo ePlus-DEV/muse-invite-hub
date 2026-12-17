@@ -62,16 +62,21 @@ test("persistent keyboard keeps nine core actions without a redundant Refresh ro
 test("Telegram copy-text button is native and code actions are private callbacks",()=>{
   const rows=codeButtons("DPNIHH");
   const payload=keyboard(rows);
+  assert.deepEqual(payload.inline_keyboard.map(r=>r.length),[2,2,2,2]);
   assert.deepEqual(payload.inline_keyboard[0][0].copy_text,{text:"DPNIHH"});
+  assert.equal(payload.inline_keyboard[0][0].text,"Copy DPNIHH");
   assert.equal(payload.inline_keyboard[0][0].style,"primary");
-  assert.equal(payload.inline_keyboard[0][1].style,"primary");
-  assert.equal(payload.inline_keyboard[1][1].style,"success");
-  assert.equal(payload.inline_keyboard[1][2].style,"danger");
-  assert.equal(payload.inline_keyboard[1][0].style,undefined,
+  assert.equal(payload.inline_keyboard[0][1].url,"https://muse.eplus.dev/codes/DPNIHH/");
+  assert.equal(payload.inline_keyboard[0][1].style,undefined);
+  assert.equal(payload.inline_keyboard[1][0].callback_data,"t:pick:DPNIHH:worked");
+  assert.equal(payload.inline_keyboard[1][0].style,"success");
+  assert.equal(payload.inline_keyboard[1][1].callback_data,"t:pick:DPNIHH:failed");
+  assert.equal(payload.inline_keyboard[1][1].style,"danger");
+  assert.equal(payload.inline_keyboard[2][0].callback_data,"t:watch:DPNIHH");
+  assert.equal(payload.inline_keyboard[2][0].style,undefined,
     "watching a code must not imply it works");
+  assert.equal(payload.inline_keyboard[2][1].callback_data,"t:refresh-code:DPNIHH");
   assert.equal(payload.inline_keyboard[0][0].url,undefined);
-  assert.equal(payload.inline_keyboard[1][0].callback_data,"t:watch:DPNIHH");
-  assert.equal(payload.inline_keyboard[2][0].callback_data,"t:refresh-code:DPNIHH");
   assert.equal(payload.inline_keyboard[3][0].callback_data,"t:back-list");
   assert.equal(payload.inline_keyboard[3][1].callback_data,"t:home");
   const callback=(data)=>parseUpdate({update_id:10,callback_query:{
@@ -91,7 +96,11 @@ test("Telegram copy-text button is native and code actions are private callbacks
   assert.deepEqual(
     {type:callback("t:refresh-code:DPNIHH").type,code:callback("t:refresh-code:DPNIHH").code},
     {type:"refresh-code",code:"DPNIHH"});
-  assert.match(codeDescription({code:"DPNIHH",status:"unverified",remaining:null}),/Not reported/);
+  const desc=codeDescription({code:"DPNIHH",status:"unverified",remaining:null,submittedBy:"<b>alice</b> & bob"});
+  assert.match(desc,/Not reported/);
+  assert.match(desc,/Unverified by Muse/);
+  assert.doesNotMatch(desc,/Unverified · Not Muse-verified|Chưa xác minh · Muse chưa xác minh/);
+  assert.match(desc,/&lt;b&gt;alice&lt;\/b&gt; &amp; bob/);
   assert.throws(()=>codeDescription({code:"BAD"}),/Invalid/);
 });
 
@@ -226,7 +235,8 @@ test("paged list -> code detail -> back to same page -> home without public writ
   assert.equal((f.messages.at(-1).text.match(/CODE00/g)||[]).length,0,
     "Invite codes appear in selectable buttons rather than twice in text and buttons");
   assert.equal(f.messages.at(-1).buttons[5][0].data,"t:page:1");
-  assert.equal(f.messages.at(-1).buttons[6][2].data,"t:home");
+  assert.equal(f.messages.at(-1).buttons[6].length,2);
+  assert.equal(f.messages.at(-1).buttons[6][1].data,"t:home");
   assert.equal((await f.profiles.get(42)).browse.page,0);
   assert.equal(await handleInteractive({action:{type:"page",page:1,chatId:42},...f.calls}),true);
   assert.equal(requests.at(-1).offset,5);
@@ -272,4 +282,15 @@ test("private chat history tracks Issue links but never asserts ownership",async
   assert.match(f.messages.at(-1).text,/issues\/400/);
   const clean=cleanProfile({submitted:[{code:"SECRET",url:"https://evil.example/x"}]});
   assert.deepEqual(clean.submitted,[]);
+});
+
+test("search query is HTML-escaped in list header and status cards expose clean actions",async()=>{
+  const f=fixture();
+  f.calls.services.browseCodes=async()=>[{code:"DPNIHH",status:"unverified",remaining:5,usageReportedAt:"2026-12-01"}];
+  await f.run("/search <DPN>&test");
+  assert.match(f.messages.at(-1).text,/&lt;DPN&gt;&amp;test/);
+  await handleInteractive({action:{type:"status",code:"DPNIHH",chatId:42},...f.calls});
+  assert.equal(f.messages.at(-1).buttons[0][0].copy_text.text,"DPNIHH");
+  assert.equal(f.messages.at(-1).buttons[0][1].url,"https://muse.eplus.dev/codes/DPNIHH/");
+  assert.doesNotMatch(f.messages.at(-1).text,/https:\/\/muse\.eplus\.dev/);
 });

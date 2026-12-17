@@ -21,11 +21,20 @@ test("all Telegram copy is translated consistently with matching placeholders",(
       assert.ok(menuChoice(label));
     }
     assert.ok(tr(code,"confirmSubmit",{code:"ABC123"}).includes("ABC123"));
+    assert.ok(tr(code,"confirmReportButton").length>=5);
+    assert.doesNotMatch(tr(code,"confirmReportButton"),/\{code\}|\{outcome\}/);
+    assert.ok(tr(code,"notifyNewMany",{count:6}).includes("6"));
+    assert.ok(tr(code,"notifyQuotaHeadlineMany",{count:3}).includes("3"));
     assert.ok(tr(code,"watching",{code:"ABC123",count:2}).includes("2"));
     assert.ok(tr(code,"notifyMore",{count:5}).includes("5"));
+    assert.notEqual(tr(code,"statusUnverified"),"Unverified");
+    assert.notEqual(tr(code,"statusUnverified"),"Chưa xác minh");
+    assert.notEqual(tr(code,"statusUnverified"),"未認証");
     const buttons=keyboard(codeButtons("DPNIHH",code)).inline_keyboard;
     assert.equal(buttons[0][0].copy_text.text,"DPNIHH");
-    assert.equal(buttons[1][0].callback_data,"t:watch:DPNIHH");
+    assert.equal(buttons[0][1].url,"https://muse.eplus.dev/codes/DPNIHH/");
+    assert.equal(buttons[1][0].callback_data,"t:pick:DPNIHH:worked");
+    assert.equal(buttons[2][0].callback_data,"t:watch:DPNIHH");
     assert.ok(codeDescription({code:"DPNIHH",status:"unverified",remaining:null},code).includes("DPNIHH"));
     const status=formatCodeStatus("DPNIHH",{kind:"listed",status:"unverified",
       reportedRemaining:2,usageReportedAt:"2026-11-15",url:"https://muse.eplus.dev/codes/DPNIHH/"},code);

@@ -309,7 +309,7 @@ test("blocked Telegram recipient never stalls other users or baseline advancemen
   assert.equal((await publishNotifications(args)).sent,0);
 });
 
-test("notification provides copy buttons and separate detail links for the latest 12 codes",async()=>{
+test("notification provides compact linked codes, clean copy grid and browse button for the latest 12 codes",async()=>{
   const {notificationTransport}=await import("./notification-view.mjs");
   const state=fakeState([user(42,{subscribed:true,language:"vi"})]);
   const calls=[];
@@ -323,33 +323,55 @@ test("notification provides copy buttons and separate detail links for the lates
   const {method,data}=calls[0];
   assert.equal(method,"sendMessage");
   assert.equal(data.parse_mode,"HTML");
-  assert.equal(data.reply_markup.inline_keyboard.length,6);
-  const buttons=data.reply_markup.inline_keyboard.flat();
-  assert.deepEqual(buttons.map(b=>b.copy_text.text),items.slice(-12).reverse().map(i=>i.code));
-  assert.match(data.text,/<code>001288<\/code> · <a href="https:\/\/muse.eplus.dev\/codes\/001288\/">🔗 Chi tiết<\/a>/);
-  assert.match(data.text,/Xem tất cả mã \(\+1277\)/);
+  assert.equal(data.reply_markup.inline_keyboard.length,5,"4 copy rows of 3 + 1 browse-all row");
+  assert.deepEqual(data.reply_markup.inline_keyboard.slice(0,4).map(r=>r.length),[3,3,3,3]);
+  const copyButtons=data.reply_markup.inline_keyboard.slice(0,4).flat();
+  assert.deepEqual(copyButtons.map(b=>b.copy_text.text),items.slice(-12).reverse().map(i=>i.code));
+  assert.deepEqual(copyButtons.map(b=>b.text),items.slice(-12).reverse().map(i=>i.code),
+    "multi-code copy buttons avoid redundant clipboard emojis and repeated Copy text");
+  assert.match(data.text,/Có 1289 mã mời Muse Invite Hub mới/);
+  assert.match(data.text,/<b><a href="https:\/\/muse\.eplus\.dev\/codes\/001288\/">001288<\/a><\/b>/);
+  assert.doesNotMatch(data.text,/🔗 Chi tiết/);
+  const footerButton=data.reply_markup.inline_keyboard[4][0];
+  assert.equal(footerButton.url,"https://muse.eplus.dev/#codes");
+  assert.match(footerButton.text,/Xem tất cả mã \(\+1277\)/);
   assert.doesNotMatch(data.text,/000000/);
   assert.equal((await publishNotifications(args)).sent,0);
 });
 
-test("a single invite has a full-width copy button and edits refresh the keyboard",async()=>{
+test("single, 4-code, 6-code and quota notifications render clean balanced grids",async()=>{
   const {notificationTransport,notificationView}=await import("./notification-view.mjs");
-  const view=notificationView("vi","A & B",[{code:"IT8ZP2"}]);
+  const single=notificationView("vi","A & B",[{code:"IT8ZP2"}]);
   const calls=[];
   const transport=notificationTransport(async(method,payload)=>calls.push([method,payload]));
-  await transport.send(1,view.text,view);
+  await transport.send(1,single.text,single);
   const [method,data]=calls[0];
   assert.equal(method,"sendMessage");
   assert.match(data.text,/^<b>A &amp; B<\/b>\n\n<code>IT8ZP2<\/code>/);
-  assert.deepEqual(data.reply_markup.inline_keyboard,[[{text:"📋 Sao chép IT8ZP2",copy_text:{text:"IT8ZP2"}}]]);
-  const updated=notificationView("en","A & B",[{code:"ABC123",detail:"Reported remaining: 0"}]);
+  assert.deepEqual(data.reply_markup.inline_keyboard,[[
+    {text:"Sao chép IT8ZP2",copy_text:{text:"IT8ZP2"},style:"primary"},
+    {text:"Chi tiết",url:"https://muse.eplus.dev/codes/IT8ZP2/"}
+  ]]);
+  const four=notificationView("en","4 new codes",["AAA111","BBB222","CCC333","DDD444"].map(code=>({code})));
+  assert.deepEqual(four.reply_markup.inline_keyboard.map(r=>r.length),[2,2,1]);
+  const six=notificationView("vi","Có 6 mã mời Muse Invite Hub mới",
+    ["UOTM0E","7DJPBY","4BMMUZ","UHUDDV","8A0EXB","X6OP05"].map(code=>({code})));
+  assert.deepEqual(six.reply_markup.inline_keyboard.map(r=>r.length),[3,3,1]);
+  assert.doesNotMatch(six.text,/🔗 Chi tiết|📋/);
+  const updated=notificationView("en","A & B",[{code:"ABC123",detail:"Reported remaining: 0 & <script>"}]);
   await transport.edit(1,88,updated.text,updated);
   const [edit,payload]=calls[1];
   assert.equal(edit,"editMessageText");
   assert.equal(payload.message_id,88);
-  assert.match(payload.text,/Reported remaining: 0/);
-  assert.deepEqual(payload.reply_markup.inline_keyboard[0][0].copy_text,{text:"ABC123"});
+  assert.match(payload.text,/Reported remaining: 0 &amp; &lt;script&gt;/);
+  assert.equal(payload.reply_markup.inline_keyboard[0][0].copy_text.text,"ABC123");
+  const multiQuota=notificationView("vi","Cập nhật 2 mã mời",[
+    {code:"ABC123",detail:"Lượt còn lại được báo cáo: 7 (2026-11-26)"},
+    {code:"DEF456",detail:"Lượt còn lại được báo cáo: 0 (2026-11-26)"}
+  ]);
+  assert.match(multiQuota.text,/• <b><a href="https:\/\/muse\.eplus\.dev\/codes\/ABC123\/">ABC123<\/a><\/b> — Lượt còn lại/);
+  assert.deepEqual(multiQuota.reply_markup.inline_keyboard.map(r=>r.length),[2,1]);
   let attempts=0;
-  await assert.rejects(notificationTransport(async()=>{attempts++;throw Error("timeout");}).send(1,view.text,view));
+  await assert.rejects(notificationTransport(async()=>{attempts++;throw Error("timeout");}).send(1,single.text,single));
   assert.equal(attempts,1);
 });

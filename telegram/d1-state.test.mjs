@@ -155,7 +155,9 @@ test("failed sends release D1 leases and quota edits keep one button for the lat
       edits++;
       assert.equal(messageId,7);
       assert.ok(text.includes("Reported remaining: "+count));
-      assert.deepEqual(view.reply_markup.inline_keyboard.flat().map(b=>b.copy_text.text),["BBB222"]);
+      const flat=view.reply_markup.inline_keyboard.flat();
+      assert.deepEqual(flat.filter(b=>b.copy_text).map(b=>b.copy_text.text),["BBB222"]);
+      assert.equal(flat.find(b=>b.url)?.url,"https://muse.eplus.dev/codes/BBB222/");
     };
     assert.equal((await run({catalog,edit})).sent,1);
     assert.equal((await run({catalog,edit})).sent,0);

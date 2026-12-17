@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from "
 import { fileURLToPath } from "node:url";
 import { resolve, join } from "node:path";
 import { parseUpdate, keyboard, MAX_UPDATE_ATTEMPTS } from "./bot.mjs";
+import { escapeHtml } from "./html.mjs";
 import { replyKeyboard } from "./menu.mjs";
 import { createMenuSync } from "./menu-sync.mjs";
 import { handleLegacy } from "./legacy.mjs";
@@ -113,19 +114,19 @@ export function createTelegramApp({
     return result.result;
   });
   async function send(chat_id,text,buttons){
-    const payload={chat_id,text,disable_web_page_preview:true};
+    const payload={chat_id,text,parse_mode:"HTML",disable_web_page_preview:true};
     if(buttons)payload.reply_markup=keyboard(buttons);
     return call("sendMessage",payload);
   }
   async function edit(chatId,messageId,text,buttons) {
     return call("editMessageText",{
-      chat_id:chatId,message_id:messageId,text,disable_web_page_preview:true,
+      chat_id:chatId,message_id:messageId,text,parse_mode:"HTML",disable_web_page_preview:true,
       reply_markup:keyboard(buttons||[])
     });
   }
   async function sendMenu(chatId,text,language="en",role="legacy") {
     return call("sendMessage",{
-      chat_id:chatId,text,disable_web_page_preview:true,reply_markup:replyKeyboard(language,role)
+      chat_id:chatId,text,parse_mode:"HTML",disable_web_page_preview:true,reply_markup:replyKeyboard(language,role)
     });
   }
   async function removeMessage(chatId,messageId) {
@@ -207,8 +208,8 @@ export function createTelegramApp({
           !notifiedFailures.has(action.updateId)) {
         try {
           const language=(await profiles.get(chatId)).language||"en";
-          await send(chatId,tr(language,
-            action.type==="submit"?"submitUncertain":"reportUncertain",{code:action.code}));
+          await send(chatId,escapeHtml(tr(language,
+            action.type==="submit"?"submitUncertain":"reportUncertain",{code:action.code})));
           notifiedFailures.add(action.updateId);
           if(notifiedFailures.size>1000)
             notifiedFailures.delete(notifiedFailures.values().next().value);

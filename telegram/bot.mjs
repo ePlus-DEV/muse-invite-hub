@@ -1,6 +1,7 @@
 /* Telegram update parser. No GitHub credentials or public identity attribution. */
 import { menuChoice } from "./menu.mjs";
 import { normalizeLocale, tr } from "./i18n.mjs";
+import { escapeHtml } from "./html.mjs";
 export const CODE_PATTERN = /^[A-Z0-9]{6}$/;
 // A webhook update that keeps failing is acknowledged and dropped after
 // this many consecutive processing failures, so one poison update can
@@ -39,7 +40,6 @@ export const BOT_COMMANDS = [
 ];
 
 export function formatCodeStatus(code,entry,language="en") {
-  const url=entry.url||"https://muse.eplus.dev/#codes";
   if(entry.kind==="listed") {
     const status={
       unverified:"statusUnverified",
@@ -54,13 +54,15 @@ export function formatCodeStatus(code,entry,language="en") {
           entry.policyDefaultRemaining===30
         ? tr(language,"policyDefaultRemaining",{count:entry.policyDefaultRemaining})
         : tr(language,"remainingUnknown");
-    return tr(language,"codePublished",{code})+"\n"+tr(language,"statusLabel")+" "+
-      tr(language,status)+".\n"+remaining+"\n"+tr(language,"listedDisclaimer")+"\n"+url;
+    return "🎟 <b>"+escapeHtml(tr(language,"codePublished",{code}))+"</b>\n\n"+
+      "• "+escapeHtml(tr(language,"statusLabel"))+" "+escapeHtml(tr(language,status))+"\n"+
+      "• "+escapeHtml(remaining)+"\n\n"+
+      "<i>"+escapeHtml(tr(language,"listedDisclaimer"))+"</i>";
   }
   const key=entry.kind==="pending"?"codePending":
     entry.kind==="closed"?"codeClosed":
     entry.kind==="unavailable"?"codeUnavailable":"codeUnknown";
-  return tr(language,key,{code})+"\n"+url;
+  return "📍 <b><code>"+escapeHtml(code)+"</code></b>\n\n"+escapeHtml(tr(language,key,{code}));
 }
 
 export function parseCommand(text) {
