@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  automatedSourceIssueNumber, deletedSourceConfirmed, deletionNotice
+  automatedSourceIssueNumber, deletedSourceConfirmed, confirmMissingSource, deletionNotice
 } from "./close-deleted-issue-prs.mjs";
 
 const generated = (overrides = {}) => ({
@@ -44,7 +44,7 @@ test("do not touch unrelated, user-authored, cross-repo or merged PRs", () => {
   ])assert.equal(automatedSourceIssueNumber(pr),null);
 });
 
-test("only deleted Issues trigger closure; 404 requires a signed matching deletion event", () => {
+test("one 404 requires a signed matching deletion event", () => {
   assert.equal(deletedSourceConfirmed(410,235),true);
   assert.equal(deletedSourceConfirmed(410,235,235),true);
   assert.equal(deletedSourceConfirmed(404,235),false);
@@ -67,4 +67,20 @@ test("trusted workflow responds to deletion immediately and reconciles missed ev
   assert.match(workflow,/github\.rest\.pulls\.update/);
   assert.match(workflow,/automatedSourceIssueNumber/);
   assert.doesNotMatch(workflow,/deleteRef|git\.deleteRef|git push|pull_request_target:/);
+});
+
+test("scheduled cleanup requires working access and a second 404",async()=>{
+  const control={number:236,state:"open",pull_request:{}};
+  const check=status=>confirmMissingSource(async n=>{
+    if(n===236)return control;
+    assert.equal(n,235);
+    if(status!==200)throw Object.assign(Error("read failed"),{status});
+    return {number:n};
+  },235,236);
+  assert.equal(await check(404),true);
+  assert.equal(await check(200),false);
+  for(const status of [403,429,500])await assert.rejects(check(status),/read failed/);
+  assert.equal(await confirmMissingSource(async()=>null,235,236),false);
+  await assert.rejects(confirmMissingSource(async()=>{throw Error("no access");},235,236));
+  assert.match(deletionNotice(235,true),/repeatedly returned HTTP 404/);
 });

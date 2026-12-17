@@ -621,7 +621,7 @@ export function planIssueChange(issue, current, {deferValidation=false}={}) {
         if (githubFallback) {
           notice="Optional source is missing, invalid or requires attribution review. "+
             "Attribution falls back to GitHub Issue reporter @"+issue.user.login+
-            " (not a verified code owner). A review-only Draft PR is required; "+
+            " (not a verified code owner). Automatic validation is required. "+
             "The supplied source and any quota figures are not published. Muse redemption remains unverified.";
         } else {
           rememberOwnerId(entry,issue);
@@ -1126,7 +1126,8 @@ async function propose(issue,token) {
   const telegramAttribution=telegramSource?.platform==="Telegram"
     ? "@"+telegramSource.handle
     : sourceFields["Telegram contributor"]?.split(" ")[0]||"unknown";
-  const reviewCandidate=codes.length>1 || ["update quota","update owner report"].includes(proposed.action);
+  const reviewCandidate=proposed.data.some(row=>codes.includes(row.code) && row.reporterOnly) ||
+    codes.length>1 || ["update quota","update owner report"].includes(proposed.action);
   const body=[
     autoPublish ? (telegramAutoPublish ? AUTO_PUBLISH_NEW_TELEGRAM_INVITE_MARKER
       : socialAutoPublish ? AUTO_PUBLISH_NEW_SOCIAL_INVITE_MARKER
@@ -1155,7 +1156,7 @@ async function propose(issue,token) {
          "**Automatically publish as unverified only after all checks pass.** "+
            "This does not independently verify any source post, Telegram profile ownership, Muse redemption or actual code ownership. "+
            "Contributors are responsible for what they submit; visitors must check the original source and code themselves."]
-      : reviewCandidate ? ["### Automated review", "The merge queue checks the original source, attribution, exact records and CI. Ambiguous submissions require human review."]
+      : reviewCandidate ? ["### Automated review", "The merge queue checks the original source, attribution, exact records and CI. Only matching records with valid consent can advance automatically."]
       : ["### Required human checks",
          "- [ ] Verify the submitter, code and any ownership or usage claims",
          proposed.action==="add Telegram source"

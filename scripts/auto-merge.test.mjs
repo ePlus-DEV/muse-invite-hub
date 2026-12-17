@@ -898,3 +898,21 @@ test("a blocked continuation still publishes earlier merges (#3628)", () => {
   assert.ok(wake.includes("dispatched: ${{ steps.wake.outputs.dispatched }}"));
   assert.match(wake, /remaining < 1[\s\S]*return;[\s\S]*await github\.rest\.actions\.createWorkflowDispatch[\s\S]*pending_publish:process\.env\.PENDING_PUBLISH[\s\S]*core\.setOutput\("dispatched", "true"\)/);
 });
+
+test("reporter-only Drafts advance without owner attribution or maintainer approval",()=>{
+  const issue=newCodeIssue();
+  issue.body+="\n\n### Social post or profile URL (optional)\n\nhttps://www.threads.com/@example/post/ABC123";
+  const data={...botProposal(issue),repo:repository};
+  Object.assign(data.pr,{draft:true,body:"Tracks Issue #230."});
+  const path=data.files[0].filename;
+  const row=JSON.parse(data.fileContents[path]);
+  assert.equal(row.reporterOnly,true);
+  assert.equal(verifyDataProposal(data),true);
+  for (const extra of [{sourceUrl:"https://example.org"},{remaining:20},{ownerConfirmed:true}]) {
+    assert.equal(verifyDataProposal({...data,fileContents:{[path]:JSON.stringify({...row,...extra},null,2)+"\n"}}),false);
+  }
+  assert.throws(()=>verifyDataProposal({...data,issue:{...issue,body:issue.body.replace("[x]","[ ]")}}),/confirmations/);
+  assert.equal(verifyDataProposal({...data,issue:{...issue,state:"closed"}}),false);
+  assert.equal(verifyDataProposal({...data,pr:{...data.pr,user:{login:"other"}}}),false);
+  assert.equal(verifyDataProposal({...botProposal(),repo:repository}),false);
+});
