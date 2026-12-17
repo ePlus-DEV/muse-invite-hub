@@ -6,7 +6,7 @@ import { inviteRegistry, REGISTRY_PATH } from "../telegram/invite-registry.mjs";
 import { handleWebhookRequest } from "../telegram/worker.mjs";
 import { submitNewCode } from "../telegram/github.mjs";
 import { planIssueChange } from "./issue-to-pr.mjs";
-import { claimProposal, registryClient, registrySnapshot, syncPublished, reconcileRegistry } from "./invite-registry.mjs";
+import { inspectProposal, releaseOrphan, claimProposal, registryClient, registrySnapshot, syncPublished, reconcileRegistry } from "./invite-registry.mjs";
 
 function setup(){
   const env={BOT_DB:fakeD1(),TELEGRAM_NOTIFY_URL:"https://bot.example.org/telegram/notify",
@@ -126,7 +126,7 @@ test("production sync pages through rows, rejects incomplete mappings and writes
 });
 
 test("trusted workflows pass existing credentials only to the intended steps",()=>{
-  for(const name of ["issue-to-pr","issue-lifecycle","auto-merge","pages"]){
+  for(const name of ["issue-to-pr","issue-lifecycle","auto-merge","pages","close-deleted-issue-prs"]){
     const yaml=readFileSync(new URL("../.github/workflows/"+name+".yml",import.meta.url),"utf8");
     assert.match(yaml,/vars\.TELEGRAM_NOTIFY_URL/);
     assert.match(yaml,/secrets\.TELEGRAM_NOTIFY_SECRET/);
@@ -158,4 +158,47 @@ test("a stale lifecycle snapshot cannot replace a newly opened PR",async()=>{
   await assert.rejects(reconcileRegistry({client,snapshot,issues:[issue],prs:[],catalog:[],
     plan:()=>({outcome:"proposal",kind:"invite",code:"ABC123"})}),/concurrently/);
   assert.equal((await read("ABC123")).pr,46);
+});
+
+test("early lookup is read-only, respects whole groups and loses races safely",async()=>{
+  const {client,read}=setup();
+  const codes=["ABC123","DEF456"];
+  const pending=await inspectProposal(codes,20,client);
+  assert.equal(await read(codes[0]),undefined);
+  const claim=await claimProposal(codes,10,null,client);
+  await claim.opened(11);
+  await assert.rejects(pending.claim(),/concurrently/);
+  assert.equal((await inspectProposal(codes,20,client)).earlierIssue,10);
+  assert.equal((await inspectProposal(codes,10,client)).earlierIssue,null);
+  assert.equal((await inspectProposal(["ABC123","XYZ789"],20,client)).earlierIssue,null);
+  assert.equal((await read(codes[1])).pr,11);
+});
+
+test("orphan cleanup releases only matching pending records, never published or reassigned codes",async()=>{
+  const {client,read}=setup();
+  const pr={state:"closed",merged:false,merged_at:null,number:43,head:{ref:"auto/issue-42-invite"},
+    title:"data: review ABC123, DEF456 invite (issue #42)"};
+  await (await claimProposal(["ABC123","DEF456"],42,null,client)).opened(43);
+  for(const patch of [{number:44},{merged:true},{state:"open"},{title:"unrelated"}])
+    assert.equal(await releaseOrphan({...pr,...patch},42,client),0);
+  await syncPublished([{code:"DEF456",feedbackIssueNumber:42}],client);
+  assert.equal(await releaseOrphan(pr,42,client),1);
+  assert.equal((await read("DEF456")).state,"published");
+  assert.equal((await read("ABC123")).state,"withdrawn");
+  await (await claimProposal(["ABC123"],50,null,client)).opened(51);
+  assert.equal(await releaseOrphan(pr,42,client),0);
+  assert.equal((await read("ABC123")).pr,51);
+});
+
+test("Telegram skips deleted pointers but still checks GitHub for another submission",async t=>{
+  const {client}=setup();
+  await client({action:"write",rows:[{code:"ABC123",issue:42,pr:43,state:"withdrawn",version:null}]});
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(url.endsWith("/data/invites.json"))return Response.json([]);
+    assert.ok(url.includes("issues?"));
+    assert.notEqual(options.method,"POST");
+    return Response.json([{title:"[Invite] ABC123",body:"<!-- muse-telegram-submission:ABC123 -->",
+      state:"open",html_url:"https://github.com/ePlus-DEV/muse-invite-hub/issues/51"}]);
+  });
+  assert.equal((await submitNewCode("ABC123",91,"test","alice_dev",client)).kind,"pending");
 });

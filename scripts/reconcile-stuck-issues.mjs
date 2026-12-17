@@ -71,7 +71,8 @@ export function stuckReason(issue, comments, now = Date.now(), wake = {}) {
   }
   // A competing PR may merge or close shortly; do not strand this Issue for
   // a week. Re-run the trusted planner, never bypass attribution or consent.
-  if (body.includes("Another open automated PR already changes one of these codes:") ||
+  if (body.includes("is already tracked by") ||
+      body.includes("Another open automated PR already changes one of these codes:") ||
       body.includes("Keeping this Issue open until a published")) {
     return now - botAt >= HOUR ? "publication-retry" : null;
   }

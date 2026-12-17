@@ -28,9 +28,24 @@ async function commit(client,rows){
 // Called only after the trusted planner or independent merge gate has
 // established all codes are new. D1 can veto a write, never authorize one.
 export async function claimProposal(codes,issue,pr=null,client=registryClient()){
+  const check=await inspectProposal(codes,issue,client);
+  return check.claim(pr);
+}
+
+// Read before scanning GitHub, but acquire the lock only after checking
+// open PRs and existing branches. A stale snapshot loses the version check.
+export async function inspectProposal(codes,issue,client=registryClient()){
   if(!codes.length||codes.length>10)throw Error("Invalid proposal size");
   const {rows,time}=await client({action:"read",codes});
   if(!Number.isSafeInteger(time)||!Array.isArray(rows))throw Error("Invalid registry response");
+  const original=rows[0]?.issue;
+  const earlierIssue=Number.isSafeInteger(original)&&original>0&&original<issue&&
+    codes.every(code=>rows.some(r=>r.code===code&&r.issue===original&&
+      ["issue_open","pr_open"].includes(r.state))) ? original : null;
+  return {earlierIssue,claim:(pr=null)=>claimSnapshot(codes,issue,pr,client,rows,time)};
+}
+
+async function claimSnapshot(codes,issue,pr,client,rows,time){
   const changes=[];
   for(const code of codes){
     const old=rows.find(r=>r.code===code);
@@ -50,6 +65,19 @@ export async function claimProposal(codes,issue,pr=null,client=registryClient())
     opened:number=>commit(client,codes.map(code=>row(code,"pr_open",issue,number,version))),
     merged:()=>commit(client,codes.map(code=>row(code,"merged",issue,pr,version)))
   };
+}
+
+// Called only after GitHub confirms the tracked bot PR closed unmerged.
+export async function releaseOrphan(pr,issue,client=registryClient()){
+  if(pr.state!=="closed"||pr.merged!==false||pr.merged_at||
+     pr.head?.ref!=="auto/issue-"+issue+"-invite")return 0;
+  const match=/^data: review ([A-Z0-9]{6}(?:, [A-Z0-9]{6}){0,9}) invite \(issue #(\d+)\)$/.exec(pr.title);
+  if(!match||Number(match[2])!==issue)return 0;
+  const codes=match[1].split(", ");
+  const {rows}=await client({action:"read",codes});
+  const changes=rows.filter(r=>codes.includes(r.code)&&r.state==="pr_open"&&
+    r.issue===issue&&r.pr===pr.number).map(r=>row(r.code,"withdrawn",issue,pr.number,r.version));
+  return syncChanges(client,changes);
 }
 
 export async function registrySnapshot(client){

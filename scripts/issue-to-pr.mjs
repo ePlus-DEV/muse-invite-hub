@@ -1,4 +1,4 @@
-import { claimProposal } from "./invite-registry.mjs";
+import { inspectProposal } from "./invite-registry.mjs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
@@ -984,10 +984,19 @@ export function earlierRepeatedInvite(issue,issues,codes){
   return issues.filter(other=>Number.isSafeInteger(other?.number)&&other.number<issue.number&&
     isRepeatedPendingInvite(issue,other,codes)).sort((a,b)=>a.number-b.number)[0]||null;
 }
-async function resolveRepeatBeforeProposal(issue,codes,token){
+export async function resolveRepeatBeforeProposal(issue,codes,token,earlierIssue){
   if(!isShareCodeIssue(issue)||!hasRequiredInviteConfirmations(issue.body))return null;
+  // D1 is a lookup hint, never evidence for closing an Issue.
   let original=null;
-  for(let page=1;page<=5;page++){
+  if(earlierIssue){
+    try {
+      const hinted=await api("GET","issues/"+earlierIssue,token,undefined,true);
+      if(hinted?.number===earlierIssue&&isRepeatedPendingInvite(issue,hinted,codes))original=hinted;
+    } catch(error) {
+      if(!error.message.includes("returned HTTP 410:"))throw error;
+    }
+  }
+  for(let page=1;!original&&page<=5;page++){
     const batch=await api("GET","issues?state=open&sort=created&direction=asc&per_page=100&page="+page,token);
     const match=earlierRepeatedInvite(issue,batch,codes);
     if(match){original=match;break;}
@@ -1054,11 +1063,16 @@ async function propose(issue,token) {
   // proposals contain multiple codes.
   const codes=proposed.codes || [proposed.code];
   const codesLabel=codes.join(", ");
+  let registry;
+  if(proposed.kind==="invite"&&codes.every(code=>!findCode(catalog,code))){
+    try { registry=await inspectProposal(codes,issue.number); }
+    catch { throw Error("Invite registry unavailable or busy"); }
+  }
   const prs=await openBotPrs(token);
   const matching=prs.find(pr=>pr.head.ref===proposed.branch);
   if(matching)return {outcome:"already-open",url:matching.html_url,code:codesLabel};
   if(proposed.kind==="invite"){
-    const repeated=await resolveRepeatBeforeProposal(issue,codes,token);
+    const repeated=await resolveRepeatBeforeProposal(issue,codes,token,registry?.earlierIssue);
     if(repeated)return repeated;
   }
   for (const pr of prs.filter(pr=>pr.head.ref.startsWith("auto/"))) {
@@ -1069,8 +1083,9 @@ async function propose(issue,token) {
         const duplicate=await resolvePendingRepeat(issue,pr,codes,token);
         if(duplicate)return duplicate;
       }
-      return {outcome:"needs-review",code:codesLabel,
-        reason:"Another open automated PR already changes one of these codes: "+pr.html_url};
+      await comment(issue,token,"Another open automated PR already changes one of these codes: "+
+        pr.html_url+". The queue will recheck automatically. No competing PR was created.");
+      return {outcome:"pending-publication",code:codesLabel,url:pr.html_url};
     }
   }
 
@@ -1087,13 +1102,16 @@ async function propose(issue,token) {
     }
   }
   let claim;
-  if(proposed.kind==="invite"&&codes.every(code=>!findCode(catalog,code))){
-    try { claim=await claimProposal(codes,issue.number); }
+  if(registry){
+    try { claim=await registry.claim(); }
     catch {
       // Leave the FIFO entry retryable without posting infrastructure errors.
       throw Error("Invite registry unavailable or busy");
     }
-    if(claim.conflict)return {outcome:"needs-review",code:codesLabel,reason:claim.conflict};
+    if(claim.conflict){
+      await comment(issue,token,claim.conflict+" No competing PR was created. The queue will recheck automatically.");
+      return {outcome:"pending-publication",code:codesLabel,reason:claim.conflict};
+    }
   }
   if (!existing) {
     // The branch tree is sourced from the exact current trusted main commit.

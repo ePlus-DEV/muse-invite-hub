@@ -1,7 +1,7 @@
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { wasIssueReopened, planIssueChange, earlierRepeatedInvite, isRepeatedPendingInvite, resolvedInviteComment, readIssueFields, hasRequiredInviteConfirmations, inviteNeedsConfirmationReview, missingInviteConfirmationGuidance, isAutoPublishableNewSocialInvite, isAutoPublishableNewGithubInvite, isAutoPublishableNewTelegramInvite } from "./issue-to-pr.mjs";
+import { resolveRepeatBeforeProposal, wasIssueReopened, planIssueChange, earlierRepeatedInvite, isRepeatedPendingInvite, resolvedInviteComment, readIssueFields, hasRequiredInviteConfirmations, inviteNeedsConfirmationReview, missingInviteConfirmationGuidance, isAutoPublishableNewSocialInvite, isAutoPublishableNewGithubInvite, isAutoPublishableNewTelegramInvite } from "./issue-to-pr.mjs";
 import { validateCatalog } from "./validate.mjs";
 import { changedRecords } from "./catalog.mjs";
 
@@ -1097,4 +1097,36 @@ test("missing or invalid public source credits reporter without owner quota or a
     assert.equal(planIssueChange(source,result.data).outcome,"already-published");
     assert.equal(planIssueChange(issue(1636,"[Count update]",count().replace("DPNIHH","18I70N"),"reporter"),result.data).outcome,"needs-review");
   }
+});
+
+test("D1 hints require a fresh GitHub match and no human discussion before duplicate closure",async t=>{
+  const root=issue(774,"[Invite] ABC123",telegramBody(),"hoangsvit");
+  const repeat={...root,number:775};
+  let discussion=[],status=200,scans=0;
+  const writes=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(options.method!=="GET"){
+      writes.push([options.method,JSON.parse(options.body)]);
+      return Response.json({});
+    }
+    if(url.includes("issues?")){scans++;return Response.json([]);}
+    if(url.includes("/comments?"))return Response.json(discussion);
+    if(url.endsWith("/774"))return Response.json(root,{status});
+    assert.ok(url.endsWith("/775"));
+    return Response.json(repeat);
+  });
+  const resolve=()=>resolveRepeatBeforeProposal(repeat,["ABC123"],"test",774);
+  status=410;
+  assert.equal(await resolve(),null);
+  assert.equal(scans,1);
+  status=200;
+  discussion=[{user:{login:"contributor"}}];
+  assert.equal(await resolve(),null);
+  assert.deepEqual(writes,[]);
+  discussion=[];
+  assert.equal((await resolve()).outcome,"closed-duplicate");
+  assert.equal(scans,1);
+  assert.equal(writes.length,2);
+  assert.match(writes[0][1].body,/#774/);
+  assert.deepEqual(writes[1],["PATCH",{state:"closed",state_reason:"duplicate"}]);
 });

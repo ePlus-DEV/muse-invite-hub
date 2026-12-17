@@ -36,6 +36,9 @@ jobs:
       - name: Test orphan PR matching and deletion policy
         run: node --test scripts/close-deleted-issue-prs.test.mjs
       - name: Close generated PRs whose source Issue was deleted
+        env:
+          TELEGRAM_NOTIFY_URL: ${{ vars.TELEGRAM_NOTIFY_URL }}
+          TELEGRAM_NOTIFY_SECRET: ${{ secrets.TELEGRAM_NOTIFY_SECRET }}
         uses: actions/github-script@v8
         with:
           github-token: ${{ github.token }}
@@ -88,10 +91,16 @@ jobs:
                 owner,repo,issue_number:live.number,
                 body:deletionNotice(issueNumber,unavailable)
               });
-              await github.rest.pulls.update({
+              const {data:closedPR}=await github.rest.pulls.update({
                 owner,repo,pull_number:live.number,state:"closed"
               });
               closed++;
+              try {
+                const {releaseOrphan}=await import(process.env.GITHUB_WORKSPACE+"/scripts/invite-registry.mjs");
+                core.info("Released D1 records: "+await releaseOrphan(closedPR,issueNumber));
+              } catch {
+                core.warning("PR closed. Registry repair deferred to lifecycle reconciliation.");
+              }
               core.info("Closed orphaned PR #"+live.number+
                 " (unavailable source Issue #"+issueNumber+", HTTP "+status+").");
             }

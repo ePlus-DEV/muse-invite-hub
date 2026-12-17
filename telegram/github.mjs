@@ -176,7 +176,9 @@ async function submitNewCodeUnlocked(code,token,username,registry) {
   if(registry){
     const {rows,time}=await registry({action:"read",codes:[code]});
     previous=rows[0];
-    if(previous?.issue){
+    // A released row may still reference a deleted Issue. Never dereference
+    // that stale pointer. The normal GitHub history scan still runs below.
+    if(previous?.issue&&!["withdrawn","rejected"].includes(previous.state)){
       const source=await github("issues/"+previous.issue,token);
       if(submissionContainsCode(source,code))
         return {kind:source.state==="open"?"pending":"closed",url:source.html_url};
