@@ -88,6 +88,7 @@ jobs:
           MUSE_OFFLINE_BUILD: "1"
         run: |
           node scripts/build-pages.mjs
+          node scripts/verify-pages-sitemap.mjs
           test -s _site/index.html
           test -s _site/countries/index.html
           test -s _site/data/world-countries.json
