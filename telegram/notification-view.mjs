@@ -15,21 +15,6 @@ export function notificationView(language, headline, items) {
 
   const hint = "<i>" + escapeHtml(tr(language, "notifyActionHint")) + "</i>";
 
-  if (visible.length === 1) {
-    const [{ code, detail }] = visible;
-    const body = [linkedCode(code)];
-    if (detail) body.push(escapeHtml(detail));
-    return {
-      text: [title, "", ...body, "", hint, note].join("\n"),
-      reply_markup: {
-        inline_keyboard: [[
-          { text: tr(language, "copy", { code }), copy_text: { text: code }, style: "primary" },
-          { text: tr(language, "details"), url: codeUrl(code) }
-        ]]
-      }
-    };
-  }
-
   const hasDetails = visible.some(item => item.detail);
   const cols = visible.length === 2 || visible.length === 4 ? 2 : 3;
   const bodyLines = [];
