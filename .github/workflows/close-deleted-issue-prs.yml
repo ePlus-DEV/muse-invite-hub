@@ -40,7 +40,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           script: |
-            const { automatedSourceIssueNumber, deletedSourceConfirmed, deletionNotice } =
+            const { automatedSourceIssueNumber, deletedSourceConfirmed, confirmMissingSource, deletionNotice } =
               await import(process.env.GITHUB_WORKSPACE + "/scripts/close-deleted-issue-prs.mjs");
             const {owner,repo}=context.repo;
             const repository=owner+"/"+repo;
@@ -74,16 +74,25 @@ jobs:
                 // Fail closed: never interpret rate limits or credentials as deletion.
                 if(status!==404 && status!==410)throw error;
               }
-              if(!deletedSourceConfirmed(status,issueNumber,deletedEventNumber))continue;
+              const unavailable=status===404 && deletedEventNumber===null;
+              if(unavailable){
+                const read=async issue_number=>(await github.rest.issues.get({
+                  owner,repo,issue_number,headers:{"cache-control":"no-cache"}
+                })).data;
+                if(!await confirmMissingSource(read,issueNumber,live.number))continue;
+                const fresh=(await github.rest.pulls.get({owner,repo,pull_number:live.number})).data;
+                if(automatedSourceIssueNumber(fresh,repository)!==issueNumber ||
+                    fresh.head.sha!==live.head.sha)continue;
+              }else if(!deletedSourceConfirmed(status,issueNumber,deletedEventNumber))continue;
               await github.rest.issues.createComment({
                 owner,repo,issue_number:live.number,
-                body:deletionNotice(issueNumber)
+                body:deletionNotice(issueNumber,unavailable)
               });
               await github.rest.pulls.update({
                 owner,repo,pull_number:live.number,state:"closed"
               });
               closed++;
               core.info("Closed orphaned PR #"+live.number+
-                " (deleted source Issue #"+issueNumber+", HTTP "+status+").");
+                " (unavailable source Issue #"+issueNumber+", HTTP "+status+").");
             }
             core.info("Closed "+closed+" orphaned generated PR(s).");

@@ -37,12 +37,21 @@ export function verifyDataProposal({pr,issue,comment,catalog,files,fileContents,
         (original.submittedById ? original.submittedById !== author.id :
           original.submittedBy?.toLowerCase() !== author.login.toLowerCase())) return false;
   } else {
-    if (source.comment || plan.kind !== "invite" || codes.length < 2) return false;
+    if (source.comment || plan.kind !== "invite" || !codes.length) return false;
     const own = readIssueFields(issue.body)["Code source"] === "GitHub (my own code)";
     for (const code of codes) {
       const row = plan.data.find(item=>item.code===code);
-      if (row.status !== "unverified" || row.reporterOnly || row.feedbackIssueNumber !== issue.number ||
+      if (row.status !== "unverified" || row.feedbackIssueNumber !== issue.number ||
           catalog.some(item=>item.code===code)) return false;
+      // A fallback credits the Issue reporter only. Existing Drafts have
+      // no publication marker, so verify the regenerated record byte for byte below.
+      if (row.reporterOnly === true) {
+        if (issue.user?.type !== "User" || row.submittedBy !== issue.user.login ||
+            Object.keys(row).some(key=>!["id","code","status","addedAt","feedbackIssueNumber",
+              "submittedBy","reporterOnly","note"].includes(key))) return false;
+        continue;
+      }
+      if (codes.length < 2) return false;
       if (own) {
         if (row.submittedBy !== issue.user.login || row.sourceUrl) return false;
       } else {
