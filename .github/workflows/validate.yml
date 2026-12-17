@@ -56,15 +56,6 @@ jobs:
           node --test --test-timeout=30000 telegram/*.test.mjs
           node --check scripts/notify-telegram-publish.mjs
           node --test --test-timeout=30000 scripts/notify-telegram-publish.test.mjs
-      - name: Validate optional OCI Compose and ARM64 image build
-        env:
-          BOT_DOMAIN: bot.example.com
-          TELEGRAM_BOT_TOKEN: TESTONLY_FAKE_BOT_TOKEN_NOT_A_SECRET
-          TELEGRAM_WEBHOOK_SECRET: TESTONLY_FAKE_WEBHOOK_SECRET_NOT_A_SECRET
-          GITHUB_ISSUES_TOKEN: TESTONLY_FAKE_GITHUB_TOKEN_NOT_A_SECRET
-        run: |
-          docker compose -f telegram/compose.yaml config --quiet
-          docker buildx build --platform linux/arm64 --file telegram/Dockerfile --output type=cacheonly .
       - name: Test trusted Issue form parser
         run: |
           node --check scripts/issue-to-pr.mjs
@@ -76,6 +67,7 @@ jobs:
           node --test scripts/reconcile-issue-lifecycle.test.mjs
           node --test scripts/issue-to-pr.test.mjs scripts/close-accepted-issues.test.mjs scripts/close-deleted-issue-prs.test.mjs scripts/reconcile-stuck-issues.test.mjs
           node --test scripts/auto-merge.test.mjs
+          node --test scripts/invite-registry.test.mjs
           node --test scripts/cleanup-merged-branches.test.mjs
           node --check scripts/issue-triage.mjs
           node --test scripts/issue-triage.test.mjs

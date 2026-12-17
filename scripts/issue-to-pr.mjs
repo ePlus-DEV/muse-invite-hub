@@ -1,3 +1,4 @@
+import { claimProposal } from "./invite-registry.mjs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
@@ -620,7 +621,7 @@ export function planIssueChange(issue, current, {deferValidation=false}={}) {
         if (githubFallback) {
           notice="Optional source is missing, invalid or requires attribution review. "+
             "Attribution falls back to GitHub Issue reporter @"+issue.user.login+
-            " (not a verified code owner). A review-only Draft PR is required; "+
+            " (not a verified code owner). Automatic validation is required. "+
             "The supplied source and any quota figures are not published. Muse redemption remains unverified.";
         } else {
           rememberOwnerId(entry,issue);
@@ -1085,6 +1086,15 @@ async function propose(issue,token) {
         reason:"An older automation branch exists with different data. A maintainer must reconcile it; the bot will not overwrite history."};
     }
   }
+  let claim;
+  if(proposed.kind==="invite"&&codes.every(code=>!findCode(catalog,code))){
+    try { claim=await claimProposal(codes,issue.number); }
+    catch {
+      // Leave the FIFO entry retryable without posting infrastructure errors.
+      throw Error("Invite registry unavailable or busy");
+    }
+    if(claim.conflict)return {outcome:"needs-review",code:codesLabel,reason:claim.conflict};
+  }
   if (!existing) {
     // The branch tree is sourced from the exact current trusted main commit.
     const base=await api("GET","git/commits/"+mainSHA,token);
@@ -1116,7 +1126,8 @@ async function propose(issue,token) {
   const telegramAttribution=telegramSource?.platform==="Telegram"
     ? "@"+telegramSource.handle
     : sourceFields["Telegram contributor"]?.split(" ")[0]||"unknown";
-  const reviewCandidate=codes.length>1 || ["update quota","update owner report"].includes(proposed.action);
+  const reviewCandidate=proposed.data.some(row=>codes.includes(row.code) && row.reporterOnly) ||
+    codes.length>1 || ["update quota","update owner report"].includes(proposed.action);
   const body=[
     autoPublish ? (telegramAutoPublish ? AUTO_PUBLISH_NEW_TELEGRAM_INVITE_MARKER
       : socialAutoPublish ? AUTO_PUBLISH_NEW_SOCIAL_INVITE_MARKER
@@ -1145,7 +1156,7 @@ async function propose(issue,token) {
          "**Automatically publish as unverified only after all checks pass.** "+
            "This does not independently verify any source post, Telegram profile ownership, Muse redemption or actual code ownership. "+
            "Contributors are responsible for what they submit; visitors must check the original source and code themselves."]
-      : reviewCandidate ? ["### Automated review", "The merge queue checks the original source, attribution, exact records and CI. Ambiguous submissions require human review."]
+      : reviewCandidate ? ["### Automated review", "The merge queue checks the original source, attribution, exact records and CI. Only matching records with valid consent can advance automatically."]
       : ["### Required human checks",
          "- [ ] Verify the submitter, code and any ownership or usage claims",
          proposed.action==="add Telegram source"
@@ -1182,6 +1193,8 @@ async function propose(issue,token) {
   if(currentMain.object.sha!==mainSHA){
     throw Error("main changed during proposal preparation; retry on the current catalog");
   }
+  if(claim)try { await claim.renew(); }
+  catch { throw Error("Invite registry unavailable or busy"); }
   let pr;
   try {
     pr=await api("POST","pulls",token,{
@@ -1198,6 +1211,8 @@ async function propose(issue,token) {
     }
     throw error;
   }
+  if(claim)try { await claim.opened(pr.number); }
+  catch { console.warn("PR created. Invite registry repair deferred to lifecycle reconciliation."); }
   await comment(issue,token,autoPublish
     ? "Created [PR #"+pr.number+"]("+pr.html_url+") for **"+codesLabel+
       "**. This new "+(telegramAutoPublish?"Telegram community-reported":
@@ -1251,7 +1266,7 @@ export async function runIssueAutomation({
     return result;
   } catch(error){
     console.error("Issue #"+number+" could not be proposed: "+error.message);
-    if(issue.state==="open"){
+    if(issue.state==="open"&&error.message!=="Invite registry unavailable or busy"){
       try{
         await comment(issue,token,"⚠️ Draft PR automation could not prepare a safe change: "+
           error.message.slice(0,250)+". Edit the Issue form and retry, or request maintainer review. "+

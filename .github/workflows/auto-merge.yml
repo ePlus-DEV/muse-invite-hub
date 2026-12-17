@@ -10,12 +10,16 @@ name: Conditional PR auto-merge
 # bounded continuation; no-progress passes never self-dispatch.
 # Continuations chain merges without waiting for each Pages publish: the
 # publish job runs at the end of a merge batch; scheduled Pages recovery
-# handles a remaining queue that is blocked or has no eligible merge.
+# retries interrupted runs. Carry pending publication until the chain stops.
 on:
   schedule:
     - cron: "8,18,28,38,48,58 * * * *"
   workflow_dispatch:
     inputs:
+      pending_publish:
+        description: A previous pass merged changes awaiting Pages publication
+        type: boolean
+        default: false
       remaining:
         description: Remaining confirmed-merge continuations (0-24)
         type: number
@@ -64,6 +68,8 @@ jobs:
         id: gate
         uses: actions/github-script@v8
         env:
+          TELEGRAM_NOTIFY_URL: ${{ vars.TELEGRAM_NOTIFY_URL }}
+          TELEGRAM_NOTIFY_SECRET: ${{ secrets.TELEGRAM_NOTIFY_SECRET }}
           EPLUS_BOT_TOKEN: ${{ secrets.EPLUS_BOT_TOKEN }}
         with:
           github-token: ${{ github.token }}
@@ -76,6 +82,7 @@ jobs:
               orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, MERGE_CORE_RESERVE, mergeCoreRemaining, mergeThrottleReason, canReuseInviteValidation, staleSyncDecision, sourceIssueAllowsMerge, readMergeSourceIssue } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/auto-merge.mjs"
             );
+            const { claimProposal } = await import(process.env.GITHUB_WORKSPACE + "/scripts/invite-registry.mjs");
             const { readCatalog } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/catalog.mjs"
             );
@@ -199,6 +206,7 @@ jobs:
                 }
               }
               let newInviteEligible = false;
+              let registryCodes = [];
               let sourceIssueNo = null;
               let sourceIssueUpdatedAt = null;
               const proposal = proposalSource(pr);
@@ -248,6 +256,9 @@ jobs:
                     verifyNewSocialInvitePR(trustInputs) ||
                     verifyNewTelegramInvitePR(trustInputs) || verifyDataProposal(trustInputs);
                   if (newInviteEligible) {
+                    if (files.every(f=>f.status==="added")) {
+                      registryCodes=files.map(f=>JSON.parse(fileContents[f.filename]).code);
+                    }
                     sourceIssueNo=issue_number;
                     sourceIssueUpdatedAt=issue.updated_at;
                     core.info("PR #" + number + " matches original Issue #" +
@@ -542,6 +553,19 @@ jobs:
                   continue;
                 }
               }
+              let registryClaim;
+              if (registryCodes.length) {
+                try {
+                  registryClaim=await claimProposal(registryCodes,sourceIssueNo,number);
+                  if (registryClaim.conflict) {
+                    core.warning(registryClaim.conflict);
+                    continue;
+                  }
+                } catch {
+                  core.warning("Invite registry unavailable or busy. Deferring PR #"+number);
+                  continue;
+                }
+              }
               core.info("ePlus Bot: merging eligible PR #" + number +
                 " at " + decision.sha + " (authorization: " + decision.method + ").");
               let merged;
@@ -592,12 +616,19 @@ jobs:
                 core.warning("PR #" + number + " merge was not accepted.");
                 continue;
               }
+              if (registryClaim) {
+                try { await registryClaim.merged(); }
+                catch { core.warning("Merge confirmed. Registry repair deferred to Pages."); }
+              }
               mergedOne = true;
               core.setOutput("merged", "true");
               core.setOutput("merged_pr", String(number));
-              core.setOutput("more", String(progressed || candidates.some(p=>
-                p.number!==number && !p.draft && proposalSource(p))));
-              core.info("Merged PR #" + number + "; publishing main.");
+              // Already scanned candidates (including orphaned PRs) cannot
+              // defer publication unless a sync or approval advanced them.
+              const unscanned = candidates.slice(candidates.indexOf(candidate) + 1);
+              core.setOutput("more", String(progressed || unscanned.some(p=>
+                !p.draft && proposalSource(p))));
+              core.info("Merged PR #" + number + "; publication pending.");
               break;
             }
             if (progressed && !mergedOne) {
@@ -631,14 +662,21 @@ jobs:
       deployments: read
       pages: write
       id-token: write
-    needs: merge
-    if: needs.merge.outputs.merged == 'true' && needs.merge.outputs.more != 'true'
+    needs: [merge, continue_queue]
+    # A skipped, exhausted or failed dispatch leaves publication with this run.
+    if: >-
+      !cancelled() && needs.continue_queue.outputs.dispatched != 'true' &&
+      (needs.merge.outputs.merged == 'true' || inputs.pending_publish == true)
     uses: ./.github/workflows/pages.yml
     with:
       confirmed_merge: true
     secrets: inherit
 
   continue_queue:
+    outputs:
+      dispatched: ${{ steps.wake.outputs.dispatched }}
+    env:
+      PENDING_PUBLISH: ${{ needs.merge.outputs.merged == 'true' || inputs.pending_publish == true }}
     timeout-minutes: 3
     needs: [merge]
     if: (needs.merge.outputs.merged == 'true' || needs.merge.outputs.progress == 'true') && needs.merge.outputs.more == 'true'
@@ -647,6 +685,7 @@ jobs:
       actions: write
     steps:
       - name: Wake remaining queue after merge or progress
+        id: wake
         uses: actions/github-script@v8
         with:
           script: |
@@ -655,8 +694,9 @@ jobs:
             if (!Number.isInteger(remaining) || remaining < 1 || remaining > 24) return;
             await github.rest.actions.createWorkflowDispatch({
               ...context.repo, workflow_id:"auto-merge.yml",ref:"main",
-              inputs:{remaining:String(remaining-1)}
+              inputs:{remaining:String(remaining-1), pending_publish:process.env.PENDING_PUBLISH}
             });
+            core.setOutput("dispatched", "true");
 
   cleanup:
     needs: merge

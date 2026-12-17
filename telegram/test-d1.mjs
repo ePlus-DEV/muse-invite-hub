@@ -12,7 +12,7 @@ export function fakeD1() {
         bind(...args) { params = args; return bound; },
         async first() { return stmt.get(...params) ?? null; },
         async all() { return { results: stmt.all(...params) }; },
-        async run() { stmt.run(...params); return { success: true }; }
+        async run() { const {changes}=stmt.run(...params); return { success: true,meta:{changes} }; }
       };
       return bound;
     }

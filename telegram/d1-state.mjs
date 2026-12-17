@@ -63,6 +63,50 @@ export function makeBotStateStore(db, now = () => Date.now()) {
   return {
     get: getFromD1,
 
+    // One indexed read and one atomic insert per recipient, including a
+    // backlog of many publications. Bind JSON to avoid per-key SQL parameters.
+    async existingKeys(keys) {
+      await ensureSchema();
+      const rows = await db.prepare(
+        "SELECT key FROM bot_state WHERE key IN (SELECT value FROM json_each(?)) " +
+        "AND (expires_at IS NULL OR expires_at > ?)"
+      ).bind(JSON.stringify(keys), now()).all();
+      return new Set(rows.results.map(row => row.key));
+    },
+
+    // SQLite serializes the conditional upsert across Worker isolates.
+    async acquireLease(key,ttlMs) {
+      await ensureSchema();
+      const token=crypto.randomUUID(), start=now();
+      const row=await db.prepare(
+        "INSERT INTO bot_state (key,value,expires_at) VALUES (?,?,?) "+
+        "ON CONFLICT(key) DO UPDATE SET value=excluded.value, expires_at=excluded.expires_at "+
+        "WHERE bot_state.expires_at<=? RETURNING value"
+      ).bind(key,token,start+ttlMs,start).first();
+      if(!row)throw Error("Notification delivery busy");
+      return {key,token};
+    },
+
+    async releaseLease({key,token}) {
+      await ensureSchema();
+      await db.prepare("DELETE FROM bot_state WHERE key=? AND value=?").bind(key,token).run();
+    },
+
+    // Commit the digest and permanent markers in one statement. A stale
+    // lease holder must never overwrite the next owner's delivery.
+    async markDelivered({key,token},keys,digestKey,digest) {
+      await ensureSchema();
+      const time=now();
+      const result=await db.prepare(
+        "INSERT OR REPLACE INTO bot_state (key,value,expires_at) "+
+        "SELECT entries.k,entries.v,entries.exp FROM ("+
+        "SELECT value AS k,'1' AS v,NULL AS exp FROM json_each(?) "+
+        "UNION ALL SELECT ?,?,?) AS entries "+
+        "WHERE EXISTS (SELECT 1 FROM bot_state WHERE key=? AND value=? AND expires_at>?)"
+      ).bind(JSON.stringify(keys),digestKey,JSON.stringify(digest),time+3600000,key,token,time).run();
+      if(result.meta.changes!==keys.length+1)throw Error("Notification lease expired");
+    },
+
     async put(key, value, options = {}) {
       await putToD1(key, value, options?.expirationTtl);
     },
@@ -79,9 +123,10 @@ export function makeBotStateStore(db, now = () => Date.now()) {
       // substr comparison, not LIKE: SQLite LIKE is case-insensitive for
       // ASCII and would treat %/_ in the prefix as wildcards.
       const rows = await db.prepare(
-        "SELECT key FROM bot_state WHERE substr(key, 1, length(?)) = ? " +
+        "SELECT key FROM bot_state WHERE key >= ? AND key < ? AND substr(key, 1, length(?)) = ? " +
         "AND (expires_at IS NULL OR expires_at > ?) AND key > ? ORDER BY key LIMIT ?"
-      ).bind(prefix, prefix, now(), cursor ?? "", limit + 1).all();
+      ).bind(prefix, prefix + String.fromCodePoint(0x10ffff), prefix, prefix,
+        now(), cursor ?? "", limit + 1).all();
       const pageNames = rows.results.slice(0, limit).map(row => row.key);
       const complete = rows.results.length <= limit;
       return {

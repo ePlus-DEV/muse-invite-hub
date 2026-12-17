@@ -1,5 +1,6 @@
 /* Durable Object guards Cloudflare submissions across isolates. No secrets or chat
  * IDs enter public issues; the existing GitHub catalog/consent checks still apply. */
+import { inviteRegistry } from "./invite-registry.mjs";
 import { submitNewCode } from "./github.mjs";
 import { TELEGRAM_USERNAME } from "./bot.mjs";
 import { writeDecision, WRITE_DAY_MS } from "./write-limit.mjs";
@@ -50,13 +51,13 @@ export class SubmissionGuard {
       if(await this.storage.getAlarm()===null)await this.storage.setAlarm(now+WRITE_DAY_MS);
       return json({allowed:true});
     }
-    if(new URL(request.url).pathname!=="/submit"||!CODE.test(p.code||"")||
+    if(new URL(request.url).pathname!=="/submit"||typeof p.code!=="string"||!CODE.test(p.code||"")||
        !Number.isSafeInteger(p.updateId)||p.updateId<0||!USER.test(p.username||""))return json({},400);
     const now=Date.now(), receipt=await this.storage.get("receipt");
     if(receipt?.code===p.code&&receipt.expires>now){
       return json({...receipt.result,kind:"pending"});
     }
-    const result=await this.submit(p.code,p.updateId,this.env.GITHUB_ISSUES_TOKEN,p.username);
+    const result=await this.submit(p.code,p.updateId,this.env.GITHUB_ISSUES_TOKEN,p.username,inviteRegistry(this.env.BOT_DB));
     if(result.kind==="submitted"){
       await this.storage.put("receipt",{code:p.code,result,expires:now+WRITE_DAY_MS});
       await this.storage.setAlarm(now+WRITE_DAY_MS);

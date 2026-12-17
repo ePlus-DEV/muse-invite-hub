@@ -308,3 +308,48 @@ test("blocked Telegram recipient never stalls other users or baseline advancemen
   assert.equal(await state.wasSent(1,"BBB222"),false);
   assert.equal((await publishNotifications(args)).sent,0);
 });
+
+test("notification provides copy buttons and separate detail links for the latest 12 codes",async()=>{
+  const {notificationTransport}=await import("./notification-view.mjs");
+  const state=fakeState([user(42,{subscribed:true,language:"vi"})]);
+  const calls=[];
+  let items=[];
+  const args={event,state,catalog:async()=>items,...notificationTransport(async(method,data)=>{
+    calls.push({method,data});return {message_id:10};
+  })};
+  await publishNotifications(args);
+  items=Array.from({length:1289},(_,i)=>({code:String(i).padStart(6,"0"),feedbackIssueNumber:i+1}));
+  await publishNotifications(args);
+  const {method,data}=calls[0];
+  assert.equal(method,"sendMessage");
+  assert.equal(data.parse_mode,"HTML");
+  assert.equal(data.reply_markup.inline_keyboard.length,6);
+  const buttons=data.reply_markup.inline_keyboard.flat();
+  assert.deepEqual(buttons.map(b=>b.copy_text.text),items.slice(-12).reverse().map(i=>i.code));
+  assert.match(data.text,/<code>001288<\/code> · <a href="https:\/\/muse.eplus.dev\/codes\/001288\/">🔗 Chi tiết<\/a>/);
+  assert.match(data.text,/Xem tất cả mã \(\+1277\)/);
+  assert.doesNotMatch(data.text,/000000/);
+  assert.equal((await publishNotifications(args)).sent,0);
+});
+
+test("a single invite has a full-width copy button and edits refresh the keyboard",async()=>{
+  const {notificationTransport,notificationView}=await import("./notification-view.mjs");
+  const view=notificationView("vi","A & B",[{code:"IT8ZP2"}]);
+  const calls=[];
+  const transport=notificationTransport(async(method,payload)=>calls.push([method,payload]));
+  await transport.send(1,view.text,view);
+  const [method,data]=calls[0];
+  assert.equal(method,"sendMessage");
+  assert.match(data.text,/^<b>A &amp; B<\/b>\n\n<code>IT8ZP2<\/code>/);
+  assert.deepEqual(data.reply_markup.inline_keyboard,[[{text:"📋 Sao chép IT8ZP2",copy_text:{text:"IT8ZP2"}}]]);
+  const updated=notificationView("en","A & B",[{code:"ABC123",detail:"Reported remaining: 0"}]);
+  await transport.edit(1,88,updated.text,updated);
+  const [edit,payload]=calls[1];
+  assert.equal(edit,"editMessageText");
+  assert.equal(payload.message_id,88);
+  assert.match(payload.text,/Reported remaining: 0/);
+  assert.deepEqual(payload.reply_markup.inline_keyboard[0][0].copy_text,{text:"ABC123"});
+  let attempts=0;
+  await assert.rejects(notificationTransport(async()=>{attempts++;throw Error("timeout");}).send(1,view.text,view));
+  assert.equal(attempts,1);
+});

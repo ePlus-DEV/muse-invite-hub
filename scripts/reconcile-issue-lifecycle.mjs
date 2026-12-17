@@ -1,4 +1,5 @@
 // Trusted main only. Recover missed feedback; never approve or publish it.
+import {reconcileRegistry,registryClient,registrySnapshot} from "./invite-registry.mjs";
 import {createHash} from "node:crypto";
 import {ensureCoreCapacity,isRateLimited,RateLimitDeferred} from "./lifecycle-api-capacity.mjs";
 import {execFileSync,spawnSync} from "node:child_process";
@@ -313,8 +314,17 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
   if(!liveResponse.ok)throw Error("Cannot verify live catalog; no mutations attempted");
   const live=await liveResponse.json();
   if(!Array.isArray(live))throw Error("Invalid live catalog");
+  let registry;
+  if(!dryRun&&!closureOnly)try {
+    const client=registryClient();
+    registry={client,snapshot:await registrySnapshot(client)};
+  } catch { console.warn("::warning::Invite registry unavailable. Skipping lifecycle sync."); }
   const issues=(await pages(api,"issues?state=open&sort=created&direction=asc")).filter(i=>!i.pull_request);
   let prs=await pages(api,"pulls?state=open");
+  if(registry&&await mainUnchanged())try {
+    const changed=await reconcileRegistry({...registry,issues,prs,catalog,plan:planIssueChange});
+    console.log("Reconciled invite registry rows: "+changed);
+  } catch { console.warn("::warning::Invite registry changed or unavailable. Retry on next lifecycle run."); }
   const summary={scanned:0,actions:0,closures:0,recoveries:0,reasons:{},failed:0};
   const retryPrefix="<!-- muse-lifecycle-retry:v1:";
   // Process closures and contributor reminders first. Expensive proposal

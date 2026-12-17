@@ -1,3 +1,5 @@
+import { REGISTRY_PATH, handleRegistry } from "./invite-registry.mjs";
+import { notificationTransport } from "./notification-view.mjs";
 /* Cloudflare Workers entry for the Telegram bot.
  *
  * Same behavior and messages as server.mjs (the OCI/Node runtime); only the
@@ -221,6 +223,7 @@ export async function handleWebhookRequest(request, env, deps = {}) {
     const revision = /^[a-f0-9]{40}$/.test(env?.BUILD_SHA || "") ? env.BUILD_SHA : "unknown";
     return respond(200, JSON.stringify({revision}), "application/json");
   }
+  if(url.pathname===REGISTRY_PATH)return handleRegistry(request,env,constantTimeEqual);
   if(url.pathname===INDEX_PATH){
     if(typeof env.BOT_DB?.prepare!=="function")return respond(503,"index not configured");
     return handleIndexRequest(request,{secret:env.TELEGRAM_NOTIFY_SECRET,
@@ -244,13 +247,8 @@ export async function handleWebhookRequest(request, env, deps = {}) {
     return notificationResponse(request,{
       secret:env.TELEGRAM_NOTIFY_SECRET,
       state:makeWorkerNotifyState(botStateStore(env)),
-      catalog:async()=> (await import("./github.mjs")).publishedCatalog(),
-      send:(chatId,text)=>notifyCall("sendMessage",{
-        chat_id:chatId,text,disable_web_page_preview:true
-      }),
-      edit:(chatId,messageId,text)=>notifyCall("editMessageText",{
-        chat_id:chatId,message_id:messageId,text,disable_web_page_preview:true
-      }),
+      catalog:async()=> (await import("./github.mjs")).rawPublishedCatalog(),
+      ...notificationTransport(notifyCall),
       logger:msg=>console.error(msg)
     });
   }

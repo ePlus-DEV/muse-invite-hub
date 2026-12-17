@@ -81,12 +81,16 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.issue_number > 0
         env:
           GH_TOKEN: ${{ secrets.EPLUS_BOT_TOKEN }}
+          TELEGRAM_NOTIFY_URL: ${{ vars.TELEGRAM_NOTIFY_URL }}
+          TELEGRAM_NOTIFY_SECRET: ${{ secrets.TELEGRAM_NOTIFY_SECRET }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
         run: node scripts/issue-to-pr.mjs
       - name: Drain oldest eligible Issues as eplus-bot
         if: github.event_name == 'issues' || github.event_name == 'schedule' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.issue_number == 0)
         env:
           GH_TOKEN: ${{ secrets.EPLUS_BOT_TOKEN }}
+          TELEGRAM_NOTIFY_URL: ${{ vars.TELEGRAM_NOTIFY_URL }}
+          TELEGRAM_NOTIFY_SECRET: ${{ secrets.TELEGRAM_NOTIFY_SECRET }}
           QUEUE_WAKE_ISSUE: ${{ github.event.issue.number }}
           QUEUE_WAKE_ACTION: ${{ github.event.action }}
           QUEUE_WAKE_UPDATED_AT: ${{ github.event.issue.updated_at }}

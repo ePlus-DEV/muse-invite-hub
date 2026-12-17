@@ -57,6 +57,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EPLUS_BOT_TOKEN: ${{ secrets.EPLUS_BOT_TOKEN }}
+          TELEGRAM_NOTIFY_URL: ${{ vars.TELEGRAM_NOTIFY_URL }}
+          TELEGRAM_NOTIFY_SECRET: ${{ secrets.TELEGRAM_NOTIFY_SECRET }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
           CLOSURE_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.closure_only }}
         run: node scripts/reconcile-issue-lifecycle.mjs

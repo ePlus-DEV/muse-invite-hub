@@ -676,7 +676,6 @@ test("CI completion wakes ready-first queue and bot sync avoids duplicate dispat
   assert.match(workflow,/core\.setOutput\("progress", "true"\);/);
   assert.match(workflow,/CI pending; continuing with other candidates/);
   assert.doesNotMatch(workflow,/workflow_id:"pages\.yml"/);
-  assert.match(workflow,/if: needs\.merge\.outputs\.merged == 'true' && needs\.merge\.outputs\.more != 'true'/);
   assert.match(workflow,/uses: \.\/\.github\/workflows\/pages\.yml/);
   assert.ok(workflow.includes("startsWith(github.event.workflow_run.head_branch, 'auto/issue-')"));
   assert.match(workflow,/confirmed_merge: true/);
@@ -883,4 +882,37 @@ test("verified owner count uses canonical comment, exact diff, and green head",(
   assert.equal(verifyDataProposal({...data,fileContents:{[record.path]:record.content+" "}}),false);
   assert.equal(autoMergeDecision({...data,newInviteEligible:true,runs:[run(HEAD,"failure")]}).eligible,false);
   assert.equal(autoMergeDecision({...data,newInviteEligible:true,runs:[run()]}).method,"verified-owner-count");
+});
+
+test("a blocked continuation still publishes earlier merges (#3628)", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/auto-merge.yml", import.meta.url), "utf8");
+  const publish = workflow.split("\n  publish:")[1].split("\n  continue_queue:")[0];
+  const wake = workflow.split("\n  continue_queue:")[1].split("\n  cleanup:")[0];
+  const pending = "needs.merge.outputs.merged == 'true' || inputs.pending_publish == true";
+  assert.ok(workflow.includes("candidates.slice(candidates.indexOf(candidate) + 1)"));
+  assert.match(workflow, /unscanned\.some\(p=>\s*!p\.draft && proposalSource\(p\)/);
+  assert.ok(publish.includes("needs: [merge, continue_queue]"));
+  assert.ok(publish.includes("!cancelled() && needs.continue_queue.outputs.dispatched != 'true' &&"));
+  assert.ok(publish.includes("(" + pending + ")"));
+  assert.ok(wake.includes("PENDING_PUBLISH: ${{ " + pending + " }}"));
+  assert.ok(wake.includes("dispatched: ${{ steps.wake.outputs.dispatched }}"));
+  assert.match(wake, /remaining < 1[\s\S]*return;[\s\S]*await github\.rest\.actions\.createWorkflowDispatch[\s\S]*pending_publish:process\.env\.PENDING_PUBLISH[\s\S]*core\.setOutput\("dispatched", "true"\)/);
+});
+
+test("reporter-only Drafts advance without owner attribution or maintainer approval",()=>{
+  const issue=newCodeIssue();
+  issue.body+="\n\n### Social post or profile URL (optional)\n\nhttps://www.threads.com/@example/post/ABC123";
+  const data={...botProposal(issue),repo:repository};
+  Object.assign(data.pr,{draft:true,body:"Tracks Issue #230."});
+  const path=data.files[0].filename;
+  const row=JSON.parse(data.fileContents[path]);
+  assert.equal(row.reporterOnly,true);
+  assert.equal(verifyDataProposal(data),true);
+  for (const extra of [{sourceUrl:"https://example.org"},{remaining:20},{ownerConfirmed:true}]) {
+    assert.equal(verifyDataProposal({...data,fileContents:{[path]:JSON.stringify({...row,...extra},null,2)+"\n"}}),false);
+  }
+  assert.throws(()=>verifyDataProposal({...data,issue:{...issue,body:issue.body.replace("[x]","[ ]")}}),/confirmations/);
+  assert.equal(verifyDataProposal({...data,issue:{...issue,state:"closed"}}),false);
+  assert.equal(verifyDataProposal({...data,pr:{...data.pr,user:{login:"other"}}}),false);
+  assert.equal(verifyDataProposal({...botProposal(),repo:repository}),false);
 });

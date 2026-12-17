@@ -93,6 +93,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
+      notification_status: ${{ steps.telegram_notify.outcome }}
       verified_sha: ${{ steps.live_verify.outputs.sha }}
       map_hash: ${{ steps.live_verify.outputs.map_hash }}
     environment:
@@ -275,6 +276,13 @@ jobs:
           node scripts/verify-production.mjs
           echo "map_hash=$(sha256sum _site/data/code-issues.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Sync verified production invite registry
+        if: steps.live_verify.outcome == 'success'
+        continue-on-error: true
+        env:
+          TELEGRAM_NOTIFY_URL: ${{ vars.TELEGRAM_NOTIFY_URL }}
+          TELEGRAM_NOTIFY_SECRET: ${{ secrets.TELEGRAM_NOTIFY_SECRET }}
+        run: node scripts/sync-invite-registry.mjs
       - name: Post preview links only after live asset checks
         continue-on-error: true # preview reporting must not block accepted production issues
         env:
@@ -282,9 +290,10 @@ jobs:
         run: node scripts/post-preview-status.mjs
       - name: Notify opted-in Telegram users after verified production publication
         id: telegram_notify
+        timeout-minutes: 12
         # A Telegram/Worker outage must not turn an already-live Pages release red.
         continue-on-error: true
-        if: ${{ !cancelled() && steps.live_verify.outcome == 'success' && vars.TELEGRAM_NOTIFY_URL != '' }}
+        if: ${{ !cancelled() && steps.live_verify.outcome == 'success' }}
         env:
           TELEGRAM_NOTIFY_URL: ${{ vars.TELEGRAM_NOTIFY_URL }}
           TELEGRAM_NOTIFY_SECRET: ${{ secrets.TELEGRAM_NOTIFY_SECRET }}
@@ -296,6 +305,23 @@ jobs:
           echo "::warning title=Telegram notifications pending::Pages is deployed, but Telegram delivery failed after retries. Check the Worker logs and rerun when fixed."
           echo "### Telegram notifications pending" >> "$GITHUB_STEP_SUMMARY"
           echo "GitHub Pages deployment succeeded; Telegram notification reconciliation failed. Review the Worker logs and retry the workflow after fixing the upstream service. Previously sent notifications are deduplicated in private bot state." >> "$GITHUB_STEP_SUMMARY"
+
+  notification_health:
+    name: Telegram delivery status
+    needs: deploy
+    if: ${{ !cancelled() && needs.deploy.outputs.verified_sha != '' }}
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Surface missing configuration, skipped delivery or exhausted retries
+        env:
+          DELIVERY_STATUS: ${{ needs.deploy.outputs.notification_status }}
+        run: |
+          if [ "$DELIVERY_STATUS" != success ]; then
+            echo "::error::Telegram delivery incomplete. Review the notify step in deploy. Pages is live and Issue reconciliation runs independently."
+            exit 1
+          fi
 
   reconcile_issues:
     name: Recheck published Issues
