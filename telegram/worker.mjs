@@ -1,3 +1,4 @@
+import { notificationTransport } from "./notification-view.mjs";
 /* Cloudflare Workers entry for the Telegram bot.
  *
  * Same behavior and messages as server.mjs (the OCI/Node runtime); only the
@@ -245,12 +246,7 @@ export async function handleWebhookRequest(request, env, deps = {}) {
       secret:env.TELEGRAM_NOTIFY_SECRET,
       state:makeWorkerNotifyState(botStateStore(env)),
       catalog:async()=> (await import("./github.mjs")).publishedCatalog(),
-      send:(chatId,text)=>notifyCall("sendMessage",{
-        chat_id:chatId,text,disable_web_page_preview:true
-      }),
-      edit:(chatId,messageId,text)=>notifyCall("editMessageText",{
-        chat_id:chatId,message_id:messageId,text,disable_web_page_preview:true
-      }),
+      ...notificationTransport(notifyCall),
       logger:msg=>console.error(msg)
     });
   }
