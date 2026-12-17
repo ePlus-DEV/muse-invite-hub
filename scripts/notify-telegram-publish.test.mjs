@@ -96,7 +96,7 @@ test("signed Worker paging batches D1 markers and resumes after a lost first res
       reads++;
       return Response.json(catalog);
     }
-    assert.match(url,/\/sendMessage$/);
+    assert.match(url,/\/sendRichMessage$/);
     delivered.push(JSON.parse(init.body).chat_id);
     return Response.json({ok:true,result:{message_id:123}});
   });
