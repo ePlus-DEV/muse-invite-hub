@@ -122,26 +122,46 @@ export async function collectLifecycle({items,issues,legacyIds,api,productionHea
       if(after?.production_head===before.production_head){
         if(snapshot?.production_head===before.production_head&&snapshot.source===LIFECYCLE_SOURCE)previous=snapshot;
         if(Array.isArray(catalog)){
-          const deployments=await api("repos/"+REPO+"/deployments?environment=github-pages&per_page=20");
-          const matching=(Array.isArray(deployments)?deployments:[]).filter(d=>d.sha===before.production_head&&d.environment==="github-pages"&&Number.isSafeInteger(d.id)).slice(0,4);
-          const times=[];
-          for(const d of matching){
-            const statuses=await api("repos/"+REPO+"/deployments/"+d.id+"/statuses?per_page=30");
-            for(const s of Array.isArray(statuses)?statuses:[]){
-              if(s.state==="success"&&timestamp(s.created_at))times.push(timestamp(s.created_at));
+          const missingPublished = !previous || catalog.some(i => i?.id && i?.code &&
+            (previous.codes?.[i.code]?.id !== i.id || !timestamp(previous.codes?.[i.code]?.publishedAt)));
+          if (missingPublished) {
+            const deployments=await api("repos/"+REPO+"/deployments?environment=github-pages&per_page=20");
+            const matching=(Array.isArray(deployments)?deployments:[]).filter(d=>d.sha===before.production_head&&d.environment==="github-pages"&&Number.isSafeInteger(d.id)).slice(0,4);
+            const times=[];
+            for(const d of matching){
+              const statuses=await api("repos/"+REPO+"/deployments/"+d.id+"/statuses?per_page=30");
+              for(const s of Array.isArray(statuses)?statuses:[]){
+                if(s.state==="success"&&timestamp(s.created_at))times.push(timestamp(s.created_at));
+              }
             }
+            if(times.length)priorPublication={at:times.sort().at(-1),records:new Map(catalog.filter(i=>i?.id&&i?.code).map(i=>[i.code,i.id]))};
           }
-          if(times.length)priorPublication={at:times.sort().at(-1),records:new Map(catalog.filter(i=>i?.id&&i?.code).map(i=>[i.code,i.id]))};
         }
       }
     }
   }catch(error){warn("Optional prior publication timestamps unavailable: "+error.message);}
   try{
-    const wanted=new Set([...history.values()].map(h=>h.first?.sha).filter(Boolean));
-    for(let page=1;page<=3;page++){
+    const prevCodes=previous?.codes||{};
+    const itemBySha=new Map();
+    for(const item of items){
+      if(legacyIds.has(item.id))continue;
+      const sha=history.get(recordPath(item))?.first?.sha;
+      if(!sha)continue;
+      const prior=prevCodes[item.code];
+      if(prior?.id===item.id&&prior.addedCommit===sha&&timestamp(prior.mergedAt)&&timestamp(prior.reviewedAt))continue;
+      itemBySha.set(sha,item);
+    }
+    const wanted=new Set(itemBySha.keys());
+    const remaining=new Set(wanted);
+    for(let page=1;page<=3 && remaining.size;page++){
       const batch=await api("repos/"+REPO+"/pulls?state=closed&sort=created&direction=desc&per_page=100&page="+page);
       if(!Array.isArray(batch))break;
-      mergedPRs.push(...batch.filter(p=>wanted.has(p.merge_commit_sha)&&p.merged_at&&p.base?.ref==="main"));
+      for(const p of batch){
+        if(wanted.has(p.merge_commit_sha)&&p.merged_at&&p.base?.ref==="main"){
+          mergedPRs.push(p);
+          remaining.delete(p.merge_commit_sha);
+        }
+      }
       if(batch.length<100)break;
     }
     const newest=[...mergedPRs].sort((a,b)=>String(b.merged_at).localeCompare(String(a.merged_at)));

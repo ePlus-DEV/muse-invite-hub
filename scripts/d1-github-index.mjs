@@ -5,9 +5,8 @@ import { randomUUID } from "node:crypto";
 import { hmacSignature } from "../telegram/notifications.mjs";
 import { INDEX_PATH } from "../telegram/github-index-worker.mjs";
 import { issueCodes, isShareCodeIssue } from "./code-issue-map.mjs";
-// Stay inside the deployed Worker’s one-hour snapshot TTL. Fresh deltas
-// are still mandatory and full audits continue to catch deleted rows.
-export const FULL_AUDIT_MS=45*60_000;
+// Refresh deltas within TTL; full audits run periodically to prune deleted rows.
+export const FULL_AUDIT_MS=6*60*60_000;
 export const OVERLAP_MS=2*60_000;
 const MAX_CHUNKS=200;
 const MAX_PAGE=200;
@@ -59,12 +58,12 @@ export function chunksFor(rows) {
   if(chunks.length>MAX_CHUNKS)throw Error("D1 history index exceeds snapshot bound");
   return chunks;
 }
-async function readSnapshot(client,kind,now) {
+async function readSnapshot(client,kind,now,{allowExpiredAudit=false}={}) {
   const {head}=await client(kind,{action:"head"});
   if(!head)return null;
   if(!/^[a-f0-9-]{36}$/.test(head.generation||"")||!Number.isSafeInteger(head.count)||head.count<0||head.count>MAX_CHUNKS||
      !Number.isSafeInteger(head.since)||!Number.isSafeInteger(head.fullAt)||head.fullAt>head.since||
-     head.fullAt<=0||head.since>now||now-head.fullAt>=FULL_AUDIT_MS)return null;
+     head.fullAt<=0||head.since>now||(!allowExpiredAudit&&now-head.fullAt>=FULL_AUDIT_MS))return null;
   const rows=[];
   for(let i=0;i<head.count;i++){
     const result=await client(kind,{action:"chunk",generation:head.generation,index:i});
@@ -73,7 +72,7 @@ async function readSnapshot(client,kind,now) {
   }
   if(rows.some(x=>!validNumber(x?.number))||new Set(rows.map(x=>x.number)).size!==rows.length)
     throw Error("Invalid D1 history snapshot");
-  return {head,rows};
+  return {head,rows,auditExpired:now-head.fullAt>=FULL_AUDIT_MS};
 }
 export async function writeSnapshot(client,kind,rows,since,fullAt) {
   const generation=randomUUID(),chunks=chunksFor(rows);
@@ -95,21 +94,26 @@ export async function scanHistory({list,cutoff=null}) {
   }
   throw Error("GitHub history pagination bound exceeded");
 }
-export async function indexedHistory({kind,list,project,accept=()=>true,client=null,now=Date.now,report=reportDefault}) {
+export async function indexedHistory({kind,list,project,accept=()=>true,preserve=null,onSnapshot=null,client=null,now=Date.now,report=reportDefault}) {
   const started=now();let snapshot=null;
-  if(client)try{snapshot=await readSnapshot(client,kind,started);}catch(error){report("D1 "+kind+" cache miss: "+error.message);}
+  if(client)try{snapshot=await readSnapshot(client,kind,started,{allowExpiredAudit:Boolean(preserve)});}catch(error){report("D1 "+kind+" cache miss: "+error.message);}
   if(snapshot && !snapshot.rows.every(accept))snapshot=null;
-  const full=!snapshot;
+  const auditExpired=Boolean(snapshot?.auditExpired);
+  const full=!snapshot||auditExpired;
   // Always consult GitHub. Never fall back to stale history on upstream errors.
   const raw=await scanHistory({list,cutoff:full?null:Math.max(0,snapshot.head.since-OVERLAP_MS)});
-  const rows=new Map((snapshot?.rows||[]).map(row=>[row.number,row]));
+  const previousRows=new Map((snapshot?.rows||[]).map(row=>[row.number,row]));
+  const rows=auditExpired?new Map():new Map(previousRows);
   for(const value of raw){
     const row=project(value);
-    if(row)rows.set(value.number,row);else rows.delete(value.number);
+    if(row)rows.set(value.number,preserve?preserve(row,previousRows.get(value.number)):row);
+    else rows.delete(value.number);
   }
   const result=[...rows.values()].sort((a,b)=>a.number-b.number);
-  if(client)try{await writeSnapshot(client,kind,result,started,full?started:snapshot.head.fullAt);}
+  const fullAt=full?started:snapshot.head.fullAt;
+  if(client)try{await writeSnapshot(client,kind,result,started,fullAt);}
     catch(error){report("D1 "+kind+" index write deferred: "+error.message);}
+  onSnapshot?.({rows:result,since:started,fullAt,full});
   report("GitHub "+kind+" "+(full?"full audit":"incremental refresh")+": "+raw.length+" fetched; "+result.length+" indexed.");
   return result;
 }

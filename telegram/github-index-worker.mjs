@@ -1,7 +1,7 @@
 // Private D1-backed advisory history index. Separate namespace from Telegram profiles.
 import { hmacSignature } from "./notifications.mjs";
 export const INDEX_PATH = "/internal/github-index/v1";
-export const INDEX_TTL = 3600;
+export const INDEX_TTL = 7 * 24 * 3600;
 const MAX_BYTES = 240_000;
 const MAX_CHUNKS = 200;
 const KINDS = new Set(["issues","closed-prs","contributors"]);

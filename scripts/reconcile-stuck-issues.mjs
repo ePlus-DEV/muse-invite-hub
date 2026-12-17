@@ -133,10 +133,14 @@ export async function reconcileStuckIssues({
   }
   // Read the live oldest-first queue a page at a time. Stop once the batch
   // is full, instead of fetching every Issue's comments on every wake-up.
+  const loadedIssues = [];
+  let allOpenLoaded = false;
   async function* fetchIssues() {
     for (let page = 1; ; page++) {
       const batch = await api("GET",
         "issues?state=open&sort=created&direction=asc&per_page=100&page=" + page, token);
+      loadedIssues.push(...batch.filter(x => !x.pull_request));
+      if (batch.length < 100) allOpenLoaded = true;
       yield* batch.sort(oldestFirst);
       if (batch.length < 100) break;
     }
@@ -155,10 +159,16 @@ export async function reconcileStuckIssues({
   // Select the complete bounded batch before any writes: closing Issues
   // while paging the live list would shift subsequent page offsets.
   const candidates = [];
+  let listSnapshot = null;
   try {
-    const source = listOpenIssues
-      ? (await listOpenIssues()).filter(isQueueIssue).sort(oldestFirst)
-      : fetchIssues();
+    let source;
+    if (listOpenIssues) {
+      listSnapshot = (await listOpenIssues()).filter(isQueueIssue).sort(oldestFirst);
+      source = listSnapshot;
+      allOpenLoaded = true;
+    } else {
+      source = fetchIssues();
+    }
     for await (const issue of source) {
       if (!isQueueIssue(issue)) continue;
       summary.scanned++;
@@ -172,7 +182,7 @@ export async function reconcileStuckIssues({
         break;
       }
       const reason = stuckReason(issue, comments, now, wake);
-      if (reason) candidates.push({number:issue.number, reason});
+      if (reason) candidates.push({number:issue.number, issue, reason});
       if (candidates.length >= maxPerRun) break;
     }
   } catch (error) {
@@ -181,12 +191,17 @@ export async function reconcileStuckIssues({
     console.warn("FIFO queue deferred: " + summary.deferred);
     return summary;
   }
+  const sharedCache = {};
+  const openIssues = listOpenIssues ? listSnapshot : (allOpenLoaded ? loadedIssues : null);
   for (const candidate of candidates) {
     summary.reasons[candidate.reason] = (summary.reasons[candidate.reason] || 0) + 1;
     console.log("Processing queued Issue #" + candidate.number +
       " (" + candidate.reason + ")");
     try {
-      await run({ number: candidate.number, token, repository });
+      await run({
+        number: candidate.number, token, repository,
+        issue: candidate.issue, openIssues, cache: sharedCache
+      });
       summary.reprocessed++;
     } catch (error) {
       summary.failed++;

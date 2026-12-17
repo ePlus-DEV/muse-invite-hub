@@ -64,7 +64,11 @@ jobs:
         run: |
           set -euo pipefail
           remaining="$(gh api rate_limit --jq '.resources.core.remaining')"
-          if [ "$remaining" -lt 750 ]; then
+          header_rem="$(node -e 'fetch("https://api.github.com/repos/"+process.env.GITHUB_REPOSITORY+"/git/ref/heads/main",{headers:{Authorization:"Bearer "+process.env.GH_TOKEN,Accept:"application/vnd.github+json","User-Agent":"muse-pages"}}).then(r=>console.log(r.headers.get("x-ratelimit-remaining")??"")).catch(()=>console.log(""))')"
+          if [[ "$header_rem" =~ ^[0-9]+$ ]] && [ "$header_rem" -lt "$remaining" ]; then
+            remaining="$header_rem"
+          fi
+          if [ "$remaining" -lt 200 ]; then
             echo "::warning::Production deployment deferred: insufficient GitHub API capacity ($remaining remaining). Next hourly slot will retry."
             echo "### Deployment deferred: core API remaining $remaining" >> "$GITHUB_STEP_SUMMARY"
             echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -136,7 +140,11 @@ jobs:
         run: |
           set -euo pipefail
           remaining="$(gh api rate_limit --jq '.resources.core.remaining')"
-          if [ "$remaining" -lt 250 ]; then
+          header_rem="$(node -e 'fetch("https://api.github.com/repos/"+process.env.GITHUB_REPOSITORY+"/git/ref/heads/main",{headers:{Authorization:"Bearer "+process.env.GH_TOKEN,Accept:"application/vnd.github+json","User-Agent":"muse-pages"}}).then(r=>console.log(r.headers.get("x-ratelimit-remaining")??"")).catch(()=>console.log(""))')"
+          if [[ "$header_rem" =~ ^[0-9]+$ ]] && [ "$header_rem" -lt "$remaining" ]; then
+            remaining="$header_rem"
+          fi
+          if [ "$remaining" -lt 150 ]; then
             echo "::error::Deployment deferred after acquiring publish lock: insufficient API quota ($remaining)."
             echo "### Deployment deferred: core API remaining $remaining" >> "$GITHUB_STEP_SUMMARY"
             exit 1

@@ -62,3 +62,22 @@ test("pagination stops after reaching overlap cutoff",async()=>{
   const result=await scanHistory({cutoff:base,list:async()=>{calls++;return [...Array.from({length:99},(_,i)=>row(i+1)),old];}});
   assert.equal(result.length,100);assert.equal(calls,1);
 });
+test("preserve retains advisory cache fields across full audits while still dropping deleted rows",async()=>{
+  const h=harness();
+  let rows=[row(1),row(2)];
+  const opts={
+    kind:"closed-prs",client:h.client,now:h.now,report:()=>{},
+    project:x=>({...projectIssue(x),telegramVerified:x.number===1}),
+    preserve:(next,prev)=>prev?.telegramVerified?{...next,telegramVerified:true}:next,
+    list:async()=>rows
+  };
+  await indexedHistory(opts);
+  // After FULL_AUDIT_MS expires, only #1 remains upstream; #1 retains telegramVerified while #2 is pruned.
+  h.advance(FULL_AUDIT_MS);
+  rows=[row(1)];
+  const audited=await indexedHistory({
+    ...opts,
+    project:projectIssue
+  });
+  assert.deepEqual(audited.map(x=>[x.number,x.telegramVerified]),[[1,true]]);
+});

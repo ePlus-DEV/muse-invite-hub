@@ -4,7 +4,7 @@
  */
 import { readFileSync } from "node:fs";
 import { loadDeployedAncestry } from "./deployed-ancestry.mjs";
-import { listOpenIssueNumbers, reviewQueue, publicationProbe } from "./close-accepted-issues.mjs";
+import { listOpenIssueNumbers, reviewQueue, publicationProbe, gitPullFiles, gitCommittedFile } from "./close-accepted-issues.mjs";
 import { MAX_INVITES_PER_CODE, validReportedQuota } from "./invite-quota-policy.mjs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
@@ -232,7 +232,7 @@ async function liveQuotaReady(request,record) {
 }
 
 export async function closePublishedCommentCounts({
-  token, deployedSha, repository=REPO, request=fetch, catalog, mapping, containsMerge, openIssueNumbers, candidates, onPending, onFailure
+  token, deployedSha, repository=REPO, request=fetch, catalog, mapping, containsMerge, openIssueNumbers, candidates, readPullFiles=null, readCommittedFile=null, onPending, onFailure
 }={}) {
   if(repository!==REPO || !token || !SHA.test(deployedSha||"")) {
     throw Error("Trusted repository, token and exact deployed SHA required.");
@@ -310,7 +310,8 @@ export async function closePublishedCommentCounts({
         pendingFeedback=true;
       }
       if (pendingFeedback) {defer("new feedback awaiting review");continue;}
-      const files=await api("GET","pulls/"+prNumber+"/files?per_page=100");
+      const files=(containsMerge && readPullFiles ? readPullFiles(mergeSha, prNumber) : null) ??
+        await api("GET","pulls/"+prNumber+"/files?per_page=100");
       const path=recordPath(item);
       if(files.length!==1 || files[0].filename!==path || files[0].status==="removed") {
         defer("reviewed files mismatch");continue;
@@ -319,11 +320,17 @@ export async function closePublishedCommentCounts({
         const comparison=await api("GET","compare/"+mergeSha+"..."+deployedSha);
         if(!["identical","ahead"].includes(comparison.status)) {defer("merge not deployed");continue;}
       }
-      const committed=await api("GET","contents/"+path+"?ref="+mergeSha);
-      if(committed.encoding!=="base64") {defer("missing merged record");continue;}
+      const rawCommitted = containsMerge && readCommittedFile ? readCommittedFile(mergeSha, path) : null;
       let mergedRecord;
-      try {mergedRecord=JSON.parse(Buffer.from(committed.content.replace(/\s/g,""),"base64").toString("utf8"));}
-      catch {defer("invalid merged record");continue;}
+      try {
+        if (rawCommitted !== null) {
+          mergedRecord = JSON.parse(rawCommitted);
+        } else {
+          const committed=await api("GET","contents/"+path+"?ref="+mergeSha);
+          if(committed.encoding!=="base64") {defer("missing merged record");continue;}
+          mergedRecord=JSON.parse(Buffer.from(committed.content.replace(/\s/g,""),"base64").toString("utf8"));
+        }
+      } catch {defer("invalid merged record");continue;}
       if(!sameQuota(mergedRecord,item) || !await liveQuotaReady(request,item)) {
         defer("live or committed quota mismatch");continue;
       }
@@ -363,12 +370,15 @@ export async function closePublishedCommentCounts({
 if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   try {
     const deployedMap=JSON.parse(readFileSync("_site/data/code-issues.json","utf8"));
+    const hasAncestryFile=Boolean(process.env.DEPLOYED_ANCESTRY_FILE);
     await closePublishedCommentCounts({
       token:process.env.GH_TOKEN,deployedSha:process.env.DEPLOYED_SHA,
       repository:process.env.GITHUB_REPOSITORY,
       catalog:readCatalog().filter(item=>Object.hasOwn(deployedMap,item.code)),
       mapping:deployedMap,
       containsMerge:loadDeployedAncestry(process.env.DEPLOYED_ANCESTRY_FILE,process.env.DEPLOYED_SHA),
+      readPullFiles:hasAncestryFile?gitPullFiles:null,
+      readCommittedFile:hasAncestryFile?gitCommittedFile:null,
       openIssueNumbers:await listOpenIssueNumbers(apiRequest(fetch,process.env.GH_TOKEN))
     });
   } catch(error) {

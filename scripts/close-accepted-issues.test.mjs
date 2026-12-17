@@ -580,3 +580,58 @@ test("a failed close retries from the existing marker without a second comment",
   assert.equal(f.m.events.filter(x=>x==="POST issues/90/comments").length,1);
   assert.equal(f.m.issue.state,"closed");
 });
+test("D1 closed-prs skips verified closed Telegram PRs on repeat runs and uses local file callbacks",async()=>{
+  const closedTg=issue({number:88,state:"closed",state_reason:"completed",user:{login:"hoangsvit"},created_at:"2026-11-12T00:00:00Z",body:telegramBody});
+  const closedTgPr={...telegramPR(),number:89,title:"data: review ALFA12 invite (issue #88)",
+    body:"## Automated draft proposal\nPrepared from consented Telegram contributor undefined in public Issue #88. GitHub Issue author @hoangsvit is the bot credential, not the code owner.\nCode: **ALFA12**. Change: **add Telegram source**.",
+    head:{ref:"auto/issue-88-invite",repo:{full_name:repo}}};
+  const openOther=issue({number:90,state:"open",title:"[Invite] BRAVO2",body:"### Invite code\n\nBRAVO2\n\n### Code source\n\nGitHub (my own code)"});
+  const bravoPr=pr({title:"data: review BRAVO2 invite (issue #90)",body:"## Automated draft proposal\nPrepared from public Issue #90 by @contributor.\nCode: **BRAVO2**. Change: **add**."});
+  const d1=new Map();
+  const indexClient=async(kind,p)=>{
+    if(p.action==="head")return {head:d1.get(kind+":head")??null};
+    if(p.action==="put"){d1.set(kind+":"+p.generation+":"+p.index,p.rows);return {ok:true};}
+    if(p.action==="chunk")return {rows:d1.get(kind+":"+p.generation+":"+p.index)};
+    if(p.action==="commit"){d1.set(kind+":head",{generation:p.generation,count:p.count,since:p.since,fullAt:p.fullAt});return {ok:true};}
+    throw Error("unexpected");
+  };
+  const calls=[];
+  const makeRequest=()=>async(raw,options={})=>{
+    const u=new URL(raw);
+    if(u.host==="muse.eplus.dev")return {ok:true,status:200,text:async()=>html(u.pathname.split("/")[2])};
+    const path=u.pathname.replace("/repos/"+repo+"/","");
+    calls.push((options.method||"GET")+" "+path);
+    if(path==="pulls/89/files")throw Error("should use readPullFiles");
+    if(path==="issues/88")return {ok:true,status:200,json:async()=>closedTg};
+    if(path==="issues/88/comments")return {ok:true,status:200,json:async()=>[{user:{login:"eplus-bot"},body:"<!-- muse-accepted-contribution -->"}]};
+    if(path==="issues/90")return {ok:true,status:200,json:async()=>openOther};
+    if(path==="issues/90/comments")return {ok:true,status:200,json:async()=>[]};
+    if(path==="pulls/91")return {ok:true,status:200,json:async()=>bravoPr};
+    if(options.method==="POST"||options.method==="PATCH"){
+      if(path.startsWith("issues/90"))openOther.state="closed";
+      return {ok:true,status:200,json:async()=>({id:1})};
+    }
+    throw Error("Unexpected "+path);
+  };
+  const shared={
+    token:"test",deployedSha:deployed,containsMerge:sha=>sha===merged,
+    catalog:[{...telegramRecord(),id:"community-issue-88",feedbackIssueNumber:88},{code:"BRAVO2",feedbackIssueNumber:90}],
+    indexClient,snapshot:async()=>({[code]:88,BRAVO2:90}),sleep:async()=>{},report:()=>{},
+    readPullFiles:(sha,num)=>num===89?[{filename:"data/invite-records/community-issue-88.json"}]:[{filename:"data/invites.json"}],
+    readCommittedFile:()=>null
+  };
+  await reconcilePublished({
+    ...shared,request:makeRequest(),
+    api:async(m,p)=>{calls.push(m+" "+p);if(p.startsWith("issues?"))return [{number:90}];if(p.startsWith("pulls?"))return [closedTgPr,bravoPr];return {ok:true,status:200,...closedTgPr};}
+  });
+  assert.ok(calls.includes("GET issues/88"));
+  assert.equal(calls.filter(c=>c==="GET pulls/89/files").length,0);
+  assert.equal(calls.filter(c=>c==="GET pulls/89").length,0);
+  calls.length=0;
+  openOther.state="open";
+  await reconcilePublished({
+    ...shared,request:makeRequest(),
+    api:async(m,p)=>{calls.push(m+" "+p);if(p.startsWith("issues?"))return [{number:90}];if(p.startsWith("pulls?"))return [];if(p==="pulls/91")return bravoPr;throw Error("Unexpected "+p);}
+  });
+  assert.equal(calls.includes("GET issues/88"),false);
+});
