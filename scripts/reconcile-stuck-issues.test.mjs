@@ -209,3 +209,9 @@ test("catalog size failures re-enter the hourly retry queue", () => {
   const comments = [botComment("⚠️ Invite record directory exceeds supported size", NOW - 2 * HOUR)];
   assert.equal(stuckReason(issue, comments, NOW), "transient-error");
 });
+
+test("D1 conflicts re-enter FIFO without waiting for an Issue edit",()=>{
+  const body="Invite ABC123 is already tracked by PR #42. Check the original submission.";
+  assert.equal(stuckReason(inviteIssue(),[botComment(body,NOW-HOUR)],NOW),"publication-retry");
+  assert.equal(stuckReason(inviteIssue(),[botComment(body,NOW-1000)],NOW),null);
+});
