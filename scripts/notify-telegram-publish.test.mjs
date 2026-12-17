@@ -77,3 +77,58 @@ test("missing credentials and invalid continuation cursor fail closed",async()=>
     ...settings,fetchImpl:async()=>Response.json({complete:false,nextCursor:""})
   }),/Invalid notification continuation cursor/);
 });
+
+test("signed Worker paging batches D1 markers and resumes after a lost first response",async t=>{
+  const {fakeD1}=await import("../telegram/test-d1.mjs");
+  const {makeBotStateStore}=await import("../telegram/d1-state.mjs");
+  const {handleWebhookRequest}=await import("../telegram/worker.mjs");
+  const db=fakeD1(),store=makeBotStateStore(db);
+  const env={BOT_DB:db,TELEGRAM_NOTIFY_SECRET:secret,TELEGRAM_BOT_TOKEN:"test"};
+  const catalog=Array.from({length:1600},(_,i)=>({code:String(i).padStart(6,"0")}));
+  await store.put("notify:baseline",JSON.stringify(catalog.slice(0,1500).map(x=>"U:"+x.code)));
+  for(let id=1;id<=8;id++)await store.put("profile:"+id,JSON.stringify({subscribed:id!==4}));
+  const delivered=[],counts=[],logs=[];
+  let reads=0,queries=0;
+  const prepare=db.prepare.bind(db);
+  db.prepare=sql=>{queries++;return prepare(sql);};
+  t.mock.method(globalThis,"fetch",async (url,init)=>{
+    if(url==="https://muse.eplus.dev/data/invites.json"){
+      reads++;
+      return Response.json(catalog);
+    }
+    assert.match(url,/\/sendMessage$/);
+    delivered.push(JSON.parse(init.body).chat_id);
+    return Response.json({ok:true,result:{message_id:123}});
+  });
+  const fetchImpl=async (url,init)=>{
+    queries=0;
+    const response=await handleWebhookRequest(new Request(url,init),env);
+    counts.push(queries);
+    if(counts.length===1){
+      assert.equal(JSON.parse(await store.get("notify:baseline")).length,1500);
+      throw new DOMException("lost response","TimeoutError");
+    }
+    return response;
+  };
+  const result=await reconcileTelegramNotifications({...settings,fetchImpl,
+    logger:{warn:m=>logs.push(m),info:m=>logs.push(m)}});
+  assert.equal(result.pages,3);
+  assert.equal(reads,2,"only first page and its retry read the full catalog");
+  assert.deepEqual(delivered,[1,2,3,5,6,7,8]);
+  assert.ok(counts.every(n=>n<30),JSON.stringify(counts));
+  assert.equal(await store.get("notify:sent:8:001599"),"1");
+  assert.equal(await store.get("notify:sent:4:001599"),null);
+  assert.equal(JSON.parse(await store.get("notify:baseline")).length,1600);
+  assert.doesNotMatch(logs.join(" "),/profile:|notify:sent:/);
+  await reconcileTelegramNotifications({...settings,fetchImpl});
+  assert.equal(delivered.length,7);
+});
+
+test("timeout while reading the response body retries the same page",async()=>{
+  let calls=0;
+  await reconcileTelegramNotifications({...settings,fetchImpl:async()=>{
+    if(++calls===1)return {ok:true,json:async()=>{throw new DOMException("timeout","AbortError");}};
+    return Response.json({complete:true,sent:0});
+  }});
+  assert.equal(calls,2);
+});

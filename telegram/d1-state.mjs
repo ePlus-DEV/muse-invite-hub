@@ -63,6 +63,25 @@ export function makeBotStateStore(db, now = () => Date.now()) {
   return {
     get: getFromD1,
 
+    // One indexed read and one atomic insert per recipient, including a
+    // backlog of many publications. Bind JSON to avoid per-key SQL parameters.
+    async existingKeys(keys) {
+      await ensureSchema();
+      const rows = await db.prepare(
+        "SELECT key FROM bot_state WHERE key IN (SELECT value FROM json_each(?)) " +
+        "AND (expires_at IS NULL OR expires_at > ?)"
+      ).bind(JSON.stringify(keys), now()).all();
+      return new Set(rows.results.map(row => row.key));
+    },
+
+    async markDelivered(keys) {
+      await ensureSchema();
+      await db.prepare(
+        "INSERT OR REPLACE INTO bot_state (key, value, expires_at) " +
+        "SELECT value, '1', NULL FROM json_each(?)"
+      ).bind(JSON.stringify(keys)).run();
+    },
+
     async put(key, value, options = {}) {
       await putToD1(key, value, options?.expirationTtl);
     },
@@ -79,9 +98,10 @@ export function makeBotStateStore(db, now = () => Date.now()) {
       // substr comparison, not LIKE: SQLite LIKE is case-insensitive for
       // ASCII and would treat %/_ in the prefix as wildcards.
       const rows = await db.prepare(
-        "SELECT key FROM bot_state WHERE substr(key, 1, length(?)) = ? " +
+        "SELECT key FROM bot_state WHERE key >= ? AND key < ? AND substr(key, 1, length(?)) = ? " +
         "AND (expires_at IS NULL OR expires_at > ?) AND key > ? ORDER BY key LIMIT ?"
-      ).bind(prefix, prefix, now(), cursor ?? "", limit + 1).all();
+      ).bind(prefix, prefix + String.fromCodePoint(0x10ffff), prefix, prefix,
+        now(), cursor ?? "", limit + 1).all();
       const pageNames = rows.results.slice(0, limit).map(row => row.key);
       const complete = rows.results.length <= limit;
       return {
