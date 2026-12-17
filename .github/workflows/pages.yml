@@ -276,6 +276,13 @@ jobs:
           node scripts/verify-production.mjs
           echo "map_hash=$(sha256sum _site/data/code-issues.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Sync verified production invite registry
+        if: steps.live_verify.outcome == 'success'
+        continue-on-error: true
+        env:
+          TELEGRAM_NOTIFY_URL: ${{ vars.TELEGRAM_NOTIFY_URL }}
+          TELEGRAM_NOTIFY_SECRET: ${{ secrets.TELEGRAM_NOTIFY_SECRET }}
+        run: node scripts/sync-invite-registry.mjs
       - name: Post preview links only after live asset checks
         continue-on-error: true # preview reporting must not block accepted production issues
         env:

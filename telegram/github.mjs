@@ -150,7 +150,7 @@ export function submissionContainsCode(issue,code) {
 async function findExistingTelegramSubmission(code,token) {
   // GitHub's /issues collection includes PRs; skip those. Fail closed rather
   // than creating a duplicate when the repo grows beyond our scan budget.
-  for(let page=1;page<=20;page++){
+  for(let page=1;page<=45;page++){
     const batch=await github("issues?state=all&per_page=100&page="+page,token);
     const match=batch.find(issue=>submissionContainsCode(issue,code));
     if(match)return match;
@@ -158,22 +158,42 @@ async function findExistingTelegramSubmission(code,token) {
   }
   throw Error("Issue scan exceeded safe pagination limit");
 }
-export async function submitNewCode(code,updateId,token,username) {
-  if(!CODE_PATTERN.test(code)||!Number.isSafeInteger(updateId)||
+export async function submitNewCode(code,updateId,token,username,registry) {
+  if(typeof code!=="string"||!CODE_PATTERN.test(code)||!Number.isSafeInteger(updateId)||
       !TELEGRAM_USERNAME.test(username||""))throw Error("Invalid public contribution identity");
   // Serialize repeated submissions within this process.
   const previous=submissionLocks.get(code)||Promise.resolve();
-  const work=previous.catch(()=>{}).then(()=>submitNewCodeUnlocked(code,token,username));
+  const work=previous.catch(()=>{}).then(()=>submitNewCodeUnlocked(code,token,username,registry));
   submissionLocks.set(code,work);
   try{return await work;}finally{
     if(submissionLocks.get(code)===work)submissionLocks.delete(code);
   }
 }
-async function submitNewCodeUnlocked(code,token,username) {
+async function submitNewCodeUnlocked(code,token,username,registry) {
   const existing=(await publishedCatalog()).find(item=>item.code===code);
   if(existing)return {kind:"listed",url:SITE+"/codes/"+encodeURIComponent(code)+"/"};
+  let previous;
+  if(registry){
+    const {rows,time}=await registry({action:"read",codes:[code]});
+    previous=rows[0];
+    if(previous?.issue){
+      const source=await github("issues/"+previous.issue,token);
+      if(submissionContainsCode(source,code))
+        return {kind:source.state==="open"?"pending":"closed",url:source.html_url};
+    }
+    if(previous&&(previous.expires>time||!["reserved","rejected","withdrawn"].includes(previous.state)))
+      throw Error("Invite registry awaiting reconciliation");
+  }
   const prior=await findExistingTelegramSubmission(code,token);
   if(prior)return {kind:prior.state==="open"?"pending":"closed",url:prior.html_url};
+  // Reserve immediately before POST. Ambiguous network failures keep the
+  // short lease, and every retry still checks GitHub for an accepted write.
+  let reservation;
+  if(registry){
+    reservation=await registry({action:"write",rows:[{code,state:"reserved",issue:null,pr:null,
+      version:previous?.version??null}]});
+    if(!reservation.ok)throw Error("Concurrent invite submission");
+  }
   // Use the same [Invite] Issue Form as other platforms. The internal Telegram
   // marker instructs the trusted planner to avoid GitHub-bot owner attribution
   // and to propose a Ready PR eligible for independent, trusted validation.
@@ -212,6 +232,15 @@ async function submitNewCodeUnlocked(code,token,username) {
       "<!-- muse-telegram-submission:"+code+" -->",
     ].join("\n")
   });
+  if(registry){
+    // The public Issue already exists. A lost acknowledgment must not
+    // turn a successful submission into a second POST.
+    try {
+      const result=await registry({action:"write",rows:[{code,state:"issue_open",
+        issue:issue.number,pr:null,version:reservation.version}]});
+      if(!result.ok)throw Error("Reservation changed");
+    } catch { console.warn("Invite registry update deferred to lifecycle reconciliation"); }
+  }
   return {kind:"submitted",url:issue.html_url};
 }
 async function containsCommentMarker(issueNo,marker,token) {

@@ -67,6 +67,7 @@ jobs:
           node --test scripts/reconcile-issue-lifecycle.test.mjs
           node --test scripts/issue-to-pr.test.mjs scripts/close-accepted-issues.test.mjs scripts/close-deleted-issue-prs.test.mjs scripts/reconcile-stuck-issues.test.mjs
           node --test scripts/auto-merge.test.mjs
+          node --test scripts/invite-registry.test.mjs
           node --test scripts/cleanup-merged-branches.test.mjs
           node --check scripts/issue-triage.mjs
           node --test scripts/issue-triage.test.mjs
