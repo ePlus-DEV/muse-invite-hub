@@ -128,6 +128,9 @@ test("submit and report are explicitly confirmed, then sent to GitHub once",asyn
     assert.equal(calls.submit.length,1,"Repeated Telegram delivery is idempotent");
     assert.equal((await post(message(12,"/report DPNIHH worked"))).status,200);
     assert.equal(calls.report.length,0);
+    const confirmButton=sent.at(-1).payload.reply_markup.inline_keyboard[0][0];
+    assert.equal(confirmButton.text,"Confirm public report");
+    assert.doesNotMatch(confirmButton.text,/\{code\}|\{outcome\}/);
     assert.equal((await post(callback(13,"t:report:DPNIHH:worked"))).status,200);
     assert.equal(calls.report.length,1);
     assert.deepEqual(calls.report[0],["DPNIHH","worked",13,"issue-token-test"]);
@@ -628,7 +631,8 @@ test("OCI onboarding differentiates invite seekers and contributors without publ
     assert.match(directList.text,/Mã mời cộng đồng/);
     assert.equal(directList.reply_markup.inline_keyboard[0][0].callback_data,"t:detail:DPNIHH");
     assert.equal(directList.reply_markup.inline_keyboard.length,3);
-    assert.equal(directList.reply_markup.inline_keyboard[2][2].callback_data,"t:home");
+    assert.equal(directList.reply_markup.inline_keyboard[2].length,2);
+    assert.equal(directList.reply_markup.inline_keyboard[2][1].callback_data,"t:home");
     assert.equal((await post(callback(708,"t:need"))).status,200);
     assert.match(sent.at(-1).payload.text,/Mã mời cộng đồng/,
       "Old inline Need code actions must also navigate directly to codes");

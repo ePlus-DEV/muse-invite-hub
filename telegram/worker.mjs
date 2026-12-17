@@ -12,6 +12,7 @@ import { notificationTransport } from "./notification-view.mjs";
  * Secrets arrive only as Worker secrets (env), never from repository files.
  */
 import { parseUpdate, keyboard, MAX_UPDATE_ATTEMPTS } from "./bot.mjs";
+import { escapeHtml } from "./html.mjs";
 import { replyKeyboard } from "./menu.mjs";
 import { createMenuSync } from "./menu-sync.mjs";
 import { handleLegacy } from "./legacy.mjs";
@@ -121,19 +122,19 @@ export function createBotHandler({ token, githubToken, telegramApi, services = {
     return result.result;
   });
   async function send(chat_id, text, buttons) {
-    const payload = { chat_id, text, disable_web_page_preview: true };
+    const payload = { chat_id, text, parse_mode: "HTML", disable_web_page_preview: true };
     if (buttons) payload.reply_markup = keyboard(buttons);
     return call("sendMessage", payload);
   }
   async function edit(chatId,messageId,text,buttons) {
     return call("editMessageText",{
-      chat_id:chatId,message_id:messageId,text,disable_web_page_preview:true,
+      chat_id:chatId,message_id:messageId,text,parse_mode:"HTML",disable_web_page_preview:true,
       reply_markup:keyboard(buttons||[])
     });
   }
   async function sendMenu(chatId,text,language="en",role="legacy") {
     return call("sendMessage",{
-      chat_id:chatId,text,disable_web_page_preview:true,reply_markup:replyKeyboard(language,role)
+      chat_id:chatId,text,parse_mode: "HTML",disable_web_page_preview:true,reply_markup:replyKeyboard(language,role)
     });
   }
   async function removeMessage(chatId,messageId) {
@@ -192,8 +193,8 @@ export function createBotHandler({ token, githubToken, telegramApi, services = {
           // Keep the webhook retryable, but send at most one notice per update ID.
           if(!(await state.wasFailureNotified(action.updateId))) {
             const language=(await profiles.get(chatId)).language||"en";
-            await send(chatId,tr(language,
-              action.type==="submit"?"submitUncertain":"reportUncertain",{code:action.code}));
+            await send(chatId,escapeHtml(tr(language,
+              action.type==="submit"?"submitUncertain":"reportUncertain",{code:action.code})));
             await state.markFailureNotified(action.updateId);
           }
         } catch { /* Preserve the original exception for Telegram's automatic retry. */ }

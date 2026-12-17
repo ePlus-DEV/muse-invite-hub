@@ -85,6 +85,10 @@ test("submit and report are explicitly confirmed, then sent to GitHub once", asy
   assert.equal(calls.submit.length, 1, "Repeated Telegram delivery is idempotent via D1 dedup");
   assert.equal((await handleWebhookRequest(webhook(message(12, "/report DPNIHH worked")), env, deps)).status, 200);
   assert.equal(calls.report.length, 0);
+  const confirmButton = sent.at(-1).payload.reply_markup.inline_keyboard[0][0];
+  assert.equal(confirmButton.text, "Confirm public report");
+  assert.doesNotMatch(confirmButton.text, /\{code\}|\{outcome\}/);
+  assert.equal(sent.at(-1).payload.parse_mode, "HTML");
   assert.equal((await handleWebhookRequest(webhook(callback(13, "t:report:DPNIHH:worked")), env, deps)).status, 200);
   assert.equal(calls.report.length, 1);
   assert.deepEqual(calls.report[0], ["DPNIHH", "worked", 13, "issue-token-test"]);
@@ -527,7 +531,8 @@ test("Worker onboarding lets seekers request community codes and switch to contr
   assert.match(sent.at(-1).payload.reply_markup.inline_keyboard[1][0].text,/30\/30 \(mặc định\)/);
   assert.equal((await handleWebhookRequest(webhook(message(702,"🙋 Cần mã")),env,deps)).status,200);
   assert.equal(sent.at(-1).payload.reply_markup.inline_keyboard.length,3);
-  assert.equal(sent.at(-1).payload.reply_markup.inline_keyboard[2][2].callback_data,"t:home");
+  assert.equal(sent.at(-1).payload.reply_markup.inline_keyboard[2].length,2);
+  assert.equal(sent.at(-1).payload.reply_markup.inline_keyboard[2][1].callback_data,"t:home");
   assert.equal(JSON.parse(await botStateStore(env).get("profile:42")).subscribed,false);
   assert.equal(calls.submit.length,0);
   assert.equal((await handleWebhookRequest(webhook(callback(703,"t:need:alerts")),env,deps)).status,200);

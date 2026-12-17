@@ -2,8 +2,7 @@ import { CODE_PATTERN, formatCodeStatus } from "./bot.mjs";
 import { codeButtons, codeDescription } from "./menu.mjs";
 import { mutateProfile, notificationSettings } from "./profiles.mjs";
 import { LOCALES, LOCALE_NAMES, menuText, tr } from "./i18n.mjs";
-
-const SITE="https://muse.eplus.dev";
+import { SITE, codeUrl, escapeHtml, formatResourceLink } from "./html.mjs";
 export async function resolveInput(action,profiles) {
   if(action.type!=="text")return action;
   const profile=await profiles.get(action.chatId);
@@ -87,27 +86,31 @@ export async function handleInteractive({action,profiles,send,sendMenu,edit,remo
   };
   const prompt=async(kind,key)=>{
     await mutateProfile(profiles,chatId,p=>{p.pending={type:kind,until:Date.now()+10*60*1000};return p;});
-    return panel(msg(key),[[{text:msg("backMenu"),data:"t:home"}]]);
+    return panel(escapeHtml(msg(key)),[[{text:msg("backMenu"),data:"t:home"}]]);
   };
   const languageButtons=(locale=language)=>LOCALES.map(code=>
     [{text:(locale===code?"✅ ":"")+LOCALE_NAMES[code],data:"t:lang:"+code}]);
   const settingsPanel=async(locale=language)=>{
     const current=await profiles.get(chatId);
     const trn=(key,params)=>tr(locale,key,params);
-    return panel(trn("settingsTitle")+
-      "\n"+trn("notifyMaster")+": "+trn(notificationSettings(current).enabled?"alertsOn":"alertsOff")+
-      "\n"+trn("alertsLabel")+" "+trn(current.subscribed?"alertsOn":"alertsOff")+
-      "\n"+trn("watchedCount")+" "+current.watching.length+
-      "\n"+trn("roleCurrent")+" "+trn(current.role==="seeker"?"roleSeekerName":
-        current.role==="contributor"?"roleContributorName":"roleUnsetName")+
-      "\n"+trn("alertsNote"),[
+    const roleKey=current.role==="seeker"?"roleSeekerName":
+      current.role==="contributor"?"roleContributorName":"roleUnsetName";
+    return panel([
+      "<b>"+escapeHtml(trn("settingsTitle"))+"</b>",
+      "",
+      "• "+escapeHtml(trn("notifyMaster"))+": <b>"+escapeHtml(trn(notificationSettings(current).enabled?"alertsOn":"alertsOff"))+"</b>",
+      "• "+escapeHtml(trn("alertsLabel"))+" <b>"+escapeHtml(trn(current.subscribed?"alertsOn":"alertsOff"))+"</b>",
+      "• "+escapeHtml(trn("watchedCount"))+" "+current.watching.length,
+      "• "+escapeHtml(trn("roleCurrent"))+" "+escapeHtml(trn(roleKey)),
+      "• "+escapeHtml(trn("languageLabel"))+" "+escapeHtml(LOCALE_NAMES[locale])
+    ].join("\n"),[
         [{text:trn("notifySettingsTitle"),data:"t:notify"}],
         [{text:trn(current.subscribed?"disableAlerts":"enableAlerts"),
           data:"t:sub:"+(current.subscribed?"off":"on")}],
-        [{text:trn("watchedButton"),data:"t:watchlist"},
-         {text:trn("languageButton")+" · "+LOCALE_NAMES[locale],data:"t:langs"}],
-        [{text:trn("roleChange"),data:"t:roles"}],
-        [{text:trn("deleteData"),data:"t:erase:ask"}],
+        [{text:trn("watchedButton"),data:"t:watchlist"}],
+        [{text:trn("languageButton")+" · "+LOCALE_NAMES[locale],data:"t:langs"}],
+        [{text:trn("roleChange"),data:"t:roles"},
+         {text:trn("deleteDataShort"),data:"t:erase:ask"}],
         [{text:trn("backList"),data:"t:back-list"},
          {text:trn("backMenu"),data:"t:home"}]
       ]);
@@ -126,15 +129,21 @@ export async function handleInteractive({action,profiles,send,sendMenu,edit,remo
       [0,30,60].map(minutes=>({text:(settings.minutes===minutes?"✅ ":"")+msg("notifyFrequency"+minutes),
         data:"t:notify:minutes:"+minutes})),
       [{text:msg("watchedButton"),data:"t:watchlist"},{text:msg("settingsTitle"),data:"t:settings"}]];
-    return panel(msg("notifySettingsTitle")+"\n"+msg("notifyMaster")+": "+msg(settings.enabled?"alertsOn":"alertsOff")+
-      "\n"+msg("alertsLabel")+" "+msg(current.subscribed?"alertsOn":"alertsOff")+
-      "\n"+msg("notifySettingsNote")+"\n"+msg("notifyFrequencyNote"),buttons);
+    return panel([
+      "<b>"+escapeHtml(msg("notifySettingsTitle"))+"</b>",
+      "",
+      "• "+escapeHtml(msg("notifyMaster"))+": <b>"+escapeHtml(msg(settings.enabled?"alertsOn":"alertsOff"))+"</b>",
+      "• "+escapeHtml(msg("alertsLabel"))+" <b>"+escapeHtml(msg(current.subscribed?"alertsOn":"alertsOff"))+"</b>",
+      "• "+escapeHtml(msg("notifyFrequencyLabel"))+" <b>"+escapeHtml(msg("notifyFrequency"+settings.minutes))+"</b>",
+      "",
+      "<i>"+escapeHtml(msg("notifySettingsNote"))+"\n"+escapeHtml(msg("notifyFrequencyNote"))+"</i>"
+    ].join("\n"),buttons);
   };
   const watchlistPanel=async()=>{
     const current=await profiles.get(chatId);
     const text=current.watching.length
-      ? msg("watchlistTitle")+"\n"+msg("watchlistFooter")
-      : msg("watchlistEmpty");
+      ? "<b>"+escapeHtml(msg("watchlistTitle"))+"</b>\n\n<i>"+escapeHtml(msg("watchlistFooter"))+"</i>"
+      : escapeHtml(msg("watchlistEmpty"));
     const rows=current.watching.map(code=>[
       {text:"🎟 "+code,data:"t:detail:"+code},
       {text:msg("unwatchButton"),data:"t:unwatch:"+code}
@@ -155,7 +164,18 @@ export async function handleInteractive({action,profiles,send,sendMenu,edit,remo
           {text:menuText(language,"newest"),data:"t:newest"}],
          [{text:menuText(language,"search"),data:"t:search"},
           {text:menuText(language,"settings"),data:"t:settings"}]];
-    return panel(msg(role==="contributor"?"roleContributorWelcome":"roleSeekerWelcome"),actions);
+    return panel(escapeHtml(msg(role==="contributor"?"roleContributorWelcome":"roleSeekerWelcome")),actions);
+  };
+  const statusPanel=async(code)=>{
+    const entry=await services.getCodeStatus(code,githubToken);
+    const nav=[{text:msg("backList"),data:"t:back-list"},{text:msg("backMenu"),data:"t:home"}];
+    const actionRow=entry.kind==="listed"
+      ? [{text:msg("copy",{code}),copy_text:{text:code},style:"primary"},
+         {text:msg("openOnWeb"),url:entry.url||codeUrl(code)}]
+      : entry.url
+        ? [{text:msg(["pending","closed"].includes(entry.kind)?"viewIssue":"openDirectory"),url:entry.url}]
+        : [];
+    return panel(formatCodeStatus(code,entry,language),actionRow.length?[actionRow,nav]:[nav]);
   };
   async function list(query="",newest=false,page=0) {
     // One concise message per page instead of five separate code cards.
@@ -174,7 +194,7 @@ export async function handleInteractive({action,profiles,send,sendMenu,edit,remo
     });
     const buttons=[];
     if(!found.length) {
-      return panel(msg(needle?"emptySearch":"emptyCodes"),[
+      return panel(escapeHtml(msg(needle?"emptySearch":"emptyCodes")),[
         [{text:msg("backMenu"),data:"t:home"}]
       ]);
     }
@@ -193,25 +213,25 @@ export async function handleInteractive({action,profiles,send,sendMenu,edit,remo
     if(nav.length)buttons.push(nav);
     buttons.push([
       {text:menuText(language,"refresh"),data:"t:refresh"},
-      {text:menuText(language,"settings"),data:"t:settings"},
       {text:msg("backMenu"),data:"t:home"}
     ]);
-    const heading=msg(needle?"searchHeading":newest?"newestHeading":"browseHeading");
+    const heading=needle
+      ? "🔎 <b>"+escapeHtml(msg("searchHeading"))+"</b> <code>"+escapeHtml(needle)+"</code> · "+escapeHtml(msg("pageTitle",{page:current+1}))
+      : (newest?"🆕 ":"🎟 ")+"<b>"+escapeHtml(msg(newest?"newestHeading":"browseHeading"))+"</b> · "+escapeHtml(msg("pageTitle",{page:current+1}));
     // Do not repeat the five codes in both the message and inline buttons.
-    return panel(["🎟 "+heading,"📄 "+msg("pageTitle",{page:current+1}),
-      msg("chooseCode")].join("\n"),buttons);
+    return panel([heading,"","<i>"+escapeHtml(msg("listDisclaimer"))+"</i>"].join("\n"),buttons);
   }
   switch(type) {
     case "help":
-      await sendMenu(chatId,profile.role
+      await sendMenu(chatId,escapeHtml(profile.role
         ? msg(profile.role==="seeker"?"roleSeekerWelcome":"roleContributorWelcome")
-        : msg("roleIntro"),language,profile.role);
+        : msg("roleIntro")),language,profile.role);
       return true;
     case "sync-menu":
-      await sendMenu(chatId,msg("menuRefreshed"),language,profile.role);
+      await sendMenu(chatId,escapeHtml(msg("menuRefreshed")),language,profile.role);
       return true;
     case "choose-role":
-      await panel(msg("roleChoiceTitle"),[
+      await panel(escapeHtml(msg("roleChoiceTitle")),[
         [{text:menuText(language,"roleSeeker"),data:"t:role:seeker"}],
         [{text:menuText(language,"roleContributor"),data:"t:role:contributor"}],
         [{text:msg("backMenu"),data:"t:settings"}]
@@ -228,7 +248,7 @@ export async function handleInteractive({action,profiles,send,sendMenu,edit,remo
       // The tracked menu send below deletes the previous panel and clears
       // its pointer: the first panel of the new role appears below the new
       // keyboard instead of editing a card from the old session.
-      await sendMenu(chatId,msg(role==="seeker"?"roleSeekerWelcome":"roleContributorWelcome"),language,role);
+      await sendMenu(chatId,escapeHtml(msg(role==="seeker"?"roleSeekerWelcome":"roleContributorWelcome")),language,role);
       // One tap on "I need a code" opens the published list immediately.
       // Keep the role keyboard, but do not require a second "Get codes" tap.
       if(role==="seeker")await list();
@@ -260,54 +280,50 @@ export async function handleInteractive({action,profiles,send,sendMenu,edit,remo
     case "home":
       if(profile.pending)await mutateProfile(profiles,chatId,p=>{p.pending=null;return p;});
       if(action.callbackId)await homePanel();
-      else await sendMenu(chatId,profile.role
+      else await sendMenu(chatId,escapeHtml(profile.role
         ? msg(profile.role==="seeker"?"roleSeekerWelcome":"roleContributorWelcome")
-        : msg("roleIntro"),language,profile.role);
+        : msg("roleIntro")),language,profile.role);
       return true;
     case "prompt-search": await prompt("search","promptSearch");return true;
     case "prompt-submit": await prompt("submit","promptSubmit");return true;
     case "prompt-report": await prompt("report","promptReport");return true;
     case "prompt-status": await prompt("status","statusPrompt");return true;
     case "search": await list(action.query);return true;
-    case "status": {
-      const entry=await services.getCodeStatus(code,githubToken);
-      await panel(formatCodeStatus(code,entry,language),[
-        [{text:msg("backList"),data:"t:back-list"},
-         {text:msg("backMenu"),data:"t:home"}]
-      ]);
+    case "status":
+      await statusPanel(code);
       return true;
-    }
     case "detail":
     case "refresh-code":
     case "get": {
       const entries=await services.browseCodes({query:code,limit:50});
       const entry=entries.find(x=>x.code===code);
       if(entry)await panel(codeDescription(entry,language),codeButtons(code,language));
-      else await panel(formatCodeStatus(code,await services.getCodeStatus(code,githubToken),language),[
-        [{text:msg("backList"),data:"t:back-list"},
-         {text:msg("backMenu"),data:"t:home"}]
-      ]);
+      else await statusPanel(code);
       return true;
     }
     case "report-choose":
-      await panel(msg("reportChoose",{code}),[
-        [{text:msg("worked"),data:"t:pick:"+code+":worked"},
-         {text:msg("failed"),data:"t:pick:"+code+":failed"}],
+      await panel(escapeHtml(msg("reportChoose",{code})),[
+        [{text:msg("worked"),data:"t:pick:"+code+":worked",style:"success"},
+         {text:msg("failed"),data:"t:pick:"+code+":failed",style:"danger"}],
         [{text:msg("cancel"),data:"t:cancel"},
          {text:msg("backList"),data:"t:back-list"}]
       ]);
       return true;
     case "usage-menu":
-      await sendMenu(chatId,msg(profile.role?"usageMenu":"roleIntro"),language,profile.role);
+      await sendMenu(chatId,escapeHtml(msg(profile.role?"usageMenu":"roleIntro")),language,profile.role);
       return true;
     case "invalid-input":
-      await send(chatId,msg("invalidInput"));
+      await send(chatId,escapeHtml(msg("invalidInput")));
       return true;
     case "my-codes": {
       const rows=profile.submitted;
+      const lines=rows.map(x=>{
+        const num=x.url.split("/").at(-1);
+        return "• <code>"+escapeHtml(x.code)+"</code> — "+formatResourceLink(x.url,"Issue #"+num);
+      });
       await panel(rows.length
-        ? msg("mineTitle")+"\n"+rows.map(x=>"• "+x.code+" — "+x.url).join("\n")+"\n"+msg("mineFooter")
-        : msg("mineEmpty"),[[{text:msg("backMenu"),data:"t:home"}]]);
+        ? "📋 <b>"+escapeHtml(msg("mineTitle"))+"</b>\n\n"+lines.join("\n")+"\n\n<i>"+escapeHtml(msg("mineFooter"))+"</i>"
+        : escapeHtml(msg("mineEmpty")),[[{text:msg("backMenu"),data:"t:home"}]]);
       return true;
     }
     case "notifications":
@@ -326,7 +342,7 @@ export async function handleInteractive({action,profiles,send,sendMenu,edit,remo
       await settingsPanel();
       return true;
     case "choose-language":
-      await panel(msg("languageTitle"),[
+      await panel("<b>"+escapeHtml(msg("languageTitle"))+"</b>",[
         ...languageButtons(),
         [{text:msg("settingsTitle"),data:"t:settings"}]
       ]);
@@ -336,7 +352,7 @@ export async function handleInteractive({action,profiles,send,sendMenu,edit,remo
       await mutateProfile(profiles,chatId,p=>{
         p.language=action.language;p.languageManual=true;return p;
       });
-      await sendMenu(chatId,tr(action.language,"languageChanged"),action.language,profile.role);
+      await sendMenu(chatId,escapeHtml(tr(action.language,"languageChanged")),action.language,profile.role);
       if(action.callbackId)await settingsPanel(action.language);
       return true;
     }
@@ -351,7 +367,7 @@ export async function handleInteractive({action,profiles,send,sendMenu,edit,remo
     case "watch": {
       const entry=await services.getCodeStatus(code,githubToken);
       if(!["listed","pending"].includes(entry.kind)){
-        await panel(msg("watchDenied")+"\n"+entry.url,[
+        await panel(escapeHtml(msg("watchDenied"))+(entry.url?"\n\n"+formatResourceLink(entry.url,msg("openDirectory")):""),[
           [{text:msg("backList"),data:"t:back-list"}]
         ]);
         return true;
@@ -362,7 +378,7 @@ export async function handleInteractive({action,profiles,send,sendMenu,edit,remo
       });
       const rows=await services.browseCodes({query:code,limit:50});
       const listing=rows.find(x=>x.code===code);
-      await panel(msg("watching",{code,count:p.watching.length})+
+      await panel(escapeHtml(msg("watching",{code,count:p.watching.length}))+
         (listing?"\n\n"+codeDescription(listing,language):""),listing
         ? codeButtons(code,language)
         : [[{text:msg("watchedButton"),data:"t:watchlist"},
@@ -374,13 +390,13 @@ export async function handleInteractive({action,profiles,send,sendMenu,edit,remo
       await watchlistPanel();
       return true;
     case "delete-data":
-      await panel(msg("deletePrompt"),[
-        [{text:msg("confirmDelete"),data:"t:erase:confirm"},{text:msg("cancel"),data:"t:cancel"}]
+      await panel(escapeHtml(msg("deletePrompt")),[
+        [{text:msg("confirmDelete"),data:"t:erase:confirm",style:"danger"},{text:msg("cancel"),data:"t:cancel"}]
       ]);
       return true;
     case "delete-confirm":
       await profiles.delete(chatId);
-      await sendMenu(chatId,msg("deleted"),language,null);
+      await sendMenu(chatId,escapeHtml(msg("deleted")),language,null);
       return true;
     default:return false;
   }
