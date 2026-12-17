@@ -349,10 +349,10 @@ test("single, 4-code, 6-code and quota notifications render clean balanced grids
   assert.equal(method,"sendMessage");
   assert.match(data.text,/^<b>A &amp; B<\/b>\n\n<b><a href="https:\/\/muse\.eplus\.dev\/codes\/IT8ZP2\/">IT8ZP2<\/a><\/b>/);
   assert.match(data.text,/Nhấn vào mã để xem chi tiết/);
-  assert.deepEqual(data.reply_markup.inline_keyboard,[[
-    {text:"Sao chép IT8ZP2",copy_text:{text:"IT8ZP2"},style:"primary"},
-    {text:"Chi tiết",url:"https://muse.eplus.dev/codes/IT8ZP2/"}
-  ]]);
+  assert.deepEqual(data.reply_markup.inline_keyboard,[
+    [{text:"IT8ZP2",copy_text:{text:"IT8ZP2"}}],
+    [{text:"Xem tất cả mã",url:"https://muse.eplus.dev/#codes"}]
+  ]);
   const four=notificationView("en","4 new codes",["AAA111","BBB222","CCC333","DDD444"].map(code=>({code})));
   assert.deepEqual(four.reply_markup.inline_keyboard.map(r=>r.length),[2,2,1]);
   const six=notificationView("vi","Có 6 mã mời Muse Invite Hub mới",
