@@ -317,10 +317,11 @@ Git commit SHA, so catalog-only releases do not resend keyboards.
   submenus) edits the message carrying that callback, not the global saved
   panel. Unchanged Refresh produces a callback toast, not a duplicate card.
 - Opted-in new-code notifications from separate Pages deploys within a fixed
-  **10-minute window** coalesce by editing a recent bot notification.
+  **30-minute window by default** coalesce by editing a recent bot notification.
+  Subscribers can choose immediate delivery or a one-hour window instead.
   The first event sends a normal push, later events update the same message
   (Telegram may **not** push another alert for an edited notification).
-  After 10 minutes, or if editing fails because the message was deleted,
+  After the chosen window, or if editing fails because the message was deleted,
   the next event sends a fresh message. Every published code retains its own
   deduplication marker, and failed deliveries can be retried.
 - On Workers, a 60-second D1 lease serializes delivery per chat before checking
@@ -363,3 +364,14 @@ A timeout retries the same page. The final page advances the baseline.
 The next verified Pages run can resume outstanding changes using existing
 markers. Do not clear the baseline or subscriber state to retry. After deploying
 the Worker, verify its /version revision and inspect the next Pages run.
+
+## Invite registry
+
+The Worker creates `invite_registry` on first use in the existing production `BOT_DB`. The primary key is the six-character code. Rows contain workflow state, public Issue and PR numbers, a version and a lock expiry. The registry stores no subscriber profiles, Telegram IDs, usernames, Issue bodies or tokens. The existing Durable Object still serializes Telegram confirmations.
+
+1. Deploy the Worker from trusted main with the existing D1 binding. Keep preview storage isolated. The OCI server does not host the registry.
+2. GitHub Actions reuses the repository variable `TELEGRAM_NOTIFY_URL` ending in `/telegram/notify` and its matching `TELEGRAM_NOTIFY_SECRET`. The URL must point to this Worker. The client calls `POST /internal/invite-registry/v1` on that origin with a separate HMAC domain and a five-minute timestamp window. Actions needs no Cloudflare API token or database ID.
+3. Verify that the first successful production deployment reports the registry row count. Pages reads the production artifact and canonical Issue map after live verification. Later runs write only changes. A sync error leaves the deployed site intact and is retried on the next verified deployment.
+4. Verify the scheduled lifecycle run logs its reconciled row count. Dry runs and closure-only runs skip registry writes. To recover after an outage, rerun normal lifecycle reconciliation and a trusted production publish. Check the original GitHub Issue or PR before retrying a write with an uncertain outcome. Never clear the table to retry a submission.
+
+A 403 suggests a signing or clock mismatch. Check the Worker route and deployment revision for a 404, and the binding and secret for a 503. Keep secret values out of logs. The history index is a separate cache. See the [new-code flow](../docs/CONTRIBUTION_FLOW.md#d1-duplicate-checks-for-new-invites) for lock expiry, group claims and merge checks.

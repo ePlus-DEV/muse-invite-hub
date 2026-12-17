@@ -1,3 +1,4 @@
+import { REGISTRY_PATH, handleRegistry } from "./invite-registry.mjs";
 import { notificationTransport } from "./notification-view.mjs";
 /* Cloudflare Workers entry for the Telegram bot.
  *
@@ -222,6 +223,7 @@ export async function handleWebhookRequest(request, env, deps = {}) {
     const revision = /^[a-f0-9]{40}$/.test(env?.BUILD_SHA || "") ? env.BUILD_SHA : "unknown";
     return respond(200, JSON.stringify({revision}), "application/json");
   }
+  if(url.pathname===REGISTRY_PATH)return handleRegistry(request,env,constantTimeEqual);
   if(url.pathname===INDEX_PATH){
     if(typeof env.BOT_DB?.prepare!=="function")return respond(503,"index not configured");
     return handleIndexRequest(request,{secret:env.TELEGRAM_NOTIFY_SECRET,

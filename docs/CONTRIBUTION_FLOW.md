@@ -9,7 +9,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for contributor instructions, [AGENTS.
 ```mermaid
 flowchart TD
     A["Visitor on muse.eplus.dev"] --> B{"Is this code already published?"}
-    TG["Telegram /submit CODE (confirm public username + permissions)"] --> TGI["Same [Invite] Issue Form with source Telegram and public profile"]
+    TG["Telegram confirms consent and checks D1 before Issue creation"] --> TGI["Same [Invite] Issue Form with source Telegram and public profile"]
     TGI --> TGD{"Trusted Issue validator: consent, source, duplicates?"}
     TGD -->|"Valid new code"| TGQ["Bot Ready PR: unverified Telegram report"]
     TGQ --> S
@@ -34,7 +34,7 @@ flowchart TD
     I --> R["Maintainer review"]
     P --> R
     Q --> S
-    O --> S["Trusted recheck: original Issue, exact JSON, no duplicates"]
+    O --> S["Recheck original Issue, JSON, duplicates and D1"]
     S -->|"All checks pass"| T["Current-head CI + mergeability + current main"]
     S -->|"Mismatch"| R
     T -->|"Pass"| U["Automatic squash merge to main"]
@@ -48,9 +48,47 @@ flowchart TD
     Y -->|"Yes"| AA["Code published; appropriate Issue notification and closure"]
 ```
 
-For grouped submissions (2–10 codes), each code is stored in its own `data/invite-records/<id>.json` record. Per-code quota/usage figures must be omitted for grouped Issues. Duplicate codes or an existing-code update are **not** eligible for automatic new-code publication.
+For grouped submissions (2–10 codes), each code is stored in its own `data/invite-records/<id>.json` record. A GitHub owner may include exactly one ordered remaining count per code for review in a Draft PR. Shared counts are invalid. Duplicate codes or an existing-code update are **not** eligible for automatic new-code publication.
 
 Telegram accepts six-character codes and records the **sender's Telegram @username** from Telegram's private-chat update **only after explicit public attribution and sharing/privacy consent**. Numeric Telegram IDs and per-chat Issue history remain private. A new Telegram contribution uses the **same `[Invite] CODE` title, section order and Contributor checklist wording** as a GitHub Share Code Issue. `Code source` is Telegram, the public `t.me/username` profile is in the existing **Public confirmation or context** field and the contributor is noted in the existing **Notes** field. Only an internal marker signals that GitHub's Issue author is the service bot. A Telegram profile URL is not proof of ownership or original public post. The **GitHub Issue author is the bot**; the trusted Issue-to-PR workflow parses the same form headings while checking the Telegram provenance marker before evaluating ownership. The trusted Issue-to-PR workflow checks the sender's consented public username, source URL, Issue marker, bot author and duplicates, then automatically **creates a Ready PR** for a structurally valid new Telegram code. An independent trusted main-branch gate revalidates the exact Issue and generated record, all current-head CI checks and mergeability before auto-merging **as unverified**. A Telegram profile does not independently prove that the sender owns the invite, that it works, or that any quota remains. Missing attribution, consent, source mismatch, duplicates, existing-code changes and quota/feedback claims remain in manual review. Repeat submissions to a closed, unpublished Issue return the closed link without duplication. After accepted live publication, comment the canonical code link before closing the Issue.
+
+## D1 duplicate checks for new invites
+
+A person can open a GitHub Issue directly. The first automated check for that route happens **after** submission. The Cloudflare Telegram bot also checks before it creates an Issue. A reservation coordinates competing writers. It never confirms ownership, remaining invitations or redemption.
+
+```mermaid
+flowchart TD
+    A["Telegram confirmation"] --> B{"Catalog, GitHub and D1 clear?"}
+    B -->|No| C["Show existing record or retry"]
+    B -->|Yes| D["Reserve code and create Issue"]
+    D --> E["Validate Issue, source and consent"]
+    F["Direct GitHub Issue"] --> E
+    E --> G{"Valid new codes and no conflicting PR?"}
+    G -->|No| H["Existing code workflow or manual review"]
+    G -->|Yes| I{"Claim all codes in D1"}
+    I -->|Conflict| J["Keep original Issue or PR"]
+    I -->|Success| K["Prepare branch and open Ready or Draft PR"]
+    K --> L{"GitHub checks, required review, CI and D1 pass?"}
+    L -->|No| M["Leave pending for review or retry"]
+    L -->|Yes| N["Merge to main"]
+    N --> O["Deploy Pages and verify production"]
+    O -->|Verified| P["Sync published codes and canonical Issues"]
+    O -->|Failed| Q["Keep publication pending"]
+```
+
+| Registry state | Meaning |
+|---|---|
+| `reserved` | The Telegram Worker has up to two minutes to create the Issue. An expired reservation can be reclaimed after fresh checks. |
+| `issue_open` | An eligible Issue tracks this code. A proposal writer holds a two-minute lock while preparing a PR. |
+| `pr_open` | The code is associated with a specific Issue and PR, including a review-only Draft PR. |
+| `merged` | GitHub confirmed the merge. Publication is still pending. |
+| `published` | The code appears in the verified production artifact with its canonical Issue. |
+| `rejected` | A previously active proposal no longer has an eligible open Issue or listing. This describes workflow state only. |
+| `withdrawn` | The Issue was marked withdrawn or the code left the production catalog. |
+
+The Issue planner reserves a group of up to ten new codes in one conditional SQL statement. If any version changed, the entire claim fails. The merge job rechecks the Issue and PR identity for verified automated additions. Existing owner-count updates and feedback keep their own review paths. Reopening a published Issue for a new report does not reserve the code again.
+
+If D1 is unavailable, new automated submissions through the Worker, new-code PR creation and the automated new-code merge gate wait for a retry. An accepted GitHub write can survive a failed registry update. The [lifecycle job](../.github/workflows/issue-lifecycle.yml) reconciles eligible open Issues, bot PRs and current main twice hourly. The [Pages job](../.github/workflows/pages.yml) imports the production catalog after verification and repairs publication state on subsequent deployments. Issue closure still requires the existing live checks. See the [Worker rollout instructions](../telegram/WORKERS.md#invite-registry).
 
 ## 2. Auto-publish vs review
 
@@ -98,7 +136,7 @@ flowchart TD
     H -->|"Failure"| J["Investigate; don't claim publication"]
 ```
 
-The historical [Issue #86](https://github.com/ePlus-DEV/muse-invite-hub/issues/86) is a legacy count report connected to canonical [Issue #14](https://github.com/ePlus-DEV/muse-invite-hub/issues/14). The latest owner-confirmed snapshot for **DPNIHH** (15 November 2026) is **23/30 remaining, 7 used**, reviewed in [PR #157](https://github.com/ePlus-DEV/muse-invite-hub/pull/157) and deployed successfully. Issue #14 was manually closed with a detail link after publication; the new automatic close path prevents this manual gap from recurring. Historical figures (3/30 in the original Issue) must remain distinguishable from the latest reported snapshot.
+The [historical report in Issue #86](https://github.com/ePlus-DEV/muse-invite-hub/issues/86) was handled through [PR #157](https://github.com/ePlus-DEV/muse-invite-hub/pull/157). Later reports belong on [canonical Issue #14](https://github.com/ePlus-DEV/muse-invite-hub/issues/14). Historical counts are dated snapshots.
 
 ## 5. Trusted automation boundaries
 
@@ -108,7 +146,7 @@ The historical [Issue #86](https://github.com/ePlus-DEV/muse-invite-hub/issues/8
 The Pages workflow starts **Recheck published Issues** after live verification. It checks out the verified commit, checks the live Issue map against the deployed file hash and reads merged PRs once. When eligible Issues remain open, it waits 60 seconds and makes one more targeted pass with fresh Issue state and comment markers. Later verified deployments revisit deferred work. The job runs separately from Telegram delivery and never republishes the site.
 
 - [Deploy website to GitHub Pages](../.github/workflows/pages.yml) / `scripts/close-accepted-issues.mjs`: deploys from `main`, verifies live output, posts canonical code links and closes eligible new-code/legacy Issues **after** successful deployment. `scripts/close-published-comment-counts.mjs` additionally verifies and reconciles completed owner-count comment PRs; it never closes unresolved feedback-only threads. Auto-merge dispatches Pages explicitly because merges made using `GITHUB_TOKEN` do not trigger a normal `push` workflow.
-- [Issue auto-triage PR #119](https://github.com/ePlus-DEV/muse-invite-hub/pull/119): adding type labels and assigning @hoangsvit is **a separate change**; do not assume it is deployed until that PR is merged.
+- [Issue auto-triage](../.github/workflows/issue-auto-triage.yml) labels and assigns Issues separately from duplicate checks and publication.
 - GitHub Issue labels, contributor self-reports and CI results are **not evidence of live Muse redemption**.
 
 [Back to README](../README.md) · [Contribution instructions](../CONTRIBUTING.md) · [Project guide](PROJECT_GUIDE.md)

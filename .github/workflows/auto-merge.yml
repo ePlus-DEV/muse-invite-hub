@@ -64,6 +64,8 @@ jobs:
         id: gate
         uses: actions/github-script@v8
         env:
+          TELEGRAM_NOTIFY_URL: ${{ vars.TELEGRAM_NOTIFY_URL }}
+          TELEGRAM_NOTIFY_SECRET: ${{ secrets.TELEGRAM_NOTIFY_SECRET }}
           EPLUS_BOT_TOKEN: ${{ secrets.EPLUS_BOT_TOKEN }}
         with:
           github-token: ${{ github.token }}
@@ -76,6 +78,7 @@ jobs:
               orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, MERGE_CORE_RESERVE, mergeCoreRemaining, mergeThrottleReason, canReuseInviteValidation, staleSyncDecision, sourceIssueAllowsMerge, readMergeSourceIssue } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/auto-merge.mjs"
             );
+            const { claimProposal } = await import(process.env.GITHUB_WORKSPACE + "/scripts/invite-registry.mjs");
             const { readCatalog } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/catalog.mjs"
             );
@@ -199,6 +202,7 @@ jobs:
                 }
               }
               let newInviteEligible = false;
+              let registryCodes = [];
               let sourceIssueNo = null;
               let sourceIssueUpdatedAt = null;
               const proposal = proposalSource(pr);
@@ -248,6 +252,9 @@ jobs:
                     verifyNewSocialInvitePR(trustInputs) ||
                     verifyNewTelegramInvitePR(trustInputs) || verifyDataProposal(trustInputs);
                   if (newInviteEligible) {
+                    if (files.every(f=>f.status==="added")) {
+                      registryCodes=files.map(f=>JSON.parse(fileContents[f.filename]).code);
+                    }
                     sourceIssueNo=issue_number;
                     sourceIssueUpdatedAt=issue.updated_at;
                     core.info("PR #" + number + " matches original Issue #" +
@@ -542,6 +549,19 @@ jobs:
                   continue;
                 }
               }
+              let registryClaim;
+              if (registryCodes.length) {
+                try {
+                  registryClaim=await claimProposal(registryCodes,sourceIssueNo,number);
+                  if (registryClaim.conflict) {
+                    core.warning(registryClaim.conflict);
+                    continue;
+                  }
+                } catch {
+                  core.warning("Invite registry unavailable or busy. Deferring PR #"+number);
+                  continue;
+                }
+              }
               core.info("ePlus Bot: merging eligible PR #" + number +
                 " at " + decision.sha + " (authorization: " + decision.method + ").");
               let merged;
@@ -591,6 +611,10 @@ jobs:
               if (!merged.data.merged) {
                 core.warning("PR #" + number + " merge was not accepted.");
                 continue;
+              }
+              if (registryClaim) {
+                try { await registryClaim.merged(); }
+                catch { core.warning("Merge confirmed. Registry repair deferred to Pages."); }
               }
               mergedOne = true;
               core.setOutput("merged", "true");
