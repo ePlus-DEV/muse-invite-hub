@@ -3,41 +3,29 @@ import { SITE, codeUrl, escapeHtml } from "./html.mjs";
 
 const MAX_ITEMS = 12;
 
+function linkedCode(code) {
+  return '<b><a href="' + escapeHtml(codeUrl(code)) + '">' + escapeHtml(code) + "</a></b>";
+}
+
 export function notificationView(language, headline, items) {
   const visible = items.slice(0, MAX_ITEMS);
   const more = items.length - visible.length;
   const title = "<b>" + escapeHtml(headline) + "</b>";
   const note = "<i>" + escapeHtml(tr(language, "notifyDisclaimer")) + "</i>";
 
-  if (visible.length === 1) {
-    const [{ code, detail }] = visible;
-    const body = ["<code>" + escapeHtml(code) + "</code>"];
-    if (detail) body.push(escapeHtml(detail));
-    return {
-      text: [title, "", ...body, "", note].join("\n"),
-      reply_markup: {
-        inline_keyboard: [[
-          { text: tr(language, "copy", { code }), copy_text: { text: code }, style: "primary" },
-          { text: tr(language, "details"), url: codeUrl(code) }
-        ]]
-      }
-    };
-  }
+  const hint = "<i>" + escapeHtml(tr(language, "notifyActionHint")) + "</i>";
 
   const hasDetails = visible.some(item => item.detail);
   const cols = visible.length === 2 || visible.length === 4 ? 2 : 3;
   const bodyLines = [];
   if (hasDetails) {
     for (const { code, detail } of visible) {
-      const linked = '<b><a href="' + escapeHtml(codeUrl(code)) + '">' + escapeHtml(code) + "</a></b>";
-      bodyLines.push("• " + linked + (detail ? " — " + escapeHtml(detail) : ""));
+      bodyLines.push("• " + linkedCode(code) + (detail ? " — " + escapeHtml(detail) : ""));
     }
   } else {
     for (let i = 0; i < visible.length; i += cols) {
       const group = visible.slice(i, i + cols);
-      bodyLines.push(group.map(({ code }) =>
-        '<b><a href="' + escapeHtml(codeUrl(code)) + '">' + escapeHtml(code) + "</a></b>"
-      ).join("  ·  "));
+      bodyLines.push(group.map(({ code }) => linkedCode(code)).join("  ·  "));
     }
   }
 
@@ -55,9 +43,8 @@ export function notificationView(language, headline, items) {
     }]);
   }
 
-  const hint = visible.length > 0 ? "<i>" + escapeHtml(tr(language, "notifyActionHint")) + "</i>" : null;
   return {
-    text: [title, "", ...bodyLines, ...(hint ? ["", hint, note] : ["", note])].join("\n"),
+    text: [title, "", ...bodyLines, ...(visible.length ? ["", hint, note] : ["", note])].join("\n"),
     reply_markup: { inline_keyboard: keyboard }
   };
 }
