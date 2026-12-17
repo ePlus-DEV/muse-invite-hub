@@ -1,6 +1,7 @@
 /* Trusted post-Pages notifications. Chat IDs exist only in private server/D1 storage.
  * A signed Pages event never establishes Muse validity or code ownership.
  */
+import { notificationView } from "./notification-view.mjs";
 import { tr } from "./i18n.mjs";
 import { notificationSettings } from "./profiles.mjs";
 export const NOTIFY_PATH="/telegram/notify";
@@ -59,7 +60,8 @@ function normalizeCatalog(catalog) {
   const codes=catalog.map(row=>row?.code);
   if(codes.some(code=>!CODE.test(code||""))||
      new Set(codes).size!==codes.length)throw Error("Invalid/duplicate published code");
-  return catalog.map(row=>quotaKey(row)||"U:"+row.code);
+  return [...catalog].sort((a,b)=>String(b.addedAt||"").localeCompare(String(a.addedAt||"")) ||
+    (b.feedbackIssueNumber||0)-(a.feedbackIssueNumber||0)).map(row=>quotaKey(row)||"U:"+row.code);
 }
 const UNKNOWN=/^U:([A-Z0-9]{6})$/;
 const codeOf=key=>QUOTA.exec(key)?.[1]||UNKNOWN.exec(key)?.[1]||key;
@@ -75,13 +77,11 @@ function notice(profile,keys) {
   const language=profile.language||"en";
   const headline=tr(language,relevant.some(key=>QUOTA.test(key))?"notifyQuotaHeadline":
     relevant.some(personal)?"notifyPersonal":settings.watched&&relevant.some(watched)?"notifyWatched":"notifyNew");
-  const list=relevant.slice(0,25).map(key=>{
-    const q=QUOTA.exec(key),code=codeOf(key);
-    return "• "+code+(q?" — "+tr(language,"notifyQuotaRemaining",{count:q[2]})+" ("+q[3]+")":"")+
-      " — https://muse.eplus.dev/codes/"+code+"/";
-  }).join("\n");
-  const overflow=relevant.length>25?"\n"+tr(language,"notifyMore",{count:relevant.length-25}):"";
-  return {codes:relevant,text:headline+"\n"+list+overflow+"\n"+tr(language,"notifyDisclaimer")};
+  const view=notificationView(language,headline,relevant.map(key=>{
+    const q=QUOTA.exec(key);
+    return {code:codeOf(key),detail:q?tr(language,"notifyQuotaRemaining",{count:q[2]})+" ("+q[3]+")":""};
+  }));
+  return {codes:relevant,...view};
 }
 function recipientUnavailable(error){
   // Only recipient-specific permanent failures, not generic auth errors,
@@ -155,12 +155,12 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
       const combined=withinWindow
         ? (notice(profile,[...new Set([...prior.codes,...due])])?.codes||due):due;
       const canEdit=withinWindow&&combined.length<=MAX_DIGEST_CODES;
-      const digestText=canEdit
-        ? notice(profile,combined).text:null;
+      const digestView=canEdit
+        ? notice(profile,[...combined].reverse()):null;
       let edited=false, messageId=null, codes=due, at=now;
       if(canEdit) {
         try {
-          await edit(chatId,prior.messageId,digestText);
+          await edit(chatId,prior.messageId,digestView.text,digestView);
           edited=true;
         } catch(error) {
           if(NOT_MODIFIED.test(String(error.message||"")))edited=true;
@@ -173,7 +173,7 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
       if(!edited) {
         // An obsolete/deleted notification is not fatal: a new notification
         // still delivers every due code instead of silently skipping them.
-        const result=await send(chatId,relevant.text);
+        const result=await send(chatId,relevant.text,relevant);
         if(Number.isSafeInteger(result?.message_id)&&result.message_id>0)
           messageId=result.message_id;
       }

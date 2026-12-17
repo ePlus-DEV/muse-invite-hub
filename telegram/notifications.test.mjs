@@ -308,3 +308,44 @@ test("blocked Telegram recipient never stalls other users or baseline advancemen
   assert.equal(await state.wasSent(1,"BBB222"),false);
   assert.equal((await publishNotifications(args)).sent,0);
 });
+
+test("rich notification shows latest 12 linked codes, not a wall of URLs",async()=>{
+  const {notificationTransport}=await import("./notification-view.mjs");
+  const state=fakeState([user(42,{subscribed:true,language:"vi"})]);
+  const calls=[];
+  let items=[];
+  const args={event,state,catalog:async()=>items,...notificationTransport(async(method,data)=>{
+    calls.push({method,data});return {message_id:10};
+  })};
+  await publishNotifications(args);
+  items=Array.from({length:1289},(_,i)=>({code:String(i).padStart(6,"0"),feedbackIssueNumber:i+1}));
+  await publishNotifications(args);
+  const {method,data}=calls[0];
+  assert.equal(method,"sendRichMessage");
+  const html=data.rich_message.html;
+  assert.equal(html.match(/<tr>/g).length,4);
+  assert.equal(html.match(/<td>/g).length,12);
+  assert.match(html,/codes\/001288\/">001288<\/a>/);
+  assert.match(html,/Xem tất cả mã \(\+1277\)/);
+  assert.doesNotMatch(html,/000000/);
+  assert.equal((await publishNotifications(args)).sent,0);
+});
+
+test("rich edits and explicit rejection fallback preserve links without retrying timeouts",async()=>{
+  const {notificationTransport,notificationView}=await import("./notification-view.mjs");
+  const view=notificationView("en","A & B",[{code:"ABC123",detail:"Reported remaining: 0"}]);
+  const calls=[];
+  const transport=notificationTransport(async(method,payload)=>{
+    calls.push([method,payload]);
+    if(payload.rich_message)throw Object.assign(Error("unsupported format"),{status:400});
+  });
+  await transport.send(1,view.text,view);
+  await transport.edit(1,88,view.text,view);
+  assert.deepEqual(calls.map(x=>x[0]),["sendRichMessage","sendMessage","editMessageText","editMessageText"]);
+  assert.match(calls[1][1].text,/A &amp; B/);
+  assert.match(calls[2][1].rich_message.html,/Reported remaining: 0/);
+  assert.equal(calls[3][1].message_id,88);
+  let attempts=0;
+  await assert.rejects(notificationTransport(async()=>{attempts++;throw Error("timeout");}).send(1,view.text,view));
+  assert.equal(attempts,1);
+});
