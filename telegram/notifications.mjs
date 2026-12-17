@@ -105,7 +105,10 @@ const NOT_MODIFIED=/message is not modified/i;
  * per-chat, per-code markers. Partial delivery is retryable after failures.
  */
 export async function publishNotifications({event,state,catalog,send,edit,now=Date.now(),logger=()=>{}}) {
-  const current=normalizeCatalog(await catalog());
+  const resume=event.cursor && state.loadSnapshot;
+  const current=resume ? await state.loadSnapshot(event.sha) : normalizeCatalog(await catalog());
+  if(resume && (!Array.isArray(current) || current.some(k=>!QUOTA.test(k)&&!UNKNOWN.test(k))))
+    throw Error("Invalid notification snapshot");
   const previous=await state.getBaseline();
   if(previous===null){
     await state.setBaseline(current);
@@ -126,13 +129,14 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
   }
   // Keep each Worker request short: Telegram API/D1 latency can trigger 503
   // when a single request attempts too many subscribers.
-  const {profiles,cursor}=await state.listProfiles(event.cursor,5);
+  const {profiles,cursor}=await state.listProfiles(event.cursor,state.pageSize ?? 5);
+  if(cursor && !event.cursor && state.saveSnapshot)await state.saveSnapshot(event.sha,current);
   let sent=0;
   for(const {chatId,profile} of profiles) {
     const info=notice(profile,newCodes);
     if(!info)continue;
-    const due=[];
-    for(const code of info.codes){
+    const due=state.pendingCodes ? await state.pendingCodes(chatId,info.codes) : [];
+    if(!state.pendingCodes)for(const code of info.codes){
       if(!await state.wasSent(chatId,code))due.push(code);
     }
     if(!due.length)continue;
@@ -177,7 +181,8 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
       // a retry edits the same text; Telegram's "not modified" is success.
       if(messageId&&typeof state.setDigest==="function")
         await state.setDigest(chatId,{messageId,codes,at});
-      for(const code of due)await state.markSent(chatId,code);
+      if(state.markDelivered)await state.markDelivered(chatId,due);
+      else for(const code of due)await state.markSent(chatId,code);
       sent++;
     }catch(error) {
       // Do not log Telegram identity. An aborted send can be retried.

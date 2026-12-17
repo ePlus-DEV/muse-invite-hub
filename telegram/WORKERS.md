@@ -340,3 +340,19 @@ The existing BOT_DB database stores private, expiring `github-index:v1:` keys. N
 - A fresh GitHub delta is required; no stale-cache fallback on GitHub errors. Post-publication mutation additionally re-fetches the exact PR and retains the existing live Issue, ancestry and public-site checks. D1 outage falls back to a full live scan, preserving existing operation during a staggered Worker rollout.
 - Rollout: merge CI-green change, verify Cloudflare Git integration deploys the Worker with the same BOT_DB and notification secret, then verify a Pages run logs a full audit and a subsequent run inside 15 minutes logs incremental refresh. Check both index kinds. If logs show D1 cache miss HTTP 404 or 503, Worker/configuration is not yet ready. Do not attach production database or secrets to Preview deployments.
 - Scope: this indexes the expensive history reads. Auto-merge still verifies candidates and performs mutations on GitHub; a separate event-driven durable queue migration is not included in this change.
+
+### Troubleshooting publication alerts
+
+Check **Telegram delivery status** in the Pages run. After production verification,
+missing configuration or exhausted retries fail that check independently of the
+deployment and Issue reconciliation. The deploy log reports completed pages and
+acknowledged sends or edits. A lost response can make that count an underestimate.
+An edit within a subscriber's digest window may not trigger a new device push.
+
+The first signed request reads the published catalog. Further pages reuse a
+private one-hour D1 snapshot for the same deployment SHA. Each request handles
+up to three profiles and batches delivery-marker reads and writes per chat.
+A timeout retries the same page. The final page advances the baseline.
+The next verified Pages run can resume outstanding changes using existing
+markers. Do not clear the baseline or subscriber state to retry. After deploying
+the Worker, verify its /version revision and inspect the next Pages run.

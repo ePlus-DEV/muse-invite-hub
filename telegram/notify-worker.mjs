@@ -1,7 +1,27 @@
 import { isNotificationKey } from "./notifications.mjs";
 /* D1 delivery markers. Retries after a failed marker write can repeat delivery. */
 export function makeWorkerNotifyState(store) {
+  const marker = (id,code) => "notify:sent:"+id+":"+code;
   return {
+    pageSize: 3,
+    // Freeze the compact catalog across pages. Only the signed first page
+    // reads Pages. Never finish a partial scan against a different catalog.
+    async saveSnapshot(sha,keys) {
+      await store.put("notify:snapshot:"+sha,JSON.stringify(keys),{expirationTtl:3600});
+    },
+    async loadSnapshot(sha) {
+      const value=await store.get("notify:snapshot:"+sha);
+      if(!value)throw Error("Notification snapshot expired");
+      return JSON.parse(value);
+    },
+    async pendingCodes(id,codes) {
+      const seen = await store.existingKeys(codes.map(code=>marker(id,code)));
+      return codes.filter(code=>!seen.has(marker(id,code)));
+    },
+    async markDelivered(id,codes) {
+      if (!codes.every(isNotificationKey)) throw Error("Invalid delivery marker");
+      await store.markDelivered(codes.map(code=>marker(id,code)));
+    },
     async getBaseline(){
       const value=await store.get("notify:baseline");
       return value===null?null:JSON.parse(value);

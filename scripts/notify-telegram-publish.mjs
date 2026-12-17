@@ -9,7 +9,9 @@ import { hmacSignature, NOTIFY_PATH } from "../telegram/notifications.mjs";
 
 const RETRYABLE_HTTP=new Set([408,429,500,502,503,504]);
 const MAX_ATTEMPTS=4;
-const MAX_PAGES=500;
+const MAX_PAGES=2000;
+// Allow for a catalog read and up to three edit + send fallback pairs.
+const PAGE_TIMEOUT_MS=90000;
 const DEFAULT_DELAY_MS=2000;
 const delay=ms=>new Promise(done=>setTimeout(done,ms));
 
@@ -25,10 +27,10 @@ export async function reconcileTelegramNotifications({
   if(!/^[a-f0-9]{40}$/.test(sha))
     throw Error("DEPLOYED_SHA must be a 40-character Git commit SHA");
 
-  let cursor=null;
+  let cursor=null, delivered=0;
   for(let pass=0;pass<MAX_PAGES;pass++){
     const body=JSON.stringify({event:"pages-published",sha,cursor});
-    let response;
+    let response,result;
     for(let attempt=1;attempt<=MAX_ATTEMPTS;attempt++){
       // Regenerate the timestamp and HMAC on each attempt: the Worker rejects
       // signatures more than five minutes old.
@@ -42,14 +44,15 @@ export async function reconcileTelegramNotifications({
             "X-Muse-Notify-Timestamp":timestamp,
             "X-Muse-Notify-Signature":"sha256="+signature
           },
-          body,signal:AbortSignal.timeout(30000)
+          body,signal:AbortSignal.timeout(PAGE_TIMEOUT_MS)
         });
+        if(response.ok)result=await response.json();
       }catch(error){
         const transient=error instanceof TypeError||
           error?.name==="AbortError"||error?.name==="TimeoutError";
         if(!transient||attempt===MAX_ATTEMPTS)
           throw new Error("Telegram notification request failed after attempt "+
-            attempt+"/"+MAX_ATTEMPTS,{cause:error});
+            attempt+"/"+MAX_ATTEMPTS+" on page "+(pass+1)+" ("+error.name+")");
         logger.warn("Telegram notification network error; retrying page "+
           (pass+1)+" (attempt "+attempt+"/"+MAX_ATTEMPTS+").");
         await sleep(DEFAULT_DELAY_MS*2**(attempt-1));
@@ -67,9 +70,11 @@ export async function reconcileTelegramNotifications({
       await sleep(DEFAULT_DELAY_MS*2**(attempt-1));
     }
 
-    const result=await response.json();
+
+    if(Number.isSafeInteger(result?.sent) && result.sent>=0)delivered+=result.sent;
     if(result?.complete===true) {
-      logger.info("Telegram publication notifications reconciled.");
+      logger.info("Telegram reconciliation completed. Pages="+(pass+1)+
+        ", successful sends or edits="+delivered+", initialized="+(result.initialized===true));
       return {complete:true,pages:pass+1};
     }
     if(typeof result?.nextCursor!=="string"||!result.nextCursor||
