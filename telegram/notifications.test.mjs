@@ -309,7 +309,7 @@ test("blocked Telegram recipient never stalls other users or baseline advancemen
   assert.equal((await publishNotifications(args)).sent,0);
 });
 
-test("rich notification shows latest 12 linked codes, not a wall of URLs",async()=>{
+test("notification provides copy buttons and separate detail links for the latest 12 codes",async()=>{
   const {notificationTransport}=await import("./notification-view.mjs");
   const state=fakeState([user(42,{subscribed:true,language:"vi"})]);
   const calls=[];
@@ -321,30 +321,34 @@ test("rich notification shows latest 12 linked codes, not a wall of URLs",async(
   items=Array.from({length:1289},(_,i)=>({code:String(i).padStart(6,"0"),feedbackIssueNumber:i+1}));
   await publishNotifications(args);
   const {method,data}=calls[0];
-  assert.equal(method,"sendRichMessage");
-  const html=data.rich_message.html;
-  assert.equal(html.match(/<tr>/g).length,4);
-  assert.equal(html.match(/<td>/g).length,12);
-  assert.match(html,/codes\/001288\/">001288<\/a>/);
-  assert.match(html,/Xem tất cả mã \(\+1277\)/);
-  assert.doesNotMatch(html,/000000/);
+  assert.equal(method,"sendMessage");
+  assert.equal(data.parse_mode,"HTML");
+  assert.equal(data.reply_markup.inline_keyboard.length,6);
+  const buttons=data.reply_markup.inline_keyboard.flat();
+  assert.deepEqual(buttons.map(b=>b.copy_text.text),items.slice(-12).reverse().map(i=>i.code));
+  assert.match(data.text,/<code>001288<\/code> · <a href="https:\/\/muse.eplus.dev\/codes\/001288\/">🔗 Chi tiết<\/a>/);
+  assert.match(data.text,/Xem tất cả mã \(\+1277\)/);
+  assert.doesNotMatch(data.text,/000000/);
   assert.equal((await publishNotifications(args)).sent,0);
 });
 
-test("rich edits and explicit rejection fallback preserve links without retrying timeouts",async()=>{
+test("a single invite has a full-width copy button and edits refresh the keyboard",async()=>{
   const {notificationTransport,notificationView}=await import("./notification-view.mjs");
-  const view=notificationView("en","A & B",[{code:"ABC123",detail:"Reported remaining: 0"}]);
+  const view=notificationView("vi","A & B",[{code:"IT8ZP2"}]);
   const calls=[];
-  const transport=notificationTransport(async(method,payload)=>{
-    calls.push([method,payload]);
-    if(payload.rich_message)throw Object.assign(Error("unsupported format"),{status:400});
-  });
+  const transport=notificationTransport(async(method,payload)=>calls.push([method,payload]));
   await transport.send(1,view.text,view);
-  await transport.edit(1,88,view.text,view);
-  assert.deepEqual(calls.map(x=>x[0]),["sendRichMessage","sendMessage","editMessageText","editMessageText"]);
-  assert.match(calls[1][1].text,/A &amp; B/);
-  assert.match(calls[2][1].rich_message.html,/Reported remaining: 0/);
-  assert.equal(calls[3][1].message_id,88);
+  const [method,data]=calls[0];
+  assert.equal(method,"sendMessage");
+  assert.match(data.text,/^<b>A &amp; B<\/b>\n\n<code>IT8ZP2<\/code>/);
+  assert.deepEqual(data.reply_markup.inline_keyboard,[[{text:"📋 Sao chép IT8ZP2",copy_text:{text:"IT8ZP2"}}]]);
+  const updated=notificationView("en","A & B",[{code:"ABC123",detail:"Reported remaining: 0"}]);
+  await transport.edit(1,88,updated.text,updated);
+  const [edit,payload]=calls[1];
+  assert.equal(edit,"editMessageText");
+  assert.equal(payload.message_id,88);
+  assert.match(payload.text,/Reported remaining: 0/);
+  assert.deepEqual(payload.reply_markup.inline_keyboard[0][0].copy_text,{text:"ABC123"});
   let attempts=0;
   await assert.rejects(notificationTransport(async()=>{attempts++;throw Error("timeout");}).send(1,view.text,view));
   assert.equal(attempts,1);
