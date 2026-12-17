@@ -36,7 +36,7 @@ export async function parseSignedEvent(request,secret,now=Date.now()) {
   if(!sameHex(signature?.replace(/^sha256=/,""),expected))return null;
   let input;
   try {input=JSON.parse(raw);}catch{return null;}
-  if(input?.event!=="pages-published"||!SHA.test(input.sha||"")||
+  if(input?.event!=="pages-published"||typeof input.sha!=="string"||!SHA.test(input.sha)||
      (input.cursor!==null&&input.cursor!==undefined&&
       (typeof input.cursor!=="string"||input.cursor.length>512)))return null;
   return {sha:input.sha,cursor:input.cursor||undefined};
@@ -44,27 +44,50 @@ export async function parseSignedEvent(request,secret,now=Date.now()) {
 // Existing baselines are arrays of bare codes. Keep accepting them and
 // initialize quota snapshots silently on the first upgraded publication.
 const QUOTA=/^Q:([A-Z0-9]{6}):([0-9]|[12][0-9]|30):(\d{4}-\d{2}-\d{2}):([0-9]+)$/;
-export function isNotificationKey(value){return typeof value==="string"&&(CODE.test(value)||QUOTA.test(value));}
+function validDate(value) {
+  return typeof value==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&
+    Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+}
+export function isNotificationKey(value){
+  if(typeof value!=="string")return false;
+  const q=QUOTA.exec(value);
+  return CODE.test(value)||!!(q&&validDate(q[3])&&/^(0|[1-9]\d{0,3})$/.test(q[4]));
+}
 function quotaKey(row){
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(row.usageReportedAt||""))return null;
+  const {reportedRemaining,reportedCapacity,reportedUses,usageReportedAt,quotaUpdateCount}=row;
+  const full=reportedCapacity!==undefined||reportedUses!==undefined;
+  if(!full&&reportedRemaining===undefined&&usageReportedAt===undefined&&quotaUpdateCount===undefined)return null;
   const valid=v=>Number.isSafeInteger(v)&&v>=0&&v<=30;
-  const remaining=valid(row.reportedRemaining)?row.reportedRemaining:
-    valid(row.reportedCapacity)&&valid(row.reportedUses)&&row.reportedCapacity>=row.reportedUses
-      ?row.reportedCapacity-row.reportedUses:null;
-  if(remaining===null)return null;
-  const revision=Number.isSafeInteger(row.quotaUpdateCount)&&row.quotaUpdateCount>=0?row.quotaUpdateCount:0;
-  return "Q:"+row.code+":"+remaining+":"+row.usageReportedAt+":"+revision;
+  const countsOK=full
+    ? reportedRemaining===undefined&&valid(reportedCapacity)&&reportedCapacity>0&&
+      valid(reportedUses)&&reportedUses<=reportedCapacity
+    : valid(reportedRemaining);
+  if(!countsOK||!validDate(usageReportedAt)||(quotaUpdateCount!==undefined&&
+    (!Number.isSafeInteger(quotaUpdateCount)||quotaUpdateCount<1||quotaUpdateCount>9999)))
+    throw Error("Invalid published quota");
+  const remaining=full?reportedCapacity-reportedUses:reportedRemaining;
+  return "Q:"+row.code+":"+remaining+":"+usageReportedAt+":"+(quotaUpdateCount??0);
 }
 function normalizeCatalog(catalog) {
   if(!Array.isArray(catalog))throw Error("Invalid published catalog");
   const codes=catalog.map(row=>row?.code);
-  if(codes.some(code=>!CODE.test(code||""))||
+  if(codes.some(code=>typeof code!=="string"||!CODE.test(code))||
      new Set(codes).size!==codes.length)throw Error("Invalid/duplicate published code");
   return [...catalog].sort((a,b)=>String(b.addedAt||"").localeCompare(String(a.addedAt||"")) ||
     (b.feedbackIssueNumber||0)-(a.feedbackIssueNumber||0)).map(row=>quotaKey(row)||"U:"+row.code);
 }
 const UNKNOWN=/^U:([A-Z0-9]{6})$/;
 const codeOf=key=>QUOTA.exec(key)?.[1]||UNKNOWN.exec(key)?.[1]||key;
+function validateKeys(keys,legacy=false) {
+  const seen=new Set();
+  if(!Array.isArray(keys))throw Error("Invalid notification state");
+  for(const key of keys) {
+    const valid=typeof key==="string"&&(UNKNOWN.test(key)||
+      (isNotificationKey(key)&&(legacy||!CODE.test(key))));
+    if(!valid||seen.has(codeOf(key)))throw Error("Invalid or duplicate notification key");
+    seen.add(codeOf(key));
+  }
+}
 function notice(profile,keys) {
   const settings=notificationSettings(profile);
   if(!settings.enabled)return null;
@@ -106,15 +129,16 @@ const NOT_MODIFIED=/message is not modified/i;
  */
 export async function publishNotifications({event,state,catalog,send,edit,now=Date.now(),logger=()=>{}}) {
   const resume=event.cursor && state.loadSnapshot;
-  const current=resume ? await state.loadSnapshot(event.sha) : normalizeCatalog(await catalog());
-  if(resume && (!Array.isArray(current) || current.some(k=>!QUOTA.test(k)&&!UNKNOWN.test(k))))
-    throw Error("Invalid notification snapshot");
+  const current=resume ? await state.loadSnapshot(event.sha,event.cursor) : normalizeCatalog(await catalog());
+  if(resume)validateKeys(current);
   const previous=await state.getBaseline();
   if(previous===null){
+    if(resume)throw Error("Missing notification baseline");
     await state.setBaseline(current);
     return {initialized:true,sent:0,complete:true};
   }
-  if(!Array.isArray(previous)||previous.some(x=>!isNotificationKey(x)&&!(typeof x==="string"&&UNKNOWN.test(x))))throw Error("Invalid notification baseline");
+  validateKeys(previous,true);
+  if(previous.length&&!current.length)throw Error("Empty notification catalog");
   const old=new Map(previous.map(key=>[codeOf(key),key]));
   const newCodes=current.flatMap(key=>{
     const code=codeOf(key),prior=old.get(code);
@@ -135,15 +159,16 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
   for(const {chatId,profile} of profiles) {
     const info=notice(profile,newCodes);
     if(!info)continue;
-    const due=state.pendingCodes ? await state.pendingCodes(chatId,info.codes) : [];
-    if(!state.pendingCodes)for(const code of info.codes){
-      if(!await state.wasSent(chatId,code))due.push(code);
-    }
-    if(!due.length)continue;
-    const relevant=notice(profile,due);
-    if(!relevant)continue;
+    const lease=await state.acquireDelivery?.(chatId);
     try{
-      let prior=typeof state.getDigest==="function"
+      const due=state.pendingCodes ? await state.pendingCodes(chatId,info.codes) : [];
+      if(!state.pendingCodes)for(const code of info.codes){
+        if(!await state.wasSent(chatId,code))due.push(code);
+      }
+      if(!due.length)continue;
+      const relevant=notice(profile,due);
+      if(!relevant)continue;
+      const prior=typeof state.getDigest==="function"
         ? await state.getDigest(chatId):null;
       // A digest is editable within the recipient's chosen window and up to 25 codes. Beyond
       // that, send a fresh push so the user still sees subsequent releases.
@@ -152,8 +177,16 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
         now>=prior.at&&now-prior.at<notificationSettings(profile).minutes*60*1000&&
         Array.isArray(prior.codes)&&prior.codes.length>0&&
         typeof edit==="function";
-      const combined=withinWindow
-        ? (notice(profile,[...new Set([...prior.codes,...due])])?.codes||due):due;
+      let combined=due;
+      if(withinWindow) {
+        // A quota revision replaces the previous line and copy button for that invite.
+        const latest=new Map();
+        for(const key of [...prior.codes,...due]) {
+          latest.delete(codeOf(key));
+          latest.set(codeOf(key),key);
+        }
+        combined=notice(profile,[...latest.values()])?.codes||due;
+      }
       const canEdit=withinWindow&&combined.length<=MAX_DIGEST_CODES;
       const digestView=canEdit
         ? notice(profile,[...combined].reverse()):null;
@@ -177,12 +210,12 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
         if(Number.isSafeInteger(result?.message_id)&&result.message_id>0)
           messageId=result.message_id;
       }
-      // Persist the digest before marking code delivery. If marking fails,
-      // a retry edits the same text; Telegram's "not modified" is success.
-      if(messageId&&typeof state.setDigest==="function")
-        await state.setDigest(chatId,{messageId,codes,at});
-      if(state.markDelivered)await state.markDelivered(chatId,due);
-      else for(const code of due)await state.markSent(chatId,code);
+      const digest={messageId,codes,at};
+      if(state.markDelivered)await state.markDelivered(chatId,due,digest,lease);
+      else {
+        if(messageId&&state.setDigest)await state.setDigest(chatId,digest);
+        for(const code of due)await state.markSent(chatId,code);
+      }
       sent++;
     }catch(error) {
       // Do not log Telegram identity. An aborted send can be retried.
@@ -192,6 +225,8 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
       }
       logger("Notification delivery failed: "+String(error.message).slice(0,120));
       throw error;
+    }finally{
+      if(lease)await state.releaseDelivery(lease);
     }
   }
   if(cursor)return {sent,complete:false,nextCursor:cursor};

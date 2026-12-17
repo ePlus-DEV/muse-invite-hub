@@ -323,6 +323,13 @@ Git commit SHA, so catalog-only releases do not resend keyboards.
   After 10 minutes, or if editing fails because the message was deleted,
   the next event sends a fresh message. Every published code retains its own
   deduplication marker, and failed deliveries can be retried.
+- On Workers, a 60-second D1 lease serializes delivery per chat before checking
+  sent markers. A busy chat returns HTTP 503 so the signed page can retry.
+  A successful delivery saves all markers and the latest digest in one SQL
+  statement. The existing BOT_DB binding and bot_state table need no migration.
+  A crash after Telegram accepts a send and before D1 commits can still cause
+  a duplicate on retry. Invalid catalog rows, duplicate codes or malformed
+  quota snapshots stop reconciliation without advancing the baseline.
 - Digest state is private and bounded: Worker D1 uses
   `notify:digest:<chat-id>` with a one-hour TTL; OCI stores the last
   digest in `notification-state.json`. No invite records, chat IDs or

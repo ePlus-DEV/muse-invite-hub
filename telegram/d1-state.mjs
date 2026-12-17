@@ -74,12 +74,37 @@ export function makeBotStateStore(db, now = () => Date.now()) {
       return new Set(rows.results.map(row => row.key));
     },
 
-    async markDelivered(keys) {
+    // SQLite serializes the conditional upsert across Worker isolates.
+    async acquireLease(key,ttlMs) {
       await ensureSchema();
-      await db.prepare(
-        "INSERT OR REPLACE INTO bot_state (key, value, expires_at) " +
-        "SELECT value, '1', NULL FROM json_each(?)"
-      ).bind(JSON.stringify(keys)).run();
+      const token=crypto.randomUUID(), start=now();
+      const row=await db.prepare(
+        "INSERT INTO bot_state (key,value,expires_at) VALUES (?,?,?) "+
+        "ON CONFLICT(key) DO UPDATE SET value=excluded.value, expires_at=excluded.expires_at "+
+        "WHERE bot_state.expires_at<=? RETURNING value"
+      ).bind(key,token,start+ttlMs,start).first();
+      if(!row)throw Error("Notification delivery busy");
+      return {key,token};
+    },
+
+    async releaseLease({key,token}) {
+      await ensureSchema();
+      await db.prepare("DELETE FROM bot_state WHERE key=? AND value=?").bind(key,token).run();
+    },
+
+    // Commit the digest and permanent markers in one statement. A stale
+    // lease holder must never overwrite the next owner's delivery.
+    async markDelivered({key,token},keys,digestKey,digest) {
+      await ensureSchema();
+      const time=now();
+      const result=await db.prepare(
+        "INSERT OR REPLACE INTO bot_state (key,value,expires_at) "+
+        "SELECT entries.k,entries.v,entries.exp FROM ("+
+        "SELECT value AS k,'1' AS v,NULL AS exp FROM json_each(?) "+
+        "UNION ALL SELECT ?,?,?) AS entries "+
+        "WHERE EXISTS (SELECT 1 FROM bot_state WHERE key=? AND value=? AND expires_at>?)"
+      ).bind(JSON.stringify(keys),digestKey,JSON.stringify(digest),time+3600000,key,token,time).run();
+      if(result.meta.changes!==keys.length+1)throw Error("Notification lease expired");
     },
 
     async put(key, value, options = {}) {

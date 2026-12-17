@@ -29,9 +29,14 @@ async function github(path,token,method="GET",body) {
     ...(body===undefined?{}:{body:JSON.stringify(body)})
   });
 }
-export async function publishedCatalog() {
+export async function rawPublishedCatalog() {
   const data=await request(SITE+"/data/invites.json");
   if(!Array.isArray(data))throw Error("Invalid published catalog");
+  // Reconciliation must see malformed rows to reject an incomplete snapshot.
+  return data;
+}
+export async function publishedCatalog() {
+  const data=await rawPublishedCatalog();
   return data.filter(row=>row&&CODE_PATTERN.test(row.code||""));
 }
 export async function listRecentCodes() {

@@ -4,6 +4,7 @@ import { fakeD1 } from "./test-d1.mjs";
 import { makeBotStateStore } from "./d1-state.mjs";
 import { makeStoredProfiles } from "./profiles.mjs";
 import { makeWorkerNotifyState } from "./notify-worker.mjs";
+import { publishNotifications } from "./notifications.mjs";
 
 test("D1 store: put/get/delete round-trip with no existing KV", async () => {
   const store = makeBotStateStore(fakeD1());
@@ -90,4 +91,94 @@ test("offline import preserves newer data, skips transient state and safely hand
   assert.equal(await state.get("notify:sent:7:ABC123"),"1");
   assert.equal(await state.get("upd:99"),null);
   assert.throws(()=>missingStateSql([{key:"profile:7",value:"bad"}]),/Invalid stored/);
+});
+
+async function deliveryFixture() {
+  const db=fakeD1(),store=makeBotStateStore(db);
+  await store.put("profile:7",JSON.stringify({subscribed:true,watching:["BBB222"],notifications:{quota:true}}));
+  await store.put("notify:baseline",'["U:AAA111"]');
+  const event={sha:"a".repeat(40)};
+  const catalog=async()=>[{code:"AAA111"},{code:"BBB222"}];
+  const run=options=>publishNotifications({
+    event,catalog,state:makeWorkerNotifyState(makeBotStateStore(db)),...options
+  });
+  return {store,run,event};
+}
+
+test("overlapping D1 workers send once and only success advances the baseline",async()=>{
+  const {store,run}=await deliveryFixture();
+  const started=Promise.withResolvers(),finish=Promise.withResolvers();
+  let attempts=0;
+  const send=async()=>{attempts++;started.resolve();return finish.promise;};
+  const first=run({send});
+  await started.promise;
+  await assert.rejects(run({send:async()=>{attempts++;return {message_id:2};}}),/busy/);
+  assert.equal(await store.get("notify:baseline"),'["U:AAA111"]');
+  finish.resolve({message_id:1});
+  assert.equal((await first).sent,1);
+  assert.equal(await store.get("notify:sent:7:BBB222"),"1");
+  assert.equal(JSON.parse(await store.get("notify:digest:7")).messageId,1);
+  assert.equal((await run({send})).sent,0);
+  assert.equal(attempts,1);
+});
+
+test("D1 rejects stale lease writes and releases only the current owner's lock",async()=>{
+  let clock=100;
+  const store=makeBotStateStore(fakeD1(),()=>clock),state=makeWorkerNotifyState(store);
+  const stale=await state.acquireDelivery(7);
+  clock+=61000;
+  const active=await state.acquireDelivery(7);
+  await state.releaseDelivery(stale);
+  await assert.rejects(state.acquireDelivery(7),/busy/);
+  const digest={messageId:1,codes:["BBB222"],at:clock};
+  await assert.rejects(state.markDelivered(7,digest.codes,digest,stale),/expired/);
+  assert.equal(await state.getDigest(7),null);
+  assert.equal(await state.wasSent(7,"BBB222"),false);
+  await state.markDelivered(7,digest.codes,digest,active);
+  await state.releaseDelivery(active);
+  assert.deepEqual(await state.getDigest(7),digest);
+  clock+=3600001;
+  assert.equal(await state.getDigest(7),null);
+  assert.equal(await state.wasSent(7,"BBB222"),true);
+});
+
+test("failed sends release D1 leases and quota edits keep one button for the latest count",async()=>{
+  const {store,run}=await deliveryFixture();
+  await assert.rejects(run({send:async()=>{throw Error("timeout");}}),/timeout/);
+  await assert.rejects(run({send:async()=>({})}),/message ID/);
+  assert.equal(await store.get("notify:sent:7:BBB222"),null);
+  await run({send:async()=>({message_id:7})});
+  for(const count of [30,0]){
+    const catalog=async()=>[{code:"AAA111"},{code:"BBB222",reportedRemaining:count,usageReportedAt:"2026-12-17"}];
+    let edits=0;
+    const edit=async(id,messageId,text,view)=>{
+      edits++;
+      assert.equal(messageId,7);
+      assert.ok(text.includes("Reported remaining: "+count));
+      assert.deepEqual(view.reply_markup.inline_keyboard.flat().map(b=>b.copy_text.text),["BBB222"]);
+    };
+    assert.equal((await run({catalog,edit})).sent,1);
+    assert.equal((await run({catalog,edit})).sent,0);
+    assert.equal(edits,1);
+  }
+});
+
+test("invalid catalog, duplicate snapshot and corrupt baseline abort before delivery",async()=>{
+  const {store,run,event}=await deliveryFixture();
+  const date="2026-12-17";
+  for(const rows of [[],[{code:123456}],[{code:["AAA111"]}],[{code:"AAA111"},{code:"AAA111"}],
+    [{code:"BBB222",usageReportedAt:date,reportedRemaining:31}],
+    [{code:"BBB222",usageReportedAt:"2026-02-30",reportedRemaining:1}],
+    [{code:"BBB222",usageReportedAt:date,reportedCapacity:10,reportedUses:11}],
+    [{code:"BBB222",usageReportedAt:date,reportedRemaining:1,quotaUpdateCount:-1}]]){
+    await assert.rejects(run({catalog:async()=>rows}),/Invalid|Empty/);
+  }
+  for(const keys of [["U:BBB222","Q:BBB222:0:2026-12-17:1"],["Q:BBB222:0:2026-02-30:1"],["Q:BBB222:31:2026-12-17:1"]]){
+    await store.put("notify:snapshot:"+event.sha,JSON.stringify(keys));
+    await assert.rejects(run({event:{...event,cursor:"profile:1"}}),/Invalid/);
+  }
+  assert.equal(await store.get("notify:baseline"),'["U:AAA111"]');
+  await store.put("notify:baseline",'["AAA111","U:AAA111"]');
+  await assert.rejects(run({}),/duplicate/);
+  assert.equal(await store.get("notify:sent:7:BBB222"),null);
 });
