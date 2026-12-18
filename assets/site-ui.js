@@ -2,7 +2,37 @@
 (() => {
   "use strict";
 
+  function setupMarketSearch(panel) {
+    const field = panel.querySelector(".market-search input");
+    if (!field) return;
+    const result = panel.querySelector(".market-results");
+    const members = panel.querySelector("[data-members]")?.dataset.members || "";
+    const normalize = value => value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const markets = Array.from(panel.querySelectorAll("li[data-country]"), row => {
+      const code = row.dataset.country;
+      const aliases = { EU: members, GB: "UK Britain", US: "USA America", AE: "UAE", KR: "Korea" };
+      return { row, code: code.toLowerCase(), name: normalize(row.querySelector(".availability-market").textContent + " " + (aliases[code] || "")) };
+    });
+    function filter() {
+      const query = normalize(field.value);
+      const exactCode = markets.some(market => market.code === query);
+      let count = 0;
+      for (const market of markets) {
+        market.row.hidden = exactCode ? market.code !== query : !market.name.includes(query);
+        if (!market.row.hidden) count++;
+      }
+      result.textContent = !query ? "" : count ? count + " of " + markets.length : "No matches";
+    }
+    field.addEventListener("input", filter);
+    field.addEventListener("keydown", event => {
+      if (event.key === "Escape") { field.value = ""; filter(); }
+    });
+    field.closest("label").hidden = false;
+    filter();
+  }
+
   function initialize() {
+    document.querySelectorAll(".availability-content").forEach(setupMarketSearch);
     const about = document.getElementById("about");
     const aboutDisclosure = about?.querySelector("details.help-disclosure");
     const topButton = document.getElementById("back-to-top");

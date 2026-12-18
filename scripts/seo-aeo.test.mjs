@@ -91,7 +91,7 @@ test("public and preview build allow the llms.txt file safely", () => {
 });
 
 
-test("country availability panel lists twenty-four supported markets with exact sources", () => {
+test("country availability panel lists twenty-five supported markets with exact sources", () => {
   const html = read("index.html");
   const expected = [
   {
@@ -233,6 +233,12 @@ test("country availability panel lists twenty-four supported markets with exact 
     "source": "https://about.fb.com/news/2026/12/muse-is-now-available-in-india-the-worlds-first-personal-ai-agent-built-for-everyone/"
   },
   {
+    "code": "IL",
+    "country": "Israel",
+    "iso": "2026-12-17",
+    "source": "https://www.calcalistech.com/ctechnews/article/rjcfqzwb7g"
+  },
+  {
     "code": "EU",
     "country": "European Union",
     "iso": "2026-12-07",
@@ -251,15 +257,15 @@ test("country availability panel lists twenty-four supported markets with exact 
     assert.ok(row.includes('datetime="' + item.iso + '"'));
     assert.ok(row.includes('href="' + item.source + '"'));
     const flagPath = "assets/flags/" + item.code.toLowerCase() + ".svg";
-    assert.equal(html.split('src="./' + flagPath + '"').length - 1, 2,
-      "Country flag should appear in the heading and its market row");
+    assert.equal(html.split('src="./' + flagPath + '"').length - 1, ["IL","IN","BH","OM"].includes(item.code) ? 2 : 1,
+      "All rows have flags, with four repeated in the summary");
     const svg = read(flagPath);
     assert.match(svg, /<svg\s[^>]*viewBox=/);
     assert.doesNotMatch(svg, /<script\b|<foreignObject\b/i);
   }
   assert.match(html, /Vietnam is not among these announced launch markets/);
   assert.match(html, /An invite code does not override geographic restrictions or guarantee signup or rewards/);
-  assert.match(html, /24 supported markets · Updated 16 Dec 2026/);
-  assert.match(html, /As of <time datetime="2026-12-16">16 Dec 2026<\/time>/);
+  assert.match(html, /25 supported markets · Updated 18 Dec 2026/);
+  assert.match(html, /As of <time datetime="2026-12-18">18 Dec 2026<\/time>/);
   assert.doesNotMatch(html, /FAQPage|guaranteed access|available everywhere/i);
 });

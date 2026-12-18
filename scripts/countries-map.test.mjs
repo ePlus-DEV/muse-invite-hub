@@ -11,9 +11,9 @@ const home = read("index.html");
 const page = read("countries/index.html");
 const js = read("assets/countries.js");
 const css = read("assets/countries.css");
-const expected = ["US", "CA", "JP", "SG", "MX", "AU", "GB", "BR", "CH", "TW", "KR", "NZ", "HK", "NO", "IS", "LI", "AE", "SA", "QA", "KW", "OM", "BH", "IN", "EU"];
+const expected = ["US", "CA", "JP", "SG", "MX", "AU", "GB", "BR", "CH", "TW", "KR", "NZ", "HK", "NO", "IS", "LI", "AE", "SA", "QA", "KW", "OM", "BH", "IN", "IL", "EU"];
 
-test("map page and homepage retain the same twenty-four documented rollout entries", () => {
+test("map page and homepage retain the same twenty-five documented rollout entries", () => {
   const homeCodes = [...home.matchAll(/<li data-country="([A-Z]{2})">/g)].map(x => x[1]);
   const pageCodes = [...page.matchAll(/<article class="country-card(?: is-selected)?" data-code="([A-Z]{2})"/g)].map(x => x[1]);
   assert.deepEqual(homeCodes, expected);
@@ -42,20 +42,20 @@ test("country recheck date and source list remain synchronized", () => {
   const readme=read("README.md");
   const llms=read("llms.txt");
   const audit=read("docs/COUNTRY_AVAILABILITY_SOURCES.md");
-  assert.ok(home.includes("24 supported markets · Updated 16 Dec 2026"));
-  assert.ok(home.includes('As of <time datetime="2026-12-16">16 Dec 2026</time>'));
-  assert.ok(page.includes('Last reviewed <time datetime="2026-12-16">16 Dec 2026</time>'));
-  assert.ok(page.includes("Updated 16 Dec 2026"));
-  assert.ok(readme.includes("as rechecked 16 December 2026"));
-  assert.ok(llms.includes("checked 16 December 2026"));
-  assert.ok(audit.includes("Last checked: **16 December 2026**"));
+  assert.ok(home.includes("25 supported markets · Updated 18 Dec 2026"));
+  assert.ok(home.includes('As of <time datetime="2026-12-18">18 Dec 2026</time>'));
+  assert.ok(page.includes('Last reviewed <time datetime="2026-12-18">18 Dec 2026</time>'));
+  assert.ok(page.includes("Updated 18 Dec 2026"));
+  assert.ok(readme.includes("as rechecked 18 December 2026"));
+  assert.ok(llms.includes("checked 18 December 2026"));
+  assert.ok(audit.includes("Last checked: **18 December 2026**"));
   for (const code of expected) assert.ok(audit.includes("| " + code + " |"), code);
   for (const text of [home,page,readme,llms,audit,guide]) assert.ok(text.includes("https://x.com/Muse/status/2131486894445736234"), "missing latest recap evidence");
   for (const text of [home,page,readme,llms,audit,guide]) assert.ok(text.includes("https://about.fb.com/news/2026/12/meet-muse-your-personal-ai-agent-now-in-the-eu/"), "missing direct EU launch evidence");
   assert.match(audit, /UK launch evidence/);
   assert.match(audit, /No verified announcement/);
   assert.match(page, /href="https:\/\/about\.fb\.com\/news\/tag\/muse\//);
-  assert.ok(guide.includes("As rechecked 16 December 2026"));
+  assert.ok(guide.includes("As rechecked 18 December 2026"));
   assert.equal(guide.split("# Project guide — Muse Invite Hub").length-1,1);
   assert.ok(guide.includes("`^[A-Z0-9]{6}$`"));
 });
@@ -63,7 +63,7 @@ test("country recheck date and source list remain synchronized", () => {
 test("UK is included in the supported markets with launch evidence", () => {
   const sources = ["https://www.thesun.co.uk/tech/41117674/meta-muse-uk-ai-agent-app/", "https://www.theguardian.com/technology/2026/nov/24/meta-launches-muse-uk-ai-agent-do-christmas-shopping", "https://www.thetimes.com/uk/technology-uk/article/meta-muse-ai-agent-pk020505v", "https://www.threads.com/@muse/post/DgHSJbukY4c"];
   const detail=renderDetailPage({id:"uk",code:"DPNIHH",status:"unverified",addedAt:"2026-11-11",submittedBy:"hoangsvit"});
-  assert.match(home, /24 supported markets · Updated 16 Dec 2026/);
+  assert.match(home, /25 supported markets · Updated 18 Dec 2026/);
   for (const source of sources) {
     assert.ok(home.includes(source), source);
     assert.ok(page.includes(source), source);
@@ -72,9 +72,9 @@ test("UK is included in the supported markets with launch evidence", () => {
   assert.match(page, /class="country-card" data-code="GB"/);
   assert.match(page, /Launched · <time datetime="2026-11-24">24 Nov 2026<\/time>/);
   assert.equal((page.match(/data-code="GB"/g)||[]).length,1);
-  assert.equal((home.match(/<li data-country="[A-Z]{2}">/g)||[]).length,24);
-  assert.equal((page.match(/class="country-card(?: is-selected)?"/g)||[]).length,24);
-  assert.match(page, /<strong>50<\/strong><span>Countries and regions in rollout scope/);
+  assert.equal((home.match(/<li data-country="[A-Z]{2}">/g)||[]).length,25);
+  assert.equal((page.match(/class="country-card(?: is-selected)?"/g)||[]).length,25);
+  assert.match(page, /<strong>51<\/strong><span>Countries and regions in rollout scope/);
   assert.doesNotMatch(page, /class="country-card reported-card" data-code="GB"/);
   assert.match(page, /map-legend-reported/);
   assert.match(page, /src="\.\.\/assets\/flags\/gb\.svg"/);
@@ -197,7 +197,7 @@ test("Taiwan and South Korea are independently documented launches", () => {
     assert.ok(!page.includes('class="country-card reported-card" data-code="' + code + '"'));
     assert.match(read("assets/flags/" + code.toLowerCase() + ".svg"), /<svg\s[^>]*viewBox=/);
   }
-  assert.match(page, /<strong>50<\/strong><span>Countries and regions in rollout scope/);
+  assert.match(page, /<strong>51<\/strong><span>Countries and regions in rollout scope/);
 });
 
 test("Hong Kong and New Zealand are verified through official Muse launch announcements", () => {
@@ -211,8 +211,8 @@ test("Hong Kong and New Zealand are verified through official Muse launch announ
     assert.ok(!page.includes('class="country-card reported-card" data-code="' + code + '"'));
     assert.match(read("assets/flags/" + code.toLowerCase() + ".svg"), /<svg\s[^>]*viewBox=/);
   }
-  assert.match(page, /<strong>50<\/strong><span>Countries and regions in rollout scope/);
-  assert.match(home, /24 supported markets/);
+  assert.match(page, /<strong>51<\/strong><span>Countries and regions in rollout scope/);
+  assert.match(home, /25 supported markets/);
 });
 
 
@@ -229,8 +229,8 @@ test("Nine new markets use official Muse posts and count separately from EU27",(
     assert.match(read("assets/flags/"+code.toLowerCase()+".svg"),/<svg\s[^>]*viewBox=/);
   }
   assert.doesNotMatch(page,/watchlist-no/);
-  assert.match(page,/<strong>50<\/strong><span>Countries and regions in rollout scope/);
-  assert.match(home,/24 supported markets/);
+  assert.match(page,/<strong>51<\/strong><span>Countries and regions in rollout scope/);
+  assert.match(home,/25 supported markets/);
 });
 
 test("map dashboard provides responsive controls and preserves source-linked static listings",()=>{
@@ -243,7 +243,7 @@ test("map dashboard provides responsive controls and preserves source-linked sta
   assert.match(js,/function zoomBy\(/);
   assert.match(js,/function updateInspector\(/);
   assert.match(js,/function filterMarkets\(/);
-  assert.ok(js.includes('["AE", "SA", "QA", "KW", "OM", "BH"].includes(code) ? "middle-east"'));
+  assert.ok(js.includes('["AE", "SA", "QA", "KW", "OM", "BH", "IL"].includes(code) ? "middle-east"'));
   assert.ok(js.includes('card.hidden = !visible'));
   assert.match(css,/\.country-card\[hidden\]/);
   assert.match(css,/\.map-dashboard\{display:grid/);
@@ -264,4 +264,13 @@ test("India launch is independently sourced, mapped and synchronized",()=>{
   assert.ok(expected.includes("IN"));assert.match(js,/label: "India"/);
   assert.ok(JSON.parse(read("data/world-countries.json")).features.some(f=>f.code==="IN"&&f.geometry));
   assert.match(read("assets/flags/in.svg"),/<svg\s[^>]*viewBox=/);
+});
+
+test("Israel rollout uses two launch reports and has a map location",()=>{
+  for(const url of ["https://www.calcalistech.com/ctechnews/article/rjcfqzwb7g","https://www.israelnationalnews.com/news/438910"]){
+    for(const view of [home,page,read("README.md"),read("llms.txt"),read("docs/PROJECT_GUIDE.md"),read("docs/COUNTRY_AVAILABILITY_SOURCES.md")])
+      assert.ok(view.includes(url));
+  }
+  assert.match(js,/IL: .*label: "Israel"/);
+  assert.ok(JSON.parse(read("data/world-countries.json")).features.some(f=>f.code==="IL"&&f.geometry));
 });
