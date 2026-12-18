@@ -14,7 +14,7 @@ const sample = {
   ownerConfirmed: true, featured: true
 };
 
-function createBrowser({ hash = "", loading = false, reduced = false, readyState = "complete", detail = false } = {}) {
+function createBrowser({ hash = "", loading = false, reduced = false, readyState = "complete", detail = false, panels = [] } = {}) {
   const listeners = new Map();
   const windowListeners = new Map();
   const linkListeners = new Map();
@@ -37,7 +37,7 @@ function createBrowser({ hash = "", loading = false, reduced = false, readyState
     documentElement: { classList: { contains: name => name === "is-page-loading" && loadingState } },
     getElementById: id => id === "about" ? about : id === "back-to-top" ? top : null,
     querySelector: selector => selector === ".site-footer" ? footer : null,
-    querySelectorAll: selector => selector === 'a[href="#about"]' && !detail ? [link] : [],
+    querySelectorAll: selector => selector === '.availability-content' ? panels : selector === 'a[href="#about"]' && !detail ? [link] : [],
     addEventListener: (type, cb) => listeners.set(type, cb)
   };
   const window = {
@@ -171,4 +171,26 @@ test("Footer layout, links and back-to-top button are shared by home/detail; SEO
   assert.match(css, /\.footer-bottom\{grid-template-columns:1fr;gap:11px\}/);
   assert.match(css, /\.back-to-top\{position:fixed/);
   assert.match(css, /\.help-section\{[^}]*scroll-margin-top:90px/);
+});
+
+test("market search supports ISO codes, EU members, no results and keyboard reset", () => {
+  const events = {}, label = { hidden:true }, status = {};
+  const field = { value:"", closest:()=>label, addEventListener:(type,fn)=>{events[type]=fn;} };
+  const rows = [...home.matchAll(/<li data-country="(\w+)"><span[^>]*><img[^>]+>([^<]+)/g)]
+    .map(([,country,textContent])=>({dataset:{country},querySelector:()=>({textContent})}));
+  const members = home.match(/data-members="([^"]+)"/)[1];
+  const panel = {
+    querySelectorAll:()=>rows,
+    querySelector:q=>({".market-search input":field,".market-results":status,"[data-members]":{dataset:{members}}})[q]
+  };
+  createBrowser({panels:[panel]});
+  assert.equal(label.hidden,false);
+  for(const [term,codes] of [["il",["IL"]],[" Israel ",["IL"]],["France",["EU"]],["Atlantis",[]]]) {
+    field.value=term;
+    events.input();
+    assert.deepEqual(rows.filter(r=>!r.hidden).map(r=>r.dataset.country),codes);
+  }
+  assert.equal(status.textContent,"No matches");
+  events.keydown({key:"Escape"});
+  assert.equal(rows.filter(r=>!r.hidden).length,25);
 });

@@ -44,6 +44,7 @@
     KW: { longitude: 47.5, latitude: 29.3, label: "Kuwait", dx: -12, dy: -12, anchor: "end" },
     OM: { longitude: 57, latitude: 20, label: "Oman", dx: 17, dy: 14 },
     BH: { longitude: 50.55, latitude: 26, label: "Bahrain", dx: 13, dy: -12 },
+    IL: { longitude: 35, latitude: 31.5, label: "Israel", dx: -12, dy: -8, anchor: "end" },
     IN: { longitude: 79, latitude: 22, label: "India", dx: 12, dy: 12 },
     EU: { longitude: 16, latitude: 49, label: "European Union", dx: 15, dy: 15 }
   };
@@ -172,7 +173,7 @@
     updateInspector(code);
     if (adjustRegion) setRegion(["GB", "CH", "EU", "NO", "IS", "LI"].includes(code) ? "europe" :
       ["US", "CA", "MX", "BR"].includes(code) ? "americas" :
-      ["AE", "SA", "QA", "KW", "OM", "BH"].includes(code) ? "middle-east" :
+      ["AE", "SA", "QA", "KW", "OM", "BH", "IL"].includes(code) ? "middle-east" :
       ["AU", "NZ"].includes(code) ? "oceania" : "asia");
   }
   function buildGraticule() {

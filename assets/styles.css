@@ -327,15 +327,13 @@ button{cursor:pointer}
 .availability-summary-end .availability-flags{min-width:0;flex:0 1 auto;overflow:hidden;padding-block:3px}
 .availability-summary-end .availability-flags img{flex:none}
 @media(max-width:620px){
-  .availability-disclosure>summary{flex-wrap:wrap}
-  .availability-disclosure>summary .availability-summary-main{flex:1 0 100%;min-width:0}
-  .availability-disclosure>summary .availability-summary-end{flex:1 1 100%;justify-content:space-between;min-width:0}
-  .availability-disclosure>summary .availability-flags{flex-wrap:wrap;row-gap:4px;overflow:visible}
+  .availability-summary-end .availability-flags{display:none}
 }
-.availability-flags{display:flex;align-items:center;padding-left:6px;flex:none}
-.availability-flags img{display:block;width:25px;height:19px;margin-left:-6px;border:2px solid #fff;border-radius:5px;object-fit:cover;box-shadow:0 1px 4px rgba(20,35,57,.17)}
+.availability-flags{display:flex;align-items:center;gap:5px;flex:none}
+.availability-flags b{font-size:12px;color:var(--blue);background:var(--blue-soft);border-radius:20px;padding:5px 9px;margin-left:4px}
+.availability-flags img{display:block;width:25px;height:19px;border:1px solid var(--line);border-radius:5px;object-fit:cover;box-shadow:0 1px 4px rgba(20,35,57,.17)}
 .availability-chevron{font-size:11px;color:var(--blue);transition:transform .15s;flex:none}
-.availability-disclosure[open] .availability-chevron{transform:rotate(180deg)}
+.availability-disclosure[open]>summary .availability-chevron{transform:rotate(180deg)}
 .availability-content{padding:0 15px 15px;border-top:1px solid var(--line);color:var(--muted)}
 .availability-intro{margin:14px 1px 13px;font-size:12px;line-height:1.7}
 .availability-market-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
@@ -345,8 +343,8 @@ button{cursor:pointer}
 .availability-date{font-size:10.5px;line-height:1.4;color:var(--muted)}
 .availability-market-list a{white-space:nowrap;font-size:10.5px;font-weight:800;color:var(--blue);text-decoration:none}
 .availability-market-list a:hover,.availability-market-list a:focus-visible,.availability-note a:hover{color:var(--blue-hover);text-decoration:underline;text-underline-offset:3px}
-.availability-note{display:flex;align-items:flex-start;gap:9px;margin:12px 0 0;padding:12px;border-radius:11px;background:var(--blue-soft);font-size:11.5px;line-height:1.6;color:var(--text)}
-.availability-note>i{color:var(--blue);flex:none;margin-top:3px}
+.availability-note{display:block;margin:12px 0 0;padding:12px;border-radius:11px;background:var(--blue-soft);font-size:11.5px;line-height:1.6;color:var(--text)}
+.availability-note>i{margin-right:6px;color:var(--blue);flex:none;margin-top:3px}
 .availability-note a{color:var(--blue);font-weight:800}
 .detail-market-section{margin:22px 0 0}
 .detail-market-section .availability-disclosure{box-shadow:var(--shadow-sm)}
@@ -672,7 +670,38 @@ html.is-page-loading body>.site-footer{display:none!important}
 }
 
 /* Link from the existing sourced market disclosure to its full map page. */
-.availability-map-link{margin:14px 0 4px}
+.market-tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:16px 0 10px}
+.market-search:not([hidden]){display:flex;gap:10px;align-items:center;flex:1 1 180px;min-width:0;max-width:420px;padding:0 13px;background:var(--surface,#fff);border:1px solid var(--blue-line);border-radius:12px}
+.market-search:focus-within{outline:2px solid var(--blue);outline-offset:2px}
+.market-search input{min-width:0;width:100%;height:44px;font:inherit;font-size:16px;color:var(--ink);background:transparent;border:0;outline:none}
+.market-results{font-size:12px;font-weight:700}
+.market-results:empty{display:none}
+.availability-map-link{margin:0 0 0 auto}
+.availability-market-list li[hidden]{display:none}
+.availability-market-list li{column-gap:8px;row-gap:3px;background:white}
+.availability-market-list li:hover,.availability-market-list li:focus-within{border-color:var(--blue-line);background:#f6faff}
+.availability-market-list .availability-market{grid-column:1;line-height:1.4;overflow-wrap:anywhere}
+.availability-market-list .availability-date{grid-column:1;padding-left:34px;font-size:11.5px}
+.availability-market-list a{grid-column:2;grid-row:1/3;display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;padding:0 7px;border-radius:9px;font-size:11px}
+.availability-market-list a:hover{background:var(--blue-soft)}
+.market-evidence{margin-top:14px;border-top:1px solid var(--line)}
+.market-evidence summary{cursor:pointer;padding:14px 0 4px;font-size:13px;font-weight:750;color:var(--ink)}
+.market-evidence .availability-note{padding:0 0 12px;background:transparent;border-bottom:1px solid var(--line);border-radius:0;font-size:12px;overflow-wrap:anywhere}
+@media(min-width:1060px){
+  .availability-market-list{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:620px){
+  .market-tools{gap:8px;margin-top:12px}
+  .availability-map-link{width:100%}
+  .availability-map-link .button{width:100%;justify-content:center}
+  .availability-market-list li{padding:8px 10px}
+  .availability-disclosure .availability-heading strong{font-size:14px}
+  .availability-disclosure .availability-count{font-size:11px;line-height:1.5}
+}
+@media(max-width:370px){
+  .availability-market-list .availability-date{padding-left:0}
+  .availability-market-list a{white-space:normal;max-width:84px}
+}
 .availability-map-link .button{font-size:12px;padding:9px 13px;min-height:40px}
 
 /* Press coverage is a separate tier; never count it as an official Muse launch. */
