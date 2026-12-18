@@ -32,7 +32,7 @@
   }
 
   function initialize() {
-    document.querySelectorAll(".availability-content").forEach(setupMarketSearch);
+    document.querySelectorAll?.(".availability-content").forEach(setupMarketSearch);
     const about = document.getElementById("about");
     const aboutDisclosure = about?.querySelector("details.help-disclosure");
     const topButton = document.getElementById("back-to-top");
