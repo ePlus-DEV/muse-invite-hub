@@ -1,7 +1,7 @@
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { resolveRepeatBeforeProposal, wasIssueReopened, planIssueChange, earlierRepeatedInvite, isRepeatedPendingInvite, resolvedInviteComment, readIssueFields, hasRequiredInviteConfirmations, inviteNeedsConfirmationReview, missingInviteConfirmationGuidance, isAutoPublishableNewSocialInvite, isAutoPublishableNewGithubInvite, isAutoPublishableNewTelegramInvite } from "./issue-to-pr.mjs";
+import { withCurrentMain, resolveRepeatBeforeProposal, wasIssueReopened, planIssueChange, earlierRepeatedInvite, isRepeatedPendingInvite, resolvedInviteComment, readIssueFields, hasRequiredInviteConfirmations, inviteNeedsConfirmationReview, missingInviteConfirmationGuidance, isAutoPublishableNewSocialInvite, isAutoPublishableNewGithubInvite, isAutoPublishableNewTelegramInvite } from "./issue-to-pr.mjs";
 import { validateCatalog } from "./validate.mjs";
 import { changedRecords } from "./catalog.mjs";
 
@@ -1129,4 +1129,37 @@ test("D1 hints require a fresh GitHub match and no human discussion before dupli
   assert.equal(writes.length,2);
   assert.match(writes[0][1].body,/#774/);
   assert.deepEqual(writes[1],["PATCH",{state:"closed",state_reason:"duplicate"}]);
+});
+
+test("consecutive issues use the latest main and only reuse PRs for that SHA", async () => {
+  const cache={mainSHA:"old",openPrs:["stale"]};
+  let head="first";
+  const run=()=>withCurrentMain(async()=>head,async sha=>{
+    const previous=cache.openPrs;
+    cache.openPrs=[sha];
+    return {outcome:"created",sha,previous};
+  },cache);
+  assert.deepEqual(await run(),{outcome:"created",sha:"first",previous:undefined});
+  assert.deepEqual((await run()).previous,["first"]);
+  head="second";
+  assert.deepEqual(await run(),{outcome:"created",sha:"second",previous:undefined});
+});
+
+test("replan once before reserving and respect a duplicate in the new catalog",async()=>{
+  const heads=["a","b"];
+  const result=await withCurrentMain(async()=>heads.shift(),async sha=>
+    sha==="a"?{outcome:"main-moved"}:{outcome:"already-listed"});
+  assert.equal(result.outcome,"already-listed");
+  assert.equal(heads.length,0);
+});
+
+test("continuous main movement defers without retrying unrelated errors or late reservations",async()=>{
+  let reads=0;
+  const read=async()=>String(++reads);
+  assert.equal((await withCurrentMain(read,async()=>({outcome:"main-moved"}))).outcome,"deferred");
+  assert.equal(reads,2);
+  await assert.rejects(withCurrentMain(read,async()=>{throw Error("rate limit");}),/rate limit/);
+  assert.equal(reads,3);
+  await withCurrentMain(read,async()=>({outcome:"deferred"}));
+  assert.equal(reads,4);
 });
