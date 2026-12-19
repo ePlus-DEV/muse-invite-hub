@@ -560,3 +560,15 @@ test("moderation shares a deadline across sequential reads and does not start a 
   assert.equal(reads,4);
   assert.equal(writes,0);
 });
+
+test("a delayed maintainer publication notice does not reopen the just-closed issue",()=>{
+  const issue={...oldIssue,closed_at:"2026-12-19T16:58:15Z"};
+  const notice={...regularComment,user:{login:"hoangsvit",type:"User"},
+    created_at:"2026-12-19T16:58:13Z",
+    body:"[IY56PP](https://muse.eplus.dev/codes/IY56PP/) is live after #4329. Ownership and remaining invites are unverified."};
+  assert.equal(shouldReopen(issue,notice,[contributor]),false);
+  assert.equal(shouldReopen(issue,{...notice,updated_at:"2026-12-19T16:58:16Z"},[contributor]),true);
+  assert.equal(shouldReopen(issue,{...notice,user:regularComment.user},[contributor]),true);
+  assert.equal(shouldReopen(issue,{...notice,body:"Result: rejected https://muse.eplus.dev/codes/IY56PP/"},[contributor]),true);
+  assert.equal(shouldReopen(oldIssue,notice,[contributor]),true);
+});
