@@ -1,12 +1,13 @@
 {
   "id": "community-issue-3693",
   "code": "QL2WZN",
-  "status": "unverified",
+  "status": "reported-not-working",
   "addedAt": "2026-12-17",
   "feedbackIssueNumber": 3693,
   "submittedBy": "ouuuu9",
   "note": "Community-submitted in issue #3693; redemption not independently verified.",
   "submittedById": 182734592,
   "reportedRemaining": 0,
-  "usageReportedAt": "2026-12-17"
+  "usageReportedAt": "2026-12-17",
+  "checkedAt": "2026-12-19"
 }
