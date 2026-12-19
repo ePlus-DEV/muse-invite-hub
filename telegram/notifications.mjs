@@ -169,7 +169,7 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
     if(!info)continue;
     const lease=await state.acquireDelivery?.(chatId);
     try{
-      const due=state.pendingCodes ? await state.pendingCodes(chatId,info.codes) : [];
+      const due=state.pendingCodes ? await state.pendingCodes(chatId,info.codes,lease) : [];
       if(!state.pendingCodes)for(const code of info.codes){
         if(!await state.wasSent(chatId,code))due.push(code);
       }
@@ -231,7 +231,7 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
         logger("Notification skipped: recipient unavailable.");
         continue;
       }
-      logger("Notification delivery failed: "+String(error.message).slice(0,120));
+      logger("Notification delivery failed.");
       throw error;
     }finally{
       if(lease)await state.releaseDelivery(lease);
@@ -246,13 +246,30 @@ export async function notificationResponse(request,{secret,state,catalog,send,ed
   if(typeof secret!=="string"||secret.length<24)return new Response("notifications not configured",{status:503});
   const event=await parseSignedEvent(request,secret);
   if(!event)return new Response("forbidden",{status:403});
+  // Only expose fixed diagnostic labels to the authenticated Pages caller.
+  // D1/Telegram errors can contain private chat IDs or request URLs.
+  let stage="catalog";
+  const track=(label,fn)=>fn && (async (...args)=>{
+    try { return await fn(...args); }
+    catch(error){ stage=label; throw error; }
+  });
+  const tracked=new Proxy(state,{get(target,key){
+    const fn=target[key];
+    return typeof fn==="function"?track("state-"+String(key),fn.bind(target)):fn;
+  }});
   try {
-    const result=await publishNotifications({event,state,catalog,send,edit,logger});
+    const result=await publishNotifications({event,state:tracked,catalog:track("catalog",catalog),
+      send:track("send",send),edit:track("edit",edit),logger});
     return new Response(JSON.stringify(result),{
       status:200,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}
     });
   }catch(error){
-    logger?.("Notification reconciliation failed: "+String(error.message).slice(0,120));
-    return new Response("retry",{status:503});
+    const message=String(error?.message||"");
+    const reason=/daily (?:read |write )?(?:quota|limit)|exceeded.*limit|limit exceeded|quota exceeded/i.test(message)?"limit":
+      /D1_ERROR|D1_EXEC_ERROR/i.test(message)?"database":
+      /busy|lease expired/i.test(message)?"lease":
+      /Invalid|duplicate|Empty/.test(message)?"invalid":"failure";
+    logger?.("Notification reconciliation failed: "+stage+" "+reason);
+    return new Response("retry",{status:503,headers:{"X-Muse-Notify-Error":stage+":"+reason}});
   }
 }

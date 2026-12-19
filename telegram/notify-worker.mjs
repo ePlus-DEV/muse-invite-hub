@@ -2,6 +2,14 @@ import { isNotificationKey } from "./notifications.mjs";
 /* One lease per chat covers both sends and edits across overlapping Pages runs. */
 export function makeWorkerNotifyState(store) {
   const marker = (id,code) => "notify:sent:"+id+":"+code;
+  const packedKey=id=>"notify:batch:v1:"+id;
+  async function readBatch(id){
+    const raw=await store.get(packedKey(id));
+    if(raw===null)return [];
+    const keys=JSON.parse(raw);
+    if(!Array.isArray(keys)||!keys.every(isNotificationKey))throw Error("Invalid notification history");
+    return keys;
+  }
   return {
     pageSize: 3,
     // Freeze the compact catalog across pages. Only the signed first page
@@ -17,14 +25,24 @@ export function makeWorkerNotifyState(store) {
     },
     acquireDelivery:id=>store.acquireLease("notify:lease:"+id,60000),
     releaseDelivery:lease=>store.releaseLease(lease),
-    async pendingCodes(id,codes) {
+    async pendingCodes(id,codes,lease) {
+      const prior=await readBatch(id);
+      if(lease)lease.batch=prior;
+      const packed=new Set(prior);
       const seen = await store.existingKeys(codes.map(code=>marker(id,code)));
-      return codes.filter(code=>!seen.has(marker(id,code)));
+      return codes.filter(code=>!packed.has(code)&&!seen.has(marker(id,code)));
     },
     async markDelivered(id,codes,digest,lease) {
       if (!codes.every(isNotificationKey)) throw Error("Invalid delivery marker");
       if(!Number.isSafeInteger(digest.messageId)||digest.messageId<=0)throw Error("Invalid Telegram message ID");
-      await store.markDelivered(lease,codes.map(code=>marker(id,code)),"notify:digest:"+id,digest);
+      // Keep permanent deduplication without writing a row per code for
+      // every subscriber. Fall back to individual markers at the size cap.
+      let batch=null;
+      if(codes.length>1 && lease?.key==="notify:lease:"+id && Array.isArray(lease.batch)){
+        const value=JSON.stringify([...lease.batch,...codes]);
+        if(value.length<=64000)batch={key:packedKey(id),value};
+      }
+      await store.markDelivered(lease,batch?[]:codes.map(code=>marker(id,code)),"notify:digest:"+id,digest,batch);
     },
     async getBaseline(){
       const value=await store.get("notify:baseline");
@@ -60,7 +78,7 @@ export function makeWorkerNotifyState(store) {
         expirationTtl:3600
       });
     },
-    async wasSent(id,code){return await store.get("notify:sent:"+id+":"+code)!==null;},
+    async wasSent(id,code){return await store.get(marker(id,code))!==null||(await readBatch(id)).includes(code);},
     async markSent(id,code){await store.put("notify:sent:"+id+":"+code,"1");}
   };
 }
