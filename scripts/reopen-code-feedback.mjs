@@ -112,6 +112,14 @@ export function shouldReopen(issue, comment, catalog) {
       !comment.body?.trim() || !comment.user?.login ||
       comment.user.type === "Bot" ||
       comment.user.login.endsWith("[bot]") || comment.user.login === "eplus-bot") return false;
+  // A queued publication comment can arrive after the maintainer closed the
+  // thread. Never treat that older notice as new feedback. Keep later edits
+  // actionable and do not suppress reports from other contributors.
+  const closedAt=Date.parse(issue?.closed_at);
+  const postedAt=Date.parse(comment.updated_at || comment.created_at);
+  if(comment.user.login==="hoangsvit" && postedAt<=closedAt &&
+      /\b(?:is live after #\d+|published|publication confirmed)\b/i.test(comment.body) &&
+      /https:\/\/muse\.eplus\.dev\/codes\/[A-Z0-9]{6}\//.test(comment.body))return false;
   return issue?.state === "closed" && hasFeedbackIntent(comment.body) && Boolean(feedbackCodeForIssue(issue, catalog)) &&
     !hasForeignCodeReference(comment.body,issueCodes(issue));
 }
