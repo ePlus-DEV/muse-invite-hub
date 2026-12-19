@@ -81,3 +81,24 @@ test("preserve retains advisory cache fields across full audits while still drop
   });
   assert.deepEqual(audited.map(x=>[x.number,x.telegramVerified]),[[1,true]]);
 });
+
+test("a filtered 99-row issue page does not hide the rest of the directory",async()=>{
+  const pages=[Array.from({length:99},(_,i)=>row(i+1)),[row(101)],[]];
+  const all=await scanHistory({untilEmpty:true,list:async page=>pages[page-1]});
+  assert.equal(all.length,100);
+  assert.equal(all.at(-1).number,101);
+});
+
+test("an incomplete cached issue index forces a full scan and an incomplete result never replaces it",async()=>{
+  const h=harness();
+  const opts={kind:"issues",client:h.client,now:h.now,report:()=>{},project:projectIssue,
+    list:async()=>[row(1)]};
+  await indexedHistory(opts);
+  const complete=rows=>rows.some(r=>r.number===2);
+  await assert.rejects(indexedHistory({...opts,complete}),/Incomplete GitHub history/);
+  const result=await indexedHistory({...opts,complete,list:async(page,delta)=>{
+    assert.equal(delta,false);
+    return [row(1),row(2)];
+  }});
+  assert.equal(result.length,2);
+});

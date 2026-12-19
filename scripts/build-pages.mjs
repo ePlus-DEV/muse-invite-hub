@@ -69,7 +69,11 @@ async function listAllRepositoryIssues() {
   client=readonly?null:makeIndexClient({
     endpoint:process.env.TELEGRAM_NOTIFY_URL,secret:process.env.TELEGRAM_NOTIFY_SECRET
   });
-  history=await indexedHistory({kind:"issues",client,project:projectActivity,
+  // Validate coverage before creating feedback threads or updating D1.
+  // A few deleted sources can be quarantined, a truncated history cannot.
+  const expected=new Set(code.map(item=>item.feedbackIssueNumber).filter(Number.isSafeInteger));
+  history=await indexedHistory({kind:"issues",client,project:projectActivity,untilEmpty:true,
+    complete:rows=>rows.filter(row=>!row.pr && expected.has(row.number)).length>=expected.size*0.9,
     accept:row=>typeof row.pr==="boolean" && Object.hasOwn(row,"author"),
     list:(page,delta)=>api("repos/"+REPO+"/issues?state=all&sort="+
       (delta?"updated&direction=desc":"created&direction=asc")+"&per_page=100&page="+page)});

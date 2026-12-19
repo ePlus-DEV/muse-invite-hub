@@ -80,7 +80,7 @@ export async function writeSnapshot(client,kind,rows,since,fullAt) {
     await client(kind,{action:"put",generation,index:i,rows:chunks[i]});
   await client(kind,{action:"commit",generation,count:chunks.length,since,fullAt});
 }
-export async function scanHistory({list,cutoff=null}) {
+export async function scanHistory({list,cutoff=null,untilEmpty=false}) {
   const seen=new Map();
   for(let page=1;page<=MAX_PAGE;page++){
     const batch=await list(page,cutoff!==null);
@@ -90,18 +90,19 @@ export async function scanHistory({list,cutoff=null}) {
       if(seen.has(row.number))throw Error("Repeated GitHub history row; retry fresh scan");
       seen.set(row.number,row);
     }
-    if(batch.length<100 || (cutoff!==null&&batch.some(x=>Date.parse(x.updated_at)<cutoff)))return [...seen.values()];
+    // GitHub can filter deleted or unavailable issues inside a non-final page.
+    if((untilEmpty ? batch.length===0 : batch.length<100) || (cutoff!==null&&batch.some(x=>Date.parse(x.updated_at)<cutoff)))return [...seen.values()];
   }
   throw Error("GitHub history pagination bound exceeded");
 }
-export async function indexedHistory({kind,list,project,accept=()=>true,preserve=null,onSnapshot=null,client=null,now=Date.now,report=reportDefault}) {
+export async function indexedHistory({kind,list,project,untilEmpty=false,complete=()=>true,accept=()=>true,preserve=null,onSnapshot=null,client=null,now=Date.now,report=reportDefault}) {
   const started=now();let snapshot=null;
   if(client)try{snapshot=await readSnapshot(client,kind,started,{allowExpiredAudit:Boolean(preserve)});}catch(error){report("D1 "+kind+" cache miss: "+error.message);}
-  if(snapshot && !snapshot.rows.every(accept))snapshot=null;
+  if(snapshot && (!snapshot.rows.every(accept)||!complete(snapshot.rows)))snapshot=null;
   const auditExpired=Boolean(snapshot?.auditExpired);
   const full=!snapshot||auditExpired;
   // Always consult GitHub. Never fall back to stale history on upstream errors.
-  const raw=await scanHistory({list,cutoff:full?null:Math.max(0,snapshot.head.since-OVERLAP_MS)});
+  const raw=await scanHistory({list,untilEmpty,cutoff:full?null:Math.max(0,snapshot.head.since-OVERLAP_MS)});
   const previousRows=new Map((snapshot?.rows||[]).map(row=>[row.number,row]));
   const rows=auditExpired?new Map():new Map(previousRows);
   for(const value of raw){
@@ -110,6 +111,7 @@ export async function indexedHistory({kind,list,project,accept=()=>true,preserve
     else rows.delete(value.number);
   }
   const result=[...rows.values()].sort((a,b)=>a.number-b.number);
+  if(!complete(result))throw Error("Incomplete GitHub history; refusing to cache or publish a partial catalog");
   const fullAt=full?started:snapshot.head.fullAt;
   if(client)try{await writeSnapshot(client,kind,result,started,fullAt);}
     catch(error){report("D1 "+kind+" index write deferred: "+error.message);}
