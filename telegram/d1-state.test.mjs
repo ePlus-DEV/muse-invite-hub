@@ -202,3 +202,45 @@ test("a batch commits two rows and retries honor packed and individual markers",
   assert.deepEqual(await state.pendingCodes(7,["OLD111","BBB222","CCC333","DDD444"]),["DDD444"]);
   assert.deepEqual(await state.pendingCodes(8,["CCC333"]),["CCC333"]);
 });
+
+test("prune only superseded expiring history generations after the overlap",async()=>{
+  let now=1000;
+  const store=makeBotStateStore(fakeD1(),()=>now);
+  const ttl={expirationTtl:7*24*3600};
+  const current=crypto.randomUUID(),old=crypto.randomUUID(),root="github-index:v1:issues:";
+  await store.put(root+"head",JSON.stringify({generation:current}),ttl);
+  await store.put(root+current+":0","active",ttl);
+  await store.put(root+old+":1","stale",ttl);
+  await store.put(root+old+":2","durable");
+  await store.put("notify:baseline","[]");
+  now+=3600001;
+  const recent=root+crypto.randomUUID()+":1";
+  await store.put(recent,"pending",ttl);
+  await store.put(root+crypto.randomUUID()+":0","new",ttl);
+  assert.equal(await store.get(root+old+":1"),null);
+  assert.equal(await store.get(root+current+":0"),"active");
+  assert.equal(await store.get(root+old+":2"),"durable");
+  assert.equal(await store.get(recent),"pending");
+  assert.equal(await store.get("notify:baseline"),"[]");
+});
+
+test("a full D1 snapshot gets one recovery attempt but a daily cap does not",async()=>{
+  for(const [detail,recover] of [["SQLITE_FULL",true],["daily row write limit",false]]){
+    const db=fakeD1(),store=makeBotStateStore(db),prepare=db.prepare.bind(db);
+    await store.put("notify:baseline","[]");
+    let attempts=0;
+    db.prepare=sql=>{
+      const stmt=prepare(sql);
+      if(sql.startsWith("INSERT INTO bot_state (key, value")){
+        const run=stmt.run;
+        stmt.run=async()=>{if(++attempts===1)throw Error("D1_ERROR",{cause:Error(detail)});return run();};
+      }
+      return stmt;
+    };
+    const write=store.put("notify:snapshot:test","[]");
+    if(recover)await write;
+    else await assert.rejects(write,/D1_ERROR/);
+    assert.equal(attempts,recover?2:1);
+    assert.equal(await store.get("notify:baseline"),"[]");
+  }
+});

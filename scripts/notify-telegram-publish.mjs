@@ -61,7 +61,7 @@ export async function reconcileTelegramNotifications({
       if(response.ok)break;
       const status=response.status;
       const code=response.headers?.get?.("X-Muse-Notify-Error");
-      const detail=/^(?:catalog|send|edit|state-(?:getBaseline|setBaseline|listProfiles|saveSnapshot|loadSnapshot|acquireDelivery|pendingCodes|getDigest|markDelivered|releaseDelivery|wasSent|markSent|setDigest)):(?:limit|database|lease|invalid|failure)$/.test(code)
+      const detail=/^(?:catalog|send|edit|state-(?:getBaseline|setBaseline|listProfiles|saveSnapshot|loadSnapshot|acquireDelivery|pendingCodes|getDigest|markDelivered|releaseDelivery|wasSent|markSent|setDigest)):(?:limit|storage|busy|constraint|database|lease|invalid|failure)$/.test(code)
         ? " ["+code+"]":"";
 
       if(detail.endsWith(":limit]")||!RETRYABLE_HTTP.has(status)||attempt===MAX_ATTEMPTS)

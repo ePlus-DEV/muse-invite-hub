@@ -392,3 +392,12 @@ test("signed error stage survives lease release and hides private values",async(
   assert.equal(r.headers.get("X-Muse-Notify-Error"),"state-getBaseline:limit");
   assert.equal(await r.text(),"retry");
 });
+
+test("D1 error causes expose safe storage and quota categories",async()=>{
+  for(const [detail,label] of [["database or disk is full","storage"],["daily row write limit","limit"],["SQLITE_BUSY","busy"]]){
+    const state=fakeState();
+    state.getBaseline=async()=>{throw Error("D1_ERROR",{cause:Error(detail+" profile:42")});};
+    const r=await notificationResponse(await request(),{state,secret,catalog:async()=>[]});
+    assert.equal(r.headers.get("X-Muse-Notify-Error"),"state-getBaseline:"+label);
+  }
+});
