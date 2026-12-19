@@ -94,17 +94,18 @@ export function makeBotStateStore(db, now = () => Date.now()) {
 
     // Commit the digest and permanent markers in one statement. A stale
     // lease holder must never overwrite the next owner's delivery.
-    async markDelivered({key,token},keys,digestKey,digest) {
+    async markDelivered({key,token},keys,digestKey,digest,batch=null) {
       await ensureSchema();
       const time=now();
       const result=await db.prepare(
         "INSERT OR REPLACE INTO bot_state (key,value,expires_at) "+
         "SELECT entries.k,entries.v,entries.exp FROM ("+
         "SELECT value AS k,'1' AS v,NULL AS exp FROM json_each(?) "+
-        "UNION ALL SELECT ?,?,?) AS entries "+
+        "UNION ALL SELECT ?,?,? UNION ALL SELECT ?,?,NULL WHERE ? IS NOT NULL) AS entries "+
         "WHERE EXISTS (SELECT 1 FROM bot_state WHERE key=? AND value=? AND expires_at>?)"
-      ).bind(JSON.stringify(keys),digestKey,JSON.stringify(digest),time+3600000,key,token,time).run();
-      if(result.meta.changes!==keys.length+1)throw Error("Notification lease expired");
+      ).bind(JSON.stringify(keys),digestKey,JSON.stringify(digest),time+3600000,
+        batch?.key??null,batch?.value??null,batch?.key??null,key,token,time).run();
+      if(result.meta.changes!==keys.length+1+(batch?1:0))throw Error("Notification lease expired");
     },
 
     // Staged chunks expire on interrupted uploads. Promote a complete set

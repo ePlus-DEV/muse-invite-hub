@@ -376,3 +376,19 @@ test("single, 4-code, 6-code and quota notifications render clean balanced grids
   await assert.rejects(notificationTransport(async()=>{attempts++;throw Error("timeout");}).send(1,single.text,single));
   assert.equal(attempts,1);
 });
+
+test("signed error stage survives lease release and hides private values",async()=>{
+  const state=fakeState([user(42,{subscribed:true})]);
+  await state.setBaseline(["U:AAA111"]);
+  state.acquireDelivery=async()=>({});
+  state.releaseDelivery=async()=>{};
+  const deps={state,secret,catalog:async()=>[{code:"BBB222"}],
+    send:async()=>{throw Error("profile:42");}};
+  let r=await notificationResponse(await request(),deps);
+  assert.equal(r.status,503);
+  assert.equal(r.headers.get("X-Muse-Notify-Error"),"send:failure");
+  state.getBaseline=async()=>{throw Error("D1_ERROR: daily write limit exceeded for profile:42");};
+  r=await notificationResponse(await request(),deps);
+  assert.equal(r.headers.get("X-Muse-Notify-Error"),"state-getBaseline:limit");
+  assert.equal(await r.text(),"retry");
+});

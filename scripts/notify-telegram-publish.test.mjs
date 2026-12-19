@@ -116,7 +116,11 @@ test("signed Worker paging batches D1 markers and resumes after a lost first res
   assert.equal(reads,2,"only first page and its retry read the full catalog");
   assert.deepEqual(delivered,[1,2,3,5,6,7,8]);
   assert.ok(counts.every(n=>n<30),JSON.stringify(counts));
-  assert.equal(await store.get("notify:sent:8:001599"),"1");
+  const {makeWorkerNotifyState}=await import("../telegram/notify-worker.mjs");
+  const deliveredState=makeWorkerNotifyState(store);
+  assert.equal(await deliveredState.wasSent(8,"001599"),true);
+  assert.equal(await deliveredState.wasSent(4,"001599"),false);
+  assert.equal(JSON.parse(await store.get("notify:batch:v1:8")).length,100);
   assert.equal(await store.get("notify:sent:4:001599"),null);
   assert.equal(JSON.parse(await store.get("notify:baseline")).length,1600);
   assert.doesNotMatch(logs.join(" "),/profile:|notify:sent:/);
@@ -131,4 +135,19 @@ test("timeout while reading the response body retries the same page",async()=>{
     return Response.json({complete:true,sent:0});
   }});
   assert.equal(calls,2);
+});
+
+test("Pages reports only allowlisted failure labels, never raw response data",async()=>{
+  for(const code of ["state-saveSnapshot:limit","send:failure","state-chat1234:failure"]){
+    const logs=[];
+    await assert.rejects(reconcileTelegramNotifications({...settings,
+      logger:{warn:x=>logs.push(x)},fetchImpl:async()=>new Response("private profile:42",
+        {status:503,headers:{"X-Muse-Notify-Error":code}})}),error=>{
+      const output=[...logs,error.message].join(" ");
+      assert.doesNotMatch(output,/private|profile:42|chat1234/);
+      if(!code.includes("1234"))assert.ok(output.includes(code));
+      assert.equal(logs.length,code.endsWith(":limit")?0:3);
+      return true;
+    });
+  }
 });

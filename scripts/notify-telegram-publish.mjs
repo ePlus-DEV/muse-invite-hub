@@ -60,12 +60,16 @@ export async function reconcileTelegramNotifications({
       }
       if(response.ok)break;
       const status=response.status;
-      if(!RETRYABLE_HTTP.has(status)||attempt===MAX_ATTEMPTS)
+      const code=response.headers?.get?.("X-Muse-Notify-Error");
+      const detail=/^(?:catalog|send|edit|state-(?:getBaseline|setBaseline|listProfiles|saveSnapshot|loadSnapshot|acquireDelivery|pendingCodes|getDigest|markDelivered|releaseDelivery|wasSent|markSent|setDigest)):(?:limit|database|lease|invalid|failure)$/.test(code)
+        ? " ["+code+"]":"";
+
+      if(detail.endsWith(":limit]")||!RETRYABLE_HTTP.has(status)||attempt===MAX_ATTEMPTS)
         throw Error("Bot notification API HTTP "+status+
-          " (page "+(pass+1)+", attempt "+attempt+"/"+MAX_ATTEMPTS+")");
+          " (page "+(pass+1)+", attempt "+attempt+"/"+MAX_ATTEMPTS+")"+detail);
       // Close the failed response before retrying to avoid unnecessary sockets.
       await response.body?.cancel().catch(()=>{});
-      logger.warn("Bot notification API HTTP "+status+"; retrying page "+
+      logger.warn("Bot notification API HTTP "+status+detail+"; retrying page "+
         (pass+1)+" (attempt "+attempt+"/"+MAX_ATTEMPTS+").");
       await sleep(DEFAULT_DELAY_MS*2**(attempt-1));
     }

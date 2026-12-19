@@ -185,3 +185,20 @@ test("invalid catalog, duplicate snapshot and corrupt baseline abort before deli
   await assert.rejects(run({}),/duplicate/);
   assert.equal(await store.get("notify:sent:7:BBB222"),null);
 });
+
+test("a batch commits two rows and retries honor packed and individual markers",async()=>{
+  const {store,run}=await deliveryFixture();
+  await store.put("notify:sent:7:OLD111","1");
+  const catalog=async()=>["AAA111","OLD111","BBB222","CCC333"].map(code=>({code}));
+  let sends=0;
+  const send=async()=>({message_id:++sends});
+  await run({catalog,send});
+  assert.deepEqual(JSON.parse(await store.get("notify:batch:v1:7")).sort(),["BBB222","CCC333"]);
+  assert.equal(await store.get("notify:sent:7:CCC333"),null);
+  await store.put("notify:baseline",'["U:AAA111"]');
+  await run({catalog,send});
+  assert.equal(sends,1);
+  const state=makeWorkerNotifyState(store);
+  assert.deepEqual(await state.pendingCodes(7,["OLD111","BBB222","CCC333","DDD444"]),["DDD444"]);
+  assert.deepEqual(await state.pendingCodes(8,["CCC333"]),["CCC333"]);
+});
