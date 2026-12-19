@@ -1,11 +1,11 @@
 {
   "id": "community-issue-843",
   "code": "UPQ19A",
-  "status": "reported-working",
+  "status": "reported-not-working",
   "addedAt": "2026-11-28",
   "feedbackIssueNumber": 843,
   "sourceUrl": "https://t.me/hoang_it",
-  "note": "Telegram community report in Issue #843; source ownership, Muse redemption and remaining capacity unverified.",
-  "featured": true,
-  "checkedAt": "2026-12-11"
+  "note": "Telegram community report in Issue #843; source ownership, Muse redemption and remaining capacity unverified. Maintainer reported expired on 2026-12-19.",
+  "featured": false,
+  "checkedAt": "2026-12-19"
 }
