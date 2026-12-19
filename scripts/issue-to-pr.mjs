@@ -1052,10 +1052,22 @@ export function existingInviteForReview(issue,catalog) {
   return codes.some(code=>catalog.some(item=>item.code===code&&originalIssueNumber(item)!==issue.number));
 }
 
-async function propose(issue,token,{openIssues=null,cache=null}={}) {
+// Cache catalog contents by SHA, never the branch tip across FIFO entries.
+export async function withCurrentMain(readHead, prepare, cache) {
+  for(let attempt=0;attempt<2;attempt++){
+    const sha=await readHead();
+    if(cache && cache.mainSHA!==sha){
+      delete cache.openPrs;
+      cache.mainSHA=sha;
+    }
+    const result=await prepare(sha);
+    if(result.outcome!=="main-moved")return result;
+  }
+  return {outcome:"deferred",reason:"main moved twice; retry on the next queue pass."};
+}
+
+async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   if(issue.state!=="open" || issue.pull_request) return {outcome:"skipped",reason:"Issue not open."};
-  const mainSHA=cache?.mainSHA || (await api("GET","git/ref/heads/main",token)).object.sha;
-  if(cache)cache.mainSHA=mainSHA;
   const committed=getCatalog(mainSHA);
   const roots=JSON.parse(execFileSync("git",["show",mainSHA+":data/code-issues.json"],{encoding:"utf8"}));
   const catalog=withCanonicalIssueRefs(committed,roots);
@@ -1113,18 +1125,7 @@ async function propose(issue,token,{openIssues=null,cache=null}={}) {
         reason:"An older automation branch exists with different data. A maintainer must reconcile it; the bot will not overwrite history."};
     }
   }
-  let claim;
-  if(registry){
-    try { claim=await registry.claim(); }
-    catch {
-      // Leave the FIFO entry retryable without posting infrastructure errors.
-      throw Error("Invite registry unavailable or busy");
-    }
-    if(claim.conflict){
-      await comment(issue,token,claim.conflict+" No competing PR was created. The queue will recheck automatically.");
-      return {outcome:"pending-publication",code:codesLabel,reason:claim.conflict};
-    }
-  }
+  let preparedSHA;
   if (!existing) {
     // The branch tree is sourced from the exact current trusted main commit.
     const base=await api("GET","git/commits/"+mainSHA,token);
@@ -1144,7 +1145,7 @@ async function propose(issue,token,{openIssues=null,cache=null}={}) {
       message:"data: "+proposed.action+" "+codesLabel+" (issue #"+issue.number+")",
       tree:tree.sha,parents:[mainSHA]
     });
-    await api("POST","git/refs",token,{ref:"refs/heads/"+proposed.branch,sha:commit.sha});
+    preparedSHA=commit.sha;
   }
   const socialAutoPublish=isAutoPublishableNewSocialInvite(issue,proposed);
   const telegramAutoPublish=isAutoPublishableNewTelegramInvite(issue,proposed);
@@ -1217,14 +1218,30 @@ async function propose(issue,token,{openIssues=null,cache=null}={}) {
       latestIssue.title!==issue.title || latestIssue.body!==issue.body){
     return {outcome:"skipped",reason:"Source Issue changed or closed before PR creation."};
   }
-  // main may move while the branch is prepared. Re-run on a fresh snapshot
-  // instead of opening a stale proposal (the reconciler retries the Issue).
+  // Discard only unreferenced Git objects. Never retry with a live reservation.
   const currentMain=await api("GET","git/ref/heads/main",token);
-  if(currentMain.object.sha!==mainSHA){
-    throw Error("main changed during proposal preparation; retry on the current catalog");
+  if(currentMain.object.sha!==mainSHA)return {outcome:"main-moved"};
+  let claim;
+  if(registry){
+    try { claim=await registry.claim(); }
+    catch {
+      // Leave the FIFO entry retryable without posting infrastructure errors.
+      throw Error("Invite registry unavailable or busy");
+    }
+    if(claim.conflict){
+      await comment(issue,token,claim.conflict+" No competing PR was created. The queue will recheck automatically.");
+      return {outcome:"pending-publication",code:codesLabel,reason:claim.conflict};
+    }
+  }
+  if(preparedSHA){
+    await api("POST","git/refs",token,{ref:"refs/heads/"+proposed.branch,sha:preparedSHA});
   }
   if(claim)try { await claim.renew(); }
   catch { throw Error("Invite registry unavailable or busy"); }
+  // A late merge after reservation must still block publication.
+  if((await api("GET","git/ref/heads/main",token)).object.sha!==mainSHA){
+    return {outcome:"deferred",reason:"main changed after reservation; retry on the next queue pass."};
+  }
   let pr;
   try {
     pr=await api("POST","pulls",token,{
@@ -1278,7 +1295,10 @@ export async function runIssueAutomation({
   if(!Number.isSafeInteger(number)||number<=0)throw Error("Missing valid Issue number.");
   const issue=preloadedIssue && preloadedIssue.number===number ? preloadedIssue : await api("GET","issues/"+number,token);
   try{
-    const planned=await propose(issue,token,{openIssues,cache});
+    const planned=await withCurrentMain(
+      async ()=>(await api("GET","git/ref/heads/main",token)).object.sha,
+      sha=>propose(issue,token,{openIssues,cache},sha),cache
+    );
     console.log(JSON.stringify(planned));
     const result=(planned.outcome==="already-published"||planned.outcome==="already-listed")
       ? await resolveListedInvite(issue,planned,token) : planned;
