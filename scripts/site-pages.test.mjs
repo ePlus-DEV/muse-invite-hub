@@ -346,7 +346,9 @@ test("directory redesign preserves SEO, GA4, a single featured listing and verif
   assert.match(home, /href="https:\/\/muse.eplus.dev\/"/);
   assert.match(home, /G-N1MZ8YLNLJ/);
   assert.match(home, /id="stat-contributors"/);
-  assert.match(home, /id="stat-reported"/);
+  assert.match(home, /id="stat-weekly"/);
+  assert.match(home, /Codes Added in 7 Days/);
+  assert.match(app, /setStat\("stat-weekly", codes\.filter/);
   assert.match(home, /id="code-grid"/);
   assert.match(home, /id="load-more-codes"/);
   assert.doesNotMatch(home, /id="featured-invite"/);
