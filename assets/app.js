@@ -231,7 +231,7 @@
   }
   function updateStats() {
     if (loadFailed) {
-      ["stat-total", "stat-contributors", "stat-reported", "stat-tokens"].forEach(id => setStat(id, "—"));
+      ["stat-total", "stat-contributors", "stat-weekly", "stat-tokens"].forEach(id => setStat(id, "—"));
       setStat("stat-token-context", "Token estimates unavailable because the directory could not load.");
       return;
     }
@@ -242,7 +242,10 @@
     setStat("stat-total", codes.length);
     setStat("stat-contributors", contributors.size);
     const potential = features.tokenPotential(codes);
-    setStat("stat-reported", potential.reportedCodes ? potential.remainingUses : "—");
+    const now = Date.now();
+    const today = new Date(now).toISOString().slice(0, 10);
+    const firstDay = new Date(now - 6 * 86400000).toISOString().slice(0, 10);
+    setStat("stat-weekly", codes.filter(({ addedAt }) => addedAt >= firstDay && addedAt <= today).length);
     setStat("stat-tokens", potential.reportedCodes ? potential.potentialBillions : "—",
       n => potential.potentialBillions >= 1000 ? (n / 1000).toFixed(2) + "T" : Math.round(n).toLocaleString("en-US") + "B");
     setStat("stat-token-context", potential.reportedCodes ?
