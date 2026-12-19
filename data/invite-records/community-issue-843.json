@@ -5,7 +5,9 @@
   "addedAt": "2026-11-28",
   "feedbackIssueNumber": 843,
   "sourceUrl": "https://t.me/hoang_it",
-  "note": "Telegram community report in Issue #843; source ownership, Muse redemption and remaining capacity unverified. Maintainer reported expired on 2026-12-19.",
+  "note": "Telegram community report in Issue #843; source ownership and Muse redemption unverified. Site maintainer reported 0 remaining on 2026-12-19.",
   "featured": false,
-  "checkedAt": "2026-12-19"
+  "checkedAt": "2026-12-19",
+  "reportedRemaining": 0,
+  "usageReportedAt": "2026-12-19"
 }
