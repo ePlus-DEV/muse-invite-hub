@@ -260,6 +260,7 @@ jobs:
       - name: Upload complete site with current PR previews
         uses: actions/upload-pages-artifact@v5
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: _site
       # The artifact upload API may confirm success before deploy-pages can list
       # the new artifact. Allow GitHub's artifact metadata to become available.
@@ -268,6 +269,8 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
       - name: Verify live production detail, assets and sitemap after deployment
         id: live_verify
         run: |

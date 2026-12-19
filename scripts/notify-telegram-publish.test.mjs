@@ -151,3 +151,12 @@ test("Pages reports only allowlisted failure labels, never raw response data",as
     });
   }
 });
+
+test("a Pages retry selects only its own uploaded artifact",async()=>{
+  const {readFileSync}=await import("node:fs");
+  const workflow=readFileSync(new URL("../.github/workflows/pages.yml",import.meta.url),"utf8");
+  const name="github-pages-${{ github.run_attempt }}";
+  const step=action=>workflow.split("uses: actions/"+action+"@")[1].split("\n      - name:")[0].split("\n").map(line=>line.trim());
+  assert.ok(step("upload-pages-artifact").includes("name: "+name));
+  assert.ok(step("deploy-pages").includes("artifact_name: "+name));
+});
