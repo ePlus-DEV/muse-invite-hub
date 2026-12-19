@@ -181,9 +181,53 @@
     return {remaining:item.reportedCapacity-item.reportedUses,
       total:item.reportedCapacity,used:item.reportedUses,date,basis:"reported"};
   }
-  function setStat(id, value) {
+  const statAnimations = new WeakMap();
+  function setStat(id, value, format = n => Math.round(n).toLocaleString("en-US")) {
     const target = document.getElementById(id);
-    if (target) target.textContent = value;
+    if (!target) return;
+    const previous = statAnimations.get(target);
+    if (previous && previous.end === value && typeof value === "number") return;
+    if (previous) {
+      cancelAnimationFrame(previous.frame);
+      previous.observer?.disconnect();
+    }
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      statAnimations.delete(target);
+      target.textContent = value;
+      return;
+    }
+    const state = {end: value, current: previous?.current ?? 0, frame: 0};
+    statAnimations.set(target, state);
+    target.style.fontVariantNumeric = "tabular-nums";
+    const finish = () => {
+      state.current = value;
+      target.textContent = format(value);
+    };
+    const start = () => {
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return finish();
+      const from = state.current;
+      let started;
+      const tick = time => {
+        if (statAnimations.get(target) !== state) return;
+        started ??= time;
+        const progress = Math.min(1, (time - started) / 1600);
+        state.current = from + (value - from) * (1 - Math.pow(1 - progress, 3));
+        target.textContent = format(state.current);
+        if (progress < 1) state.frame = requestAnimationFrame(tick);
+        else finish();
+      };
+      state.frame = requestAnimationFrame(tick);
+    };
+    finish();
+    state.current = previous?.current ?? 0;
+    if ("IntersectionObserver" in window && !previous) {
+      state.observer = new IntersectionObserver(entries => {
+        if (!entries.some(entry => entry.isIntersecting)) return;
+        state.observer.disconnect();
+        if (statAnimations.get(target) === state) start();
+      });
+      state.observer.observe(target);
+    } else start();
   }
   function updateStats() {
     if (loadFailed) {
@@ -195,13 +239,12 @@
       const origin = sourceInfo(c);
       return origin.handle ? origin.platform.toLowerCase() + ":" + origin.handle.toLowerCase() : null;
     }).filter(Boolean));
-    const reported = codes.filter(c => {const q=reportedRemaining(c);return q && q.basis!=="default";});
-    setStat("stat-total", codes.length.toLocaleString("en-US"));
-    setStat("stat-contributors", contributors.size.toLocaleString("en-US"));
-    setStat("stat-reported", reported.length.toLocaleString("en-US"));
+    setStat("stat-total", codes.length);
+    setStat("stat-contributors", contributors.size);
     const potential = features.tokenPotential(codes);
-    setStat("stat-tokens", potential.reportedCodes ?
-      potential.potentialBillions.toLocaleString("en-US") + "B" : "—");
+    setStat("stat-reported", potential.reportedCodes ? potential.remainingUses : "—");
+    setStat("stat-tokens", potential.reportedCodes ? potential.potentialBillions : "—",
+      n => potential.potentialBillions >= 1000 ? (n / 1000).toFixed(2) + "T" : Math.round(n).toLocaleString("en-US") + "B");
     setStat("stat-token-context", potential.reportedCodes ?
       potential.remainingUses.toLocaleString("en-US") + " reported remaining uses across " +
       potential.reportedCodes.toLocaleString("en-US") + " codes; " +
