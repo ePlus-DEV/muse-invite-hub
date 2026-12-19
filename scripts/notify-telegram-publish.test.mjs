@@ -138,7 +138,7 @@ test("timeout while reading the response body retries the same page",async()=>{
 });
 
 test("Pages reports only allowlisted failure labels, never raw response data",async()=>{
-  for(const code of ["state-saveSnapshot:limit","send:failure","state-chat1234:failure"]){
+  for(const code of ["state-saveSnapshot:limit","state-saveSnapshot:storage","send:failure","state-chat1234:failure"]){
     const logs=[];
     await assert.rejects(reconcileTelegramNotifications({...settings,
       logger:{warn:x=>logs.push(x)},fetchImpl:async()=>new Response("private profile:42",

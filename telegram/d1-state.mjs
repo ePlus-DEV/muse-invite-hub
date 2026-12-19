@@ -47,16 +47,47 @@ export function makeBotStateStore(db, now = () => Date.now()) {
     return row ? row.value : null;
   }
 
+  // History writers stage immutable generations with a seven-day TTL.
+  // Reclaim superseded chunks BEFORE writing: a full database cannot run
+  // the normal post-write expiry sweep. Keep the current generation and
+  // at least one hour of overlap for in-flight readers and staged uploads.
+  async function pruneHistory(kind) {
+    const root="github-index:v1:"+kind+":";
+    const cutoff=now()+(7*24-1)*3600000;
+    await db.prepare(
+      "DELETE FROM bot_state WHERE key IN ("+
+      "SELECT key FROM bot_state WHERE key>=? AND key<? "+
+      "AND key GLOB ? AND expires_at IS NOT NULL AND expires_at<=? "+
+      "AND substr(key,?,36) <> (SELECT json_extract(value,'$.generation') FROM bot_state WHERE key=?) "+
+      "LIMIT 64)"
+    ).bind(root,root+"g",root+"????????-????-????-????-????????????:[0-9]*",
+      cutoff,root.length+1,root+"head").run();
+  }
+
   async function putToD1(key, value, expirationTtl) {
     await ensureSchema();
+    const history=/^github-index:v1:(issues|closed-prs):[a-f0-9-]{36}:0$/.exec(key);
+    if(history){
+      try { await pruneHistory(history[1]); }
+      catch { /* Cache housekeeping must not block a fresh write. */ }
+    }
     const expiresAt = Number.isFinite(expirationTtl) && expirationTtl > 0
       ? now() + expirationTtl * 1000
       : null;
-    await db.prepare(
+    const write=()=>db.prepare(
       "INSERT INTO bot_state (key, value, expires_at) VALUES (?, ?, ?) " +
       "ON CONFLICT(key) DO UPDATE SET value = excluded.value, " +
       "expires_at = excluded.expires_at"
     ).bind(key, String(value), expiresAt).run();
+    try { await write(); }
+    catch(error) {
+      const reason=String(error?.message)+" "+String(error?.cause?.message);
+      if(!key.startsWith("notify:snapshot:") ||
+        !/SQLITE_FULL|database or disk is full|database (?:size|storage) limit|storage capacity/i.test(reason))throw error;
+      await cleanupExpired();
+      for(const kind of ["issues","closed-prs"])await pruneHistory(kind);
+      await write();
+    }
     await cleanupExpired();
   }
 

@@ -264,8 +264,11 @@ export async function notificationResponse(request,{secret,state,catalog,send,ed
       status:200,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}
     });
   }catch(error){
-    const message=String(error?.message||"");
-    const reason=/daily (?:read |write )?(?:quota|limit)|exceeded.*limit|limit exceeded|quota exceeded/i.test(message)?"limit":
+    const message=String(error?.message||"")+" "+String(error?.cause?.message||"");
+    const reason=/SQLITE_FULL|database or disk is full|database (?:size|storage) limit|storage capacity/i.test(message)?"storage":
+      /daily (?:row )?(?:read |write )?(?:quota|limit)|quota exceeded/i.test(message)?"limit":
+      /SQLITE_BUSY|overload|locked|timeout/i.test(message)?"busy":
+      /SQLITE_CONSTRAINT|constraint failed/i.test(message)?"constraint":
       /D1_ERROR|D1_EXEC_ERROR/i.test(message)?"database":
       /busy|lease expired/i.test(message)?"lease":
       /Invalid|duplicate|Empty/.test(message)?"invalid":"failure";
