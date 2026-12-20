@@ -203,24 +203,24 @@ test("a batch commits two rows and retries honor packed and individual markers",
   assert.deepEqual(await state.pendingCodes(8,["CCC333"]),["CCC333"]);
 });
 
-test("prune only superseded expiring history generations after the overlap",async()=>{
+test("prune superseded expiring history generations, keep current head",async()=>{
   let now=1000;
   const store=makeBotStateStore(fakeD1(),()=>now);
-  const ttl={expirationTtl:7*24*3600};
+  const ttl={expirationTtl:2*24*3600};
   const current=crypto.randomUUID(),old=crypto.randomUUID(),root="github-index:v1:issues:";
   await store.put(root+"head",JSON.stringify({generation:current}),ttl);
   await store.put(root+current+":0","active",ttl);
   await store.put(root+old+":1","stale",ttl);
   await store.put(root+old+":2","durable");
   await store.put("notify:baseline","[]");
-  now+=3600001;
+  now+=1000;
   const recent=root+crypto.randomUUID()+":1";
   await store.put(recent,"pending",ttl);
   await store.put(root+crypto.randomUUID()+":0","new",ttl);
   assert.equal(await store.get(root+old+":1"),null);
   assert.equal(await store.get(root+current+":0"),"active");
   assert.equal(await store.get(root+old+":2"),"durable");
-  assert.equal(await store.get(recent),"pending");
+  assert.equal(await store.get(recent),null,"staged non-head generation reclaimed");
   assert.equal(await store.get("notify:baseline"),"[]");
 });
 
@@ -266,4 +266,20 @@ test("generic failed snapshot checks allocation and reclaims orphan chunks only 
     assert.equal(writes,large?2:1);
     assert.equal(await store.get(orphan),large?null:"stale");
   }
+});
+
+test("publishHistory single generation retires predecessor chunks",async()=>{
+  const store=makeBotStateStore(fakeD1(),()=>5000);
+  const root="github-index:v1:closed-prs:",ttl={expirationTtl:2*24*3600};
+  const g1=crypto.randomUUID(),g2=crypto.randomUUID();
+  await store.put(root+g1+":0","a",ttl);await store.put(root+g1+":1","b",ttl);
+  const h1=JSON.stringify({generation:g1,count:2,since:1,fullAt:1});
+  await store.publishContributors(root,h1,null,2*24*3600);
+  await store.put(root+g2+":0","c",ttl);
+  const h2=JSON.stringify({generation:g2,count:1,since:2,fullAt:1});
+  await store.publishContributors(root,h2,h1,2*24*3600);
+  assert.equal(await store.get(root+g1+":0"),null);
+  assert.equal(await store.get(root+g1+":1"),null);
+  assert.equal(await store.get(root+g2+":0"),"c");
+  assert.equal(await store.get(root+"head"),h2);
 });

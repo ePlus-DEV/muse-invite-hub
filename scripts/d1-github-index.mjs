@@ -8,7 +8,7 @@ import { issueCodes, isShareCodeIssue } from "./code-issue-map.mjs";
 // Refresh deltas within TTL; full audits run periodically to prune deleted rows.
 export const FULL_AUDIT_MS=6*60*60_000;
 export const OVERLAP_MS=2*60_000;
-const MAX_CHUNKS=200;
+const MAX_CHUNKS=32; // must match worker hard bound
 const MAX_PAGE=200;
 const bytes=v=>Buffer.byteLength(JSON.stringify(v));
 const validNumber=n=>Number.isSafeInteger(n)&&n>0;
