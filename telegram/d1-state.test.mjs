@@ -225,7 +225,7 @@ test("prune only superseded expiring history generations after the overlap",asyn
 });
 
 test("a full D1 snapshot gets one recovery attempt but a daily cap does not",async()=>{
-  for(const [detail,recover] of [["SQLITE_FULL",true],["daily row write limit",false]]){
+  for(const [detail,recover] of [["SQLITE_FULL",true],["Exceeded maximum DB size.",true],["maximum account storage limit",true],["daily row write limit",false]]){
     const db=fakeD1(),store=makeBotStateStore(db),prepare=db.prepare.bind(db);
     await store.put("notify:baseline","[]");
     let attempts=0;
