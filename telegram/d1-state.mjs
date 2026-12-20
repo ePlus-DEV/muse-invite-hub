@@ -58,7 +58,7 @@ export function makeBotStateStore(db, now = () => Date.now()) {
       "DELETE FROM bot_state WHERE key IN ("+
       "SELECT key FROM bot_state WHERE key>=? AND key<? "+
       "AND key GLOB ? AND expires_at IS NOT NULL AND expires_at<=? "+
-      "AND substr(key,?,36) <> (SELECT json_extract(value,'$.generation') FROM bot_state WHERE key=?) "+
+      "AND substr(key,?,36) <> COALESCE((SELECT json_extract(value,'$.generation') FROM bot_state WHERE key=?),'') "+
       "LIMIT 64)"
     ).bind(root,root+"g",root+"????????-????-????-????-????????????:[0-9]*",
       cutoff,root.length+1,root+"head").run();
@@ -82,11 +82,25 @@ export function makeBotStateStore(db, now = () => Date.now()) {
     try { await write(); }
     catch(error) {
       const reason=String(error?.message)+" "+String(error?.cause?.message);
-      if(!key.startsWith("notify:snapshot:") ||
-        !/SQLITE_FULL|exceeded maximum (?:db|database) size|account storage limit|database or disk is full|database (?:size|storage) limit|storage capacity/i.test(reason))throw error;
+      if(!key.startsWith("notify:snapshot:"))throw error;
+      let large=false;
+      // Some D1 bindings return only a generic write error. A constant
+      // query reports allocated bytes without scanning or exposing rows.
+      if(/D1_ERROR/i.test(reason) && !/daily|quota|SQLITE_BUSY|constraint/i.test(reason)){
+        try {
+          const result=await db.prepare("SELECT 1").all();
+          large=result.meta?.size_after>=490_000_000;
+        } catch { /* preserve the write failure */ }
+      }
+      if(!large && !/SQLITE_FULL|exceeded maximum (?:db|database) size|account storage limit|database or disk is full|database (?:size|storage) limit|storage capacity/i.test(reason))throw error;
       await cleanupExpired();
       for(const kind of ["issues","closed-prs"])await pruneHistory(kind);
-      await write();
+      try { await write(); }
+      catch(retry){
+        if(large && /D1_ERROR/i.test(String(retry?.message)))
+          throw Error("D1_LARGE_SNAPSHOT",{cause:retry});
+        throw retry;
+      }
     }
     await cleanupExpired();
   }
