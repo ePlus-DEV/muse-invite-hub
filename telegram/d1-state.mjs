@@ -83,7 +83,7 @@ export function makeBotStateStore(db, now = () => Date.now()) {
     catch(error) {
       const reason=String(error?.message)+" "+String(error?.cause?.message);
       if(!key.startsWith("notify:snapshot:") ||
-        !/SQLITE_FULL|database or disk is full|database (?:size|storage) limit|storage capacity/i.test(reason))throw error;
+        !/SQLITE_FULL|exceeded maximum (?:db|database) size|account storage limit|database or disk is full|database (?:size|storage) limit|storage capacity/i.test(reason))throw error;
       await cleanupExpired();
       for(const kind of ["issues","closed-prs"])await pruneHistory(kind);
       await write();

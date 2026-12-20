@@ -265,7 +265,7 @@ export async function notificationResponse(request,{secret,state,catalog,send,ed
     });
   }catch(error){
     const message=String(error?.message||"")+" "+String(error?.cause?.message||"");
-    const reason=/SQLITE_FULL|database or disk is full|database (?:size|storage) limit|storage capacity/i.test(message)?"storage":
+    const reason=/SQLITE_FULL|exceeded maximum (?:db|database) size|account storage limit|database or disk is full|database (?:size|storage) limit|storage capacity/i.test(message)?"storage":
       /daily (?:row )?(?:read |write )?(?:quota|limit)|quota exceeded/i.test(message)?"limit":
       /SQLITE_BUSY|overload|locked|timeout/i.test(message)?"busy":
       /SQLITE_CONSTRAINT|constraint failed/i.test(message)?"constraint":
