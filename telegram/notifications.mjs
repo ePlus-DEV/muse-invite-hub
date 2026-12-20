@@ -138,7 +138,7 @@ function mergedDigest(profile,prior,due,now,edit) {
   // Keep the latest quota revision per invite. Render newest first even
   // when the history rolls over, without starting another push window.
   const latest=new Map();
-  for(const key of [...prior.codes,...due]) {
+  for(const key of [...prior.codes,...[...due].reverse()]) {
     latest.delete(codeOf(key));
     latest.set(codeOf(key),key);
   }
@@ -195,7 +195,7 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
       const prior=typeof state.getDigest==="function"
         ? await state.getDigest(chatId):null;
       const digestView=mergedDigest(profile,prior,due,now,edit);
-      let edited=false, messageId=null, codes=due, at=now;
+      let edited=false, messageId=null, codes=[...due].reverse(), at=now;
       if(digestView) {
         try {
           await edit(chatId,prior.messageId,digestView.text,digestView);
