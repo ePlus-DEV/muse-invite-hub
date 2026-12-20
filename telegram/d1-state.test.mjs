@@ -244,3 +244,26 @@ test("a full D1 snapshot gets one recovery attempt but a daily cap does not",asy
     assert.equal(await store.get("notify:baseline"),"[]");
   }
 });
+
+test("generic failed snapshot checks allocation and reclaims orphan chunks only under pressure",async()=>{
+  for(const size of [1000,500_000_000]){
+    let now=0;
+    const db=fakeD1(),store=makeBotStateStore(db,()=>now),prepare=db.prepare.bind(db);
+    const orphan="github-index:v1:issues:"+crypto.randomUUID()+":1";
+    await store.put(orphan,"stale",{expirationTtl:7*86400});
+    now+=3600001;
+    let writes=0;
+    db.prepare=sql=>{
+      if(sql==="SELECT 1")return {all:async()=>({meta:{size_after:size}})};
+      const stmt=prepare(sql);
+      if(sql.startsWith("INSERT INTO bot_state (key, value")){
+        stmt.run=async()=>{writes++;throw Error("D1_ERROR");};
+      }
+      return stmt;
+    };
+    const large=size>490_000_000;
+    await assert.rejects(store.put("notify:snapshot:test","[]"),large?/D1_LARGE_SNAPSHOT/:/D1_ERROR/);
+    assert.equal(writes,large?2:1);
+    assert.equal(await store.get(orphan),large?null:"stale");
+  }
+});

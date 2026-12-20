@@ -269,6 +269,7 @@ export async function notificationResponse(request,{secret,state,catalog,send,ed
       /daily (?:row )?(?:read |write )?(?:quota|limit)|quota exceeded/i.test(message)?"limit":
       /SQLITE_BUSY|overload|locked|timeout/i.test(message)?"busy":
       /SQLITE_CONSTRAINT|constraint failed/i.test(message)?"constraint":
+      error?.message==="D1_LARGE_SNAPSHOT"?"large":
       /D1_ERROR|D1_EXEC_ERROR/i.test(message)?"database":
       /busy|lease expired/i.test(message)?"lease":
       /Invalid|duplicate|Empty/.test(message)?"invalid":"failure";
