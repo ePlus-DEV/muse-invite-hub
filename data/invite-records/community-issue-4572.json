@@ -1,10 +1,11 @@
 {
   "id": "community-issue-4572",
   "code": "6XWVDO",
-  "status": "unverified",
+  "status": "reported-not-working",
   "addedAt": "2026-12-20",
   "feedbackIssueNumber": 4572,
   "submittedBy": "RonNirKutten",
   "note": "Community-submitted in issue #4572; redemption not independently verified.",
-  "submittedById": 259917164
+  "submittedById": 259917164,
+  "checkedAt": "2026-12-20"
 }
