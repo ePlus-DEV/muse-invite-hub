@@ -401,3 +401,32 @@ test("D1 error causes expose safe storage and quota categories",async()=>{
     assert.equal(r.headers.get("X-Muse-Notify-Error"),"state-getBaseline:"+label);
   }
 });
+
+test("large batches roll over in one message and retain every delivery marker",async()=>{
+  const state=fakeState([user(42,{subscribed:true})]);
+  const items=[{code:"AAA111"}],start=1_800_000_000_000;
+  let pushes=0;
+  const edits=[];
+  const publish=offset=>publishNotifications({state,event,now:start+offset,catalog:async()=>items,
+    send:async()=>({message_id:++pushes}),
+    edit:async(id,messageId,text)=>edits.push({messageId,text})});
+  await publish(0);
+  for(let i=0;i<30;i++)items.push({code:"XYZ"+String(i).padStart(3,"0")});
+  await publish(1);
+  assert.equal((await state.getDigest(42)).codes.length,25);
+  for(const {code} of items.slice(1))assert.ok(await state.wasSent(42,code));
+  items.push({code:"BBB222"});
+  await publish(1000);
+  items.push({code:"CCC333"});
+  await publish(1800000);
+  assert.equal(pushes,1);
+  assert.deepEqual(edits.map(e=>e.messageId),[1,1]);
+  assert.match(edits[1].text,/CCC333.*BBB222/s);
+  const digest=await state.getDigest(42);
+  assert.equal(digest.at,start+1);
+  assert.equal(digest.codes.length,25);
+  assert.deepEqual(digest.codes.slice(-2),["BBB222","CCC333"]);
+  items.push({code:"DDD444"});
+  await publish(1800001);
+  assert.equal(pushes,2);
+});
