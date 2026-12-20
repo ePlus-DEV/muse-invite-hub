@@ -411,12 +411,14 @@ test("large batches roll over in one message and retain every delivery marker",a
     send:async()=>({message_id:++pushes}),
     edit:async(id,messageId,text)=>edits.push({messageId,text})});
   await publish(0);
-  for(let i=0;i<30;i++)items.push({code:"XYZ"+String(i).padStart(3,"0")});
+  for(let i=0;i<30;i++)items.push({code:"XYZ"+String(i).padStart(3,"0"),feedbackIssueNumber:i+1});
   await publish(1);
+  assert.equal((await state.getDigest(42)).codes.at(-1),"XYZ029");
   assert.equal((await state.getDigest(42)).codes.length,25);
   for(const {code} of items.slice(1))assert.ok(await state.wasSent(42,code));
-  items.push({code:"BBB222"});
+  items.push({code:"BBB222",feedbackIssueNumber:32},{code:"AAA333",feedbackIssueNumber:31});
   await publish(1000);
+  assert.match(edits[0].text,/BBB222.*AAA333.*XYZ029/s);
   items.push({code:"CCC333"});
   await publish(1800000);
   assert.equal(pushes,1);
