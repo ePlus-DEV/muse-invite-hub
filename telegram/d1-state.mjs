@@ -47,19 +47,19 @@ export function makeBotStateStore(db, now = () => Date.now()) {
     return row ? row.value : null;
   }
 
-  // History writers stage immutable generations with a seven-day TTL.
-  // Reclaim superseded chunks BEFORE writing: a full database cannot run
-  // the normal post-write expiry sweep. Keep the current generation and
-  // at least one hour of overlap for in-flight readers and staged uploads.
+  // History writers stage immutable generations with a two-day TTL and
+  // publish single-generation snapshots. Reclaim superseded chunks BEFORE
+  // writing: a full database cannot run the normal post-write expiry
+  // sweep. Only the current head generation is kept.
   async function pruneHistory(kind) {
     const root="github-index:v1:"+kind+":";
-    const cutoff=now()+(7*24-1)*3600000;
+    const cutoff=now()+8*24*3600000; // any superseded generation incl. legacy 7d-TTL rows
     await db.prepare(
       "DELETE FROM bot_state WHERE key IN ("+
       "SELECT key FROM bot_state WHERE key>=? AND key<? "+
       "AND key GLOB ? AND expires_at IS NOT NULL AND expires_at<=? "+
       "AND substr(key,?,36) <> COALESCE((SELECT json_extract(value,'$.generation') FROM bot_state WHERE key=?),'') "+
-      "LIMIT 64)"
+      "LIMIT 10000)"
     ).bind(root,root+"g",root+"????????-????-????-????-????????????:[0-9]*",
       cutoff,root.length+1,root+"head").run();
   }
@@ -155,7 +155,7 @@ export function makeBotStateStore(db, now = () => Date.now()) {
 
     // Staged chunks expire on interrupted uploads. Promote a complete set
     // and retire its predecessor atomically, even across concurrent requests.
-    async publishContributors(root, head, old) {
+    async publishContributors(root, head, old, ttlSeconds = null) {
       await ensureSchema();
       const keys = value => {
         const {generation,count} = JSON.parse(value);
@@ -165,12 +165,12 @@ export function makeBotStateStore(db, now = () => Date.now()) {
       const next = keys(head);
       const previous = old ? keys(old) : "[]";
       const result = await db.batch([
-        db.prepare("INSERT OR REPLACE INTO bot_state (key,value,expires_at) SELECT ?,?,NULL "+
+        db.prepare("INSERT OR REPLACE INTO bot_state (key,value,expires_at) SELECT ?,?,? "+
           "WHERE (SELECT value FROM bot_state WHERE key=?) IS ? "+
           "AND (SELECT count(*) FROM bot_state WHERE key IN (SELECT value FROM json_each(?)) "+
-          "AND expires_at>?)=json_array_length(?)").bind(key,head,key,old,next,now(),next),
-        db.prepare("UPDATE bot_state SET expires_at=NULL WHERE key IN (SELECT value FROM json_each(?)) "+
-          "AND (SELECT value FROM bot_state WHERE key=?)=?").bind(next,key,head),
+          "AND expires_at>?)=json_array_length(?)").bind(key,head,ttlSeconds?now()+ttlSeconds*1000:null,key,old,next,now(),next),
+        db.prepare("UPDATE bot_state SET expires_at=? WHERE key IN (SELECT value FROM json_each(?)) "+
+          "AND (SELECT value FROM bot_state WHERE key=?)=?").bind(ttlSeconds?now()+ttlSeconds*1000:null,next,key,head),
         db.prepare("DELETE FROM bot_state WHERE key IN (SELECT value FROM json_each(?)) "+
           "AND key NOT IN (SELECT value FROM json_each(?)) "+
           "AND (SELECT value FROM bot_state WHERE key=?)=?").bind(previous,next,key,head)

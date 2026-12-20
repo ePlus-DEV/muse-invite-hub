@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 export function fakeD1() {
   const sqlite = new DatabaseSync(":memory:");
   return {
+    async batch(stmts) { const out=[]; for (const s of stmts) out.push(await s.run()); return out; },
     prepare(sql) {
       const stmt = sqlite.prepare(sql);
       let params = [];

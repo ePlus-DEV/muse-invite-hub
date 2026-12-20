@@ -1,9 +1,9 @@
 // Private D1-backed advisory history index. Separate namespace from Telegram profiles.
 import { hmacSignature } from "./notifications.mjs";
 export const INDEX_PATH = "/internal/github-index/v1";
-export const INDEX_TTL = 7 * 24 * 3600;
+export const INDEX_TTL = 2 * 24 * 3600; // full audit is 6h; 48h is ample
 const MAX_BYTES = 240_000;
-const MAX_CHUNKS = 200;
+const MAX_CHUNKS = 32; // hard bound: <=32*240KB per kind, single generation
 const KINDS = new Set(["issues","closed-prs","contributors"]);
 const PREFIX = "github-index:v1:";
 const generationOK = s => typeof s === "string" && /^[a-f0-9-]{36}$/.test(s);
@@ -55,9 +55,10 @@ export async function handleIndexRequest(request,{secret,store,equal,now=Date.no
     const old=await store.get(headKey);
     if(old&&JSON.parse(old).since>p.since)return json({error:"older snapshot"},409);
     const head=JSON.stringify({generation:p.generation,count:p.count,since:p.since,fullAt:p.fullAt});
-    if(p.kind==="contributors"){
-      await store.publishContributors(root,head,old);
-    }else await store.put(headKey,head,options);
+    // Single-generation publish for every kind: promoting a snapshot
+    // atomically retires the previous generation's chunks, so history
+    // cache can never accumulate generations (the 500MB incident).
+    await store.publishContributors(root,head,old,p.kind==="contributors"?null:INDEX_TTL);
     return json({ok:true});
   }
   return json({error:"invalid operation"},400);

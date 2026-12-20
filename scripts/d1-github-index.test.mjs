@@ -8,7 +8,12 @@ const base=Date.parse("2026-12-14T00:00:00Z");
 const row=(number,body="")=>({number,title:"[Invite]",body,created_at:new Date(base).toISOString(),updated_at:new Date(base).toISOString()});
 function harness(){
   let time=base;const data=new Map();
-  const store={get:async key=>data.get(key)??null,put:async(key,val)=>data.set(key,val)};
+  const store={get:async key=>data.get(key)??null,put:async(key,val)=>data.set(key,val),
+    publishContributors:async(root,head,old)=>{
+      const keys=v=>{const{generation,count}=JSON.parse(v);
+        return Array.from({length:count},(_,i)=>root+generation+":"+i);};
+      if(old)for(const k of keys(old))if(!keys(head).includes(k))data.delete(k);
+      data.set(root+"head",head);}};
   const request=(url,options)=>handleIndexRequest(new Request(url,options),{secret,store,equal:async(a,b)=>a===b,now:()=>time});
   const client=makeIndexClient({endpoint:"https://worker.example/telegram/notify",secret,request,now:()=>time});
   return {client,data,now:()=>time,advance:ms=>{time+=ms;}};
