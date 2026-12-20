@@ -118,7 +118,7 @@ export function shouldReopen(issue, comment, catalog) {
   const closedAt=Date.parse(issue?.closed_at);
   const postedAt=Date.parse(comment.updated_at || comment.created_at);
   if(comment.user.login==="hoangsvit" && postedAt<=closedAt &&
-      /\b(?:is live after #\d+|published|publication confirmed)\b/i.test(comment.body) &&
+      /\b(?:is live after #\d+|published|publication confirmed|updated via #\d+ and verified on the)\b/i.test(comment.body) &&
       /https:\/\/muse\.eplus\.dev\/codes\/[A-Z0-9]{6}\//.test(comment.body))return false;
   return issue?.state === "closed" && hasFeedbackIntent(comment.body) && Boolean(feedbackCodeForIssue(issue, catalog)) &&
     !hasForeignCodeReference(comment.body,issueCodes(issue));

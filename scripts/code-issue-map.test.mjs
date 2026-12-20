@@ -567,6 +567,10 @@ test("a delayed maintainer publication notice does not reopen the just-closed is
     created_at:"2026-12-19T16:58:13Z",
     body:"[IY56PP](https://muse.eplus.dev/codes/IY56PP/) is live after #4329. Ownership and remaining invites are unverified."};
   assert.equal(shouldReopen(issue,notice,[contributor]),false);
+  const update={...notice,body:"Updated via #4363 and verified on the [IY56PP detail page](https://muse.eplus.dev/codes/IY56PP/). The listing now shows 3 remaining invites as reported by the owner."};
+  assert.equal(shouldReopen(issue,update,[contributor]),false);
+  assert.equal(shouldReopen(issue,{...update,user:regularComment.user},[contributor]),true);
+  assert.equal(shouldReopen(issue,{...update,updated_at:"2026-12-19T16:58:16Z"},[contributor]),true);
   assert.equal(shouldReopen(issue,{...notice,updated_at:"2026-12-19T16:58:16Z"},[contributor]),true);
   assert.equal(shouldReopen(issue,{...notice,user:regularComment.user},[contributor]),true);
   assert.equal(shouldReopen(issue,{...notice,body:"Result: rejected https://muse.eplus.dev/codes/IY56PP/"},[contributor]),true);
