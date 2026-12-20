@@ -129,6 +129,22 @@ const MAX_DIGEST_CODES=25;
 const EDIT_FALLBACK=/message to edit not found|message can't be edited|message identifier is not specified|message_id_invalid/i;
 const NOT_MODIFIED=/message is not modified/i;
 
+function mergedDigest(profile,prior,due,now,edit) {
+  if(typeof edit!=="function"||!Number.isSafeInteger(prior?.messageId)||
+     prior.messageId<=0||!Number.isSafeInteger(prior.at)||now<prior.at||
+     now-prior.at>=notificationSettings(profile).minutes*60*1000||
+     !Array.isArray(prior.codes)||!prior.codes.length)return null;
+
+  // Keep the latest quota revision per invite. Render newest first even
+  // when the history rolls over, without starting another push window.
+  const latest=new Map();
+  for(const key of [...prior.codes,...due]) {
+    latest.delete(codeOf(key));
+    latest.set(codeOf(key),key);
+  }
+  return notice(profile,[...latest.values()].reverse());
+}
+
 /* State optionally supports getDigest(chatId) and setDigest(chatId,digest).
  * Adapter send returns Telegram Message {message_id}; edit returns the result
  * from editMessageText. Missing digest support retains old send-once behavior.
@@ -178,28 +194,9 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
       if(!relevant)continue;
       const prior=typeof state.getDigest==="function"
         ? await state.getDigest(chatId):null;
-      // A digest is editable within the recipient's chosen window and up to 25 codes. Beyond
-      // that, send a fresh push so the user still sees subsequent releases.
-      const withinWindow=prior&&Number.isSafeInteger(prior.messageId)&&
-        prior.messageId>0&&Number.isSafeInteger(prior.at)&&
-        now>=prior.at&&now-prior.at<notificationSettings(profile).minutes*60*1000&&
-        Array.isArray(prior.codes)&&prior.codes.length>0&&
-        typeof edit==="function";
-      let combined=due;
-      if(withinWindow) {
-        // A quota revision replaces the previous line and copy button for that invite.
-        const latest=new Map();
-        for(const key of [...prior.codes,...due]) {
-          latest.delete(codeOf(key));
-          latest.set(codeOf(key),key);
-        }
-        combined=notice(profile,[...latest.values()])?.codes||due;
-      }
-      const canEdit=withinWindow&&combined.length<=MAX_DIGEST_CODES;
-      const digestView=canEdit
-        ? notice(profile,[...combined].reverse()):null;
+      const digestView=mergedDigest(profile,prior,due,now,edit);
       let edited=false, messageId=null, codes=due, at=now;
-      if(canEdit) {
+      if(digestView) {
         try {
           await edit(chatId,prior.messageId,digestView.text,digestView);
           edited=true;
@@ -208,7 +205,7 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
           else if(!EDIT_FALLBACK.test(String(error.message||"")))throw error;
         }
         if(edited) {
-          messageId=prior.messageId;codes=combined;at=prior.at;
+          messageId=prior.messageId;codes=[...digestView.codes].reverse();at=prior.at;
         }
       }
       if(!edited) {
@@ -218,7 +215,8 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
         if(Number.isSafeInteger(result?.message_id)&&result.message_id>0)
           messageId=result.message_id;
       }
-      const digest={messageId,codes,at};
+      // Bound the editable history only. Delivery markers cover the entire batch.
+      const digest={messageId,codes:codes.slice(-MAX_DIGEST_CODES),at};
       if(state.markDelivered)await state.markDelivered(chatId,due,digest,lease);
       else {
         if(messageId&&state.setDigest)await state.setDigest(chatId,digest);
