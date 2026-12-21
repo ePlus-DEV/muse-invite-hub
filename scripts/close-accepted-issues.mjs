@@ -367,6 +367,12 @@ export async function closeAcceptedIssues({
       // Once a user has reported on a closed canonical Issue, do not let the
       // historical acceptance PR close it again on every production deploy.
       if (flags.feedbackReopened) { summary.skipped++; continue; }
+      const stillMatches=async()=>{
+        const latest=await api("GET","issues/"+issueNumber);
+        return latest.state===issue.state && latest.title===issue.title &&
+          latest.body===issue.body && latest.user?.id===issue.user?.id;
+      };
+      if(!closedTelegram && !await stillMatches()){defer("Issue changed during publication");continue;}
       if (!flags.accepted) {
         await api("POST","issues/" + issueNumber + "/comments",
           {body:duplicate ? [MARKER,
@@ -375,6 +381,7 @@ export async function closeAcceptedIssues({
             "Closing this duplicate submission. The original listing is unchanged."
           ].join("\n") : acceptanceComment({code,codes,prNumber})});
         summary.notified++;
+        if(!closedTelegram && !await stillMatches()){defer("Issue changed after notification");continue;}
       }
       if (closedTelegram) {
         onClosedTelegramVerified?.(prNumber);

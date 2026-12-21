@@ -82,6 +82,7 @@ jobs:
               orderMergeQueue, hasPendingMergeValidation, hasMergeApiReserve, MERGE_CORE_RESERVE, mergeCoreRemaining, mergeThrottleReason, canReuseInviteValidation, staleSyncDecision, sourceIssueAllowsMerge, readMergeSourceIssue } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/auto-merge.mjs"
             );
+            const { pendingCorrectionAllowed } = await import(process.env.GITHUB_WORKSPACE + "/scripts/issue-to-pr.mjs");
             const { claimProposal } = await import(process.env.GITHUB_WORKSPACE + "/scripts/invite-registry.mjs");
             const { readCatalog } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/catalog.mjs"
@@ -209,6 +210,8 @@ jobs:
               let registryCodes = [];
               let sourceIssueNo = null;
               let sourceIssueUpdatedAt = null;
+              let checkedIssue = null;
+              let correction = false;
               const proposal = proposalSource(pr);
               let sourceComment;
               const readComment = () => readMergeSourceIssue(async () =>
@@ -256,7 +259,9 @@ jobs:
                     verifyNewSocialInvitePR(trustInputs) ||
                     verifyNewTelegramInvitePR(trustInputs) || verifyDataProposal(trustInputs);
                   if (newInviteEligible) {
-                    if (files.every(f=>f.status==="added")) {
+                    correction=pr.body?.includes("Change: **correct invite**.") && files.some(f=>f.status==="modified");
+                    checkedIssue=issue;
+                    if (correction || files.every(f=>f.status==="added")) {
                       registryCodes=files.map(f=>JSON.parse(fileContents[f.filename]).code);
                     }
                     sourceIssueNo=issue_number;
@@ -283,6 +288,11 @@ jobs:
                 continue;
               }
               const safeDocs = qualifiesForDefaultAutoMerge(pr,files);
+              // An approval for an earlier form cannot authorize stale invite records.
+              if(proposal && pr.head.ref.endsWith("-invite") && !newInviteEligible){
+                core.info("PR #"+number+" no longer matches the verified invite. Awaiting reconciliation.");
+                continue;
+              }
               if (!newInviteEligible && !safeDocs && !authorization.authorized) {
                 core.info("PR #" + number + ": maintainer authorization is required.");
                 continue;
@@ -544,15 +554,6 @@ jobs:
                   continue;
                 }
               }
-              if (sourceIssueNo !== null) {
-                const issueNow=await readSourceIssue(sourceIssueNo, number);
-                if (!sourceIssueAllowsMerge(issueNow) || !(await commentUnchanged()) ||
-                    issueNow.updated_at !== sourceIssueUpdatedAt) {
-                  core.info("PR #" + number +
-                    " source Issue changed since validation; retry after re-check.");
-                  continue;
-                }
-              }
               let registryClaim;
               if (registryCodes.length) {
                 try {
@@ -565,6 +566,17 @@ jobs:
                   core.warning("Invite registry unavailable or busy. Deferring PR #"+number);
                   continue;
                 }
+              }
+              if(checkedIssue){
+                if(correction){
+                  const discussion=await github.paginate(github.rest.issues.listComments,
+                    {owner,repo,issue_number:sourceIssueNo,per_page:100});
+                  if(!pendingCorrectionAllowed(discussion))continue;
+                }
+                const issueNow=await readSourceIssue(sourceIssueNo,number);
+                if(!sourceIssueAllowsMerge(issueNow)||!(await commentUnchanged())||
+                   issueNow.body!==checkedIssue.body||issueNow.title!==checkedIssue.title||
+                   issueNow.user?.id!==checkedIssue.user?.id||issueNow.updated_at!==sourceIssueUpdatedAt)continue;
               }
               core.info("ePlus Bot: merging eligible PR #" + number +
                 " at " + decision.sha + " (authorization: " + decision.method + ").");

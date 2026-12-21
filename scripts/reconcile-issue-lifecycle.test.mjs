@@ -254,3 +254,19 @@ test("reuse latest trusted reminder for corrections, preserve deadline for staff
   assert.equal(waitDecision(edited,[comment,patched],later).kind,"waiting");
   assert.equal(waitDecision(issue,[comment,{...bot,user:{login:"imposter"}}],later).notice,undefined);
 });
+
+test("corrected owner form is recoverable and closes only on matching production data (#4373)",()=>{
+  const edited={...issue,created_at:date,title:"[邀请码] DEF456",body:[
+    "### Invite code","DEF456","### Code source","GitHub (my own code)","### Contributor checklist",
+    "- [x] I am authorized to share this code publicly; I understand this Issue is public.",
+    "- [x] This code is not a password, 2FA code, session token or private credential."
+  ].join("\n\n")};
+  const {reportedRemaining,usageReportedAt,...plain}=item;
+  plain.note="Community-submitted in issue #192; redemption not independently verified.";
+  const updated={...plain,code:"DEF456"};
+  const comments=[{user:{login:"eplus-bot"},body:"<!-- muse-issue-draft-pr -->\nCreated [PR #193](link) for **ABC123**."}];
+  const state=(record,online)=>decide({issue:edited,comments,catalog:[record],live:[online]}).kind;
+  assert.equal(state(plain,plain),"recover-issue");
+  assert.equal(state(updated,plain),"pending-publication");
+  assert.equal(state(updated,updated),"complete");
+});

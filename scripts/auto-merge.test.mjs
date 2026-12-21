@@ -1,4 +1,4 @@
-import { planIssueChange, isAutoPublishableNewGithubInvite, isAutoPublishableNewSocialInvite, isAutoPublishableNewTelegramInvite, AUTO_PUBLISH_NEW_INVITE_MARKER, AUTO_PUBLISH_NEW_SOCIAL_INVITE_MARKER, AUTO_PUBLISH_NEW_TELEGRAM_INVITE_MARKER } from "./issue-to-pr.mjs";
+import { pendingCorrectionAllowed, planIssueChange, isAutoPublishableNewGithubInvite, isAutoPublishableNewSocialInvite, isAutoPublishableNewTelegramInvite, AUTO_PUBLISH_NEW_INVITE_MARKER, AUTO_PUBLISH_NEW_SOCIAL_INVITE_MARKER, AUTO_PUBLISH_NEW_TELEGRAM_INVITE_MARKER } from "./issue-to-pr.mjs";
 import { changedRecord, changedRecords } from "./catalog.mjs";
 import test from "node:test";
 import { readFileSync } from "node:fs";
@@ -915,4 +915,36 @@ test("reporter-only Drafts advance without owner attribution or maintainer appro
   assert.equal(verifyDataProposal({...data,issue:{...issue,state:"closed"}}),false);
   assert.equal(verifyDataProposal({...data,pr:{...data.pr,user:{login:"other"}}}),false);
   assert.equal(verifyDataProposal({...botProposal(),repo:repository}),false);
+});
+
+test("edited form cannot reuse a prior approval, even if the PR head has not moved",()=>{
+  const data=botProposal();
+  const newer=newCodeIssue("XYZ789");
+  assert.equal(verifyNewGithubInvitePR({...data,issue:newer}),false);
+  assert.equal(autoMergeDecision({...data,runs:[run()],reviews:[review()],newInviteEligible:false}).eligible,false);
+  const yaml=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
+  assert.ok(yaml.indexOf("issueNow.body!==checkedIssue.body")>yaml.indexOf("await claimProposal("));
+  assert.ok(yaml.indexOf("issueNow.body!==checkedIssue.body")<yaml.indexOf("await github.rest.pulls.merge("));
+});
+
+test("an owner correction modifies exactly one pristine record and never inherits reports",()=>{
+  const before=planIssueChange(newCodeIssue(),existingCatalog).data;
+  const issue=newCodeIssue("XYZ789");
+  const corrected=planIssueChange(issue,before);
+  assert.equal(corrected.previousCode,"PNSMZZ");
+  const data={...botProposal(issue,before),repo:repository};
+  data.files[0].status="modified";
+  data.pr.body="Code: **XYZ789**. Change: **correct invite**.";
+  assert.equal(verifyDataProposal(data),true);
+  assert.equal(verifyDataProposal({...data,fileContents:{}}),false);
+  assert.equal(verifyDataProposal({...data,issue:{...issue,user:{...issue.user,id:999}}}),false);
+  for(const patch of [{reportedRemaining:2},{checkedAt:"2026-11-14"},{status:"reported-working"},{submittedById:undefined}]){
+    const catalog=before.map(r=>r.code==="PNSMZZ"?{...r,...patch}:r);
+    assert.equal(planIssueChange(issue,catalog).outcome,"needs-review");
+  }
+  assert.equal(planIssueChange(newCodeIssue("DPNIHH"),before).outcome,"needs-review");
+  const tracked={user:{login:"eplus-bot"},body:"<!-- muse-issue-draft-pr -->\nCreated [Draft PR #231]"};
+  assert.equal(pendingCorrectionAllowed([tracked]),true);
+  assert.equal(pendingCorrectionAllowed([tracked,{body:"<!-- muse-accepted-contribution -->"}]),false);
+  assert.equal(pendingCorrectionAllowed([{...tracked,user:{login:"someone"}}]),false);
 });

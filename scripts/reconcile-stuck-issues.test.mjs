@@ -227,3 +227,9 @@ test("reconcile shares loaded openIssues and cache with run callback",async()=>{
   assert.equal(received.openIssues.length,1);
   assert.equal(typeof received.cache,"object");
 });
+
+test("an edit hidden by a newer bot comment still re-enters FIFO (#4373)",()=>{
+  const bot=botComment("Created [PR #901](url) for **DEF456**.",NOW-1000);
+  assert.equal(stuckReason(inviteIssue(),[bot],NOW),"edited-invite-code");
+  assert.equal(stuckReason(inviteIssue(),[{...bot,body:bot.body.replace("DEF456","ABC123")}],NOW),null);
+});

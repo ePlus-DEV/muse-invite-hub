@@ -320,6 +320,9 @@ export function autoMergeDecision({pr,comments=[],reviews=[],runs=[],files=[],ne
       authorization.reason === "Auto-merge was cancelled by @hoangsvit.") {
     return {eligible:false,reason:authorization.reason};
   }
+  if(proposalSource(pr)&&pr.head.ref.endsWith("-invite")&&!newInviteEligible){
+    return {eligible:false,reason:"Generated invite no longer matches its source."};
+  }
   const safeDefault=qualifiesForDefaultAutoMerge(pr,files);
   if (!safeDefault && !newInviteEligible && !authorization.authorized) {
     return {eligible:false,reason:authorization.reason};
@@ -328,7 +331,8 @@ export function autoMergeDecision({pr,comments=[],reviews=[],runs=[],files=[],ne
     return {eligible:false,reason:"Current head SHA has no successful Validate website and invite catalog run."};
   }
   return {eligible:true,sha,method:newInviteEligible && !authorization.authorized
-    ? files.some(f=>f.status==="modified") ? "verified-owner-count"
+    ? pr.body?.includes("Change: **correct invite**.") ? "verified-invite-correction"
+      : files.some(f=>f.status==="modified") ? "verified-owner-count"
       : String(pr.body||"").includes(AUTO_PUBLISH_NEW_TELEGRAM_INVITE_MARKER)
       ? "verified-new-telegram-invite"
       : String(pr.body||"").includes(AUTO_PUBLISH_NEW_SOCIAL_INVITE_MARKER)

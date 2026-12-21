@@ -202,3 +202,13 @@ test("Telegram skips deleted pointers but still checks GitHub for another submis
   });
   assert.equal((await submitNewCode("ABC123",91,"test","alice_dev",client)).kind,"pending");
 });
+
+test("refresh moves a reservation only from the same open Issue/PR pair",async()=>{
+  const {client,read}=setup();
+  await (await claimProposal(["ABC123"],42,null,client)).opened(43);
+  await (await claimProposal(["DEF456"],42,43,client)).opened(43,"ABC123");
+  assert.equal((await read("ABC123")).state,"withdrawn");
+  assert.equal((await read("DEF456")).pr,43);
+  await (await claimProposal(["XYZ789"],51,null,client)).opened(52,"DEF456");
+  assert.equal((await read("DEF456")).state,"pr_open");
+});

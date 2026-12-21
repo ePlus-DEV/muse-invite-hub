@@ -29,7 +29,11 @@ export function verifyDataProposal({pr,issue,comment,catalog,files,fileContents,
       files.length !== codes.length || codes.length > 10) return false;
   const update = ["update quota","update owner report"].includes(plan.action);
   if (plan.kind === "invite" && !hasRequiredInviteConfirmations(issue.body)) return false;
-  if (update) {
+  const correction=plan.action==="correct invite";
+  if(correction){
+    if(source.comment || codes.length!==1 || !plan.previousCode ||
+       !pr.body?.includes("Change: **correct invite**."))return false;
+  }else if (update) {
     const original = catalog.find(row=>row.code===plan.code);
     const author = source.comment ? comment.user : issue.user;
     if (!original || original.reporterOnly || original.sourceUrl ||
@@ -63,6 +67,6 @@ export function verifyDataProposal({pr,issue,comment,catalog,files,fileContents,
   const records = codes.length === 1 ? [changedRecord(catalog,plan.data,plan.code)] :
     changedRecords(catalog,plan.data,codes);
   return records.every(({path,content})=>files.some(file=>file.filename===path &&
-    !file.previous_filename && file.status === (update ? "modified" : "added") &&
+    !file.previous_filename && file.status === (update || correction ? "modified" : "added") &&
     fileContents[path] === content));
 }
