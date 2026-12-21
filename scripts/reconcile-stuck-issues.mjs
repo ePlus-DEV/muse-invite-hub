@@ -5,7 +5,7 @@
  */
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
-import { isShareCodeIssue } from "./code-issue-map.mjs";
+import { isShareCodeIssue, issueCodes } from "./code-issue-map.mjs";
 import { runIssueAutomation } from "./issue-to-pr.mjs";
 
 const REPO = "ePlus-DEV/muse-invite-hub";
@@ -51,6 +51,13 @@ export function stuckReason(issue, comments, now = Date.now(), wake = {}) {
   const botAt = Date.parse(bot.updated_at || bot.created_at || "");
   if (!Number.isFinite(botAt)) return null;
   const body = String(bot.body || "");
+  // A bot comment can land after a user edit and hide it from timestamps.
+  // Compare the explicit form field, including on scheduled recovery passes.
+  const tracked=/Created \[(?:Draft )?PR #\d+\].*? for \*\*([A-Z0-9]{6}(?:, [A-Z0-9]{6})*)\*\*/.exec(body);
+  const submitted=issueCodes(issue);
+  if(tracked && isShareCodeIssue(issue) && submitted.length &&
+      tracked[1]!==submitted.join(", ") && !markedByActions("<!-- muse-accepted-contribution -->"))
+    return "edited-invite-code";
   // Any later Issue activity (an edit fixing the form, a maintainer touch)
   // makes the bot's last verdict stale; re-checking is idempotent.
   const issueUpdated = Date.parse(issue.updated_at || "");

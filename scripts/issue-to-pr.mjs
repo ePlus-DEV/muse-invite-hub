@@ -389,6 +389,33 @@ export function planTelegramIssue(issue, current) {
     summary:summary(issue,code,"add Telegram community report")};
 }
 
+// An edited form must never turn into a second listing or transfer the
+// original owner's quota, reports or attribution to another code.
+export function pendingCorrectionAllowed(comments) {
+  return comments.length===1 && comments[0].user?.login==="eplus-bot" &&
+    comments[0].body?.startsWith(MARKER) && /Created \[(?:Draft )?PR #/.test(comments[0].body);
+}
+
+function correctionPlan(issue,current,old,code) {
+  const blocked={outcome:"needs-review",kind:"invite",code,
+    reason:"The edited invite conflicts with an existing listing or its attribution. The original record was preserved."};
+  if(issue.state!=="open" || issue.pull_request || issue.locked ||
+      !Number.isSafeInteger(issue.user.id) || old.submittedById!==issue.user.id ||
+      old.submittedBy!==issue.user.login || old.feedbackIssueNumber!==issue.number ||
+      current.some(item=>item.code===code) || !isShareCodeIssue(issue) ||
+      !hasRequiredInviteConfirmations(issue.body))return blocked;
+  const fresh=planIssueChange(issue,current.filter(item=>item!==old));
+  if(!isAutoPublishableNewGithubInvite(issue,fresh))return blocked;
+  const replacement=fresh.data.find(item=>item.code===code);
+  // Only a pristine, single, unverified GitHub submission may be corrected.
+  // Comparing with a freshly generated row excludes legacy and enriched data.
+  const plain=["id","code","status","addedAt","feedbackIssueNumber","submittedBy","submittedById","note"];
+  if([old,replacement].some(item=>Object.keys(item).some(key=>!plain.includes(key))) ||
+      plain.some(key=>key!=="code" && old[key]!==replacement[key]))return blocked;
+  return {...fresh,action:"correct invite",previousCode:old.code,
+    notice:"The original submitter corrected the invite field. Recheck the original Issue and exact replacement before publication."};
+}
+
 export function planIssueChange(issue, current, {deferValidation=false}={}) {
   if (!Number.isSafeInteger(issue?.number) || issue.number <= 0) throw Error("Invalid Issue number.");
   if (!Array.isArray(current)) throw Error("Expected a catalog array.");
@@ -408,6 +435,13 @@ export function planIssueChange(issue, current, {deferValidation=false}={}) {
   const codes = codesFrom(f);
   if (kind !== "invite" && codes.length !== 1) {
     throw Error("Count/feedback Issues must reference exactly one Invite code.");
+  }
+  if(kind==="invite"){
+    const original=current.find(item=>item.id==="community-issue-"+issue.number);
+    if(original && (codes.length!==1||codes[0]!==original.code)){
+      if(codes.length!==1)return {outcome:"needs-review",reason:"A single invite cannot be replaced by a batch."};
+      return correctionPlan(issue,current,original,codes[0]);
+    }
   }
   if (kind === "invite" && codes.length > 1) {
     return planMultiInvite(issue, current, codes, f);
@@ -879,7 +913,12 @@ function getCatalog(sha) {
 }
 async function openBotPrs(token, cache=null){
   if(cache?.openPrs)return cache.openPrs;
-  const result=await api("GET","pulls?state=open&per_page=100",token);
+  const result=[];
+  for(let page=1;;page++){
+    const batch=await api("GET","pulls?state=open&per_page=100&page="+page,token);
+    result.push(...batch);
+    if(batch.length<100)break;
+  }
   const filtered=result.filter(pr=>pr.head?.repo?.full_name===REPO);
   if(cache)cache.openPrs=filtered;
   return filtered;
@@ -1066,11 +1105,33 @@ export async function withCurrentMain(readHead, prepare, cache) {
   return {outcome:"deferred",reason:"main moved twice; retry on the next queue pass."};
 }
 
+// Block manual merges of obsolete proposals too. Existing merge automation
+// promotes the draft only after validating the replacement head and CI.
+async function holdEditedProposal(pr,token){
+  const response=await fetch("https://api.github.com/graphql",{
+    method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+    body:JSON.stringify({query:"mutation($id:ID!){convertPullRequestToDraft(input:{pullRequestId:$id}){pullRequest{isDraft}}}",
+      variables:{id:pr.node_id}}),signal:AbortSignal.timeout(25000)
+  });
+  if(!response.ok||!(await response.json()).data?.convertPullRequestToDraft?.pullRequest?.isDraft)
+    throw Error("Cannot hold edited proposal for validation");
+}
+
 async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   if(issue.state!=="open" || issue.pull_request) return {outcome:"skipped",reason:"Issue not open."};
   const committed=getCatalog(mainSHA);
   const roots=JSON.parse(execFileSync("git",["show",mainSHA+":data/code-issues.json"],{encoding:"utf8"}));
   const catalog=withCanonicalIssueRefs(committed,roots);
+  const prs=await openBotPrs(token,cache);
+  const pending=prs.find(pr=>pr.head.ref==="auto/issue-"+issue.number+"-invite" &&
+    pr.user?.login==="eplus-bot" && pr.base?.ref==="main");
+  const stale=pending && (pending.title!=="data: review "+issueCodes(issue).join(", ")+" invite (issue #"+issue.number+")" ||
+    !hasRequiredInviteConfirmations(issue.body));
+  if(stale&&!pending.draft){
+    const fresh=await api("GET","issues/"+issue.number,token);
+    if(fresh.state!=="open"||fresh.body!==issue.body||fresh.title!==issue.title)return {outcome:"deferred"};
+    await holdEditedProposal(pending,token);
+  }
   if (inviteNeedsConfirmationReview(issue)) {
     if(existingInviteForReview(issue,catalog))return {outcome:"maintainer-review",reason:"Existing listing; verify original discussion before requesting consent."};
     // GitHub Issue Forms require consent, but API/other clients may omit the
@@ -1080,7 +1141,16 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
     return {outcome:"needs-review",guidanceSent:true,reason:"Missing confirmations in submitted Issue body; retained open for investigation."};
   }
   const proposed=planIssueChange(issue,catalog);
+  if(stale && (proposed.outcome!=="proposal" || proposed.action!=="add")){
+    return {outcome:"needs-review",reason:"The edited invite is unavailable or already listed. The old PR is held as a draft."};
+  }
   if(proposed.outcome!=="proposal")return proposed;
+
+  if(proposed.previousCode){
+    const discussion=await api("GET","issues/"+issue.number+"/comments?per_page=100",token);
+    if(!pendingCorrectionAllowed(discussion))return {outcome:"maintainer-review",
+      reason:"Existing publication or discussion requires review before changing the code."};
+  }
 
   // Multi-code Issues create one Draft PR but independent JSON records.
   // Disallow overlap with other active automated proposals, even when those
@@ -1092,18 +1162,21 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
     try { registry=await inspectProposal(codes,issue.number); }
     catch { throw Error("Invite registry unavailable or busy"); }
   }
-  const prs=await openBotPrs(token,cache);
   const matching=prs.find(pr=>pr.head.ref===proposed.branch);
-  if(matching)return {outcome:"already-open",url:matching.html_url,code:codesLabel};
-  if(proposed.kind==="invite"){
+  const refresh=stale && matching===pending && matching.body?.includes(AUTO_PUBLISH_NEW_INVITE_MARKER) &&
+    isAutoPublishableNewGithubInvite(issue,proposed) && codes.length===1;
+  if(stale&&!refresh)return {outcome:"needs-review",reason:"The edited form needs independent review. The old proposal is held as a draft."};
+  if(matching&&!refresh)return {outcome:"already-open",url:matching.html_url,code:codesLabel};
+  if(proposed.kind==="invite"&&!refresh){
     const repeated=await resolveRepeatBeforeProposal(issue,codes,token,registry?.earlierIssue,openIssues);
     if(repeated)return repeated;
   }
   for (const pr of prs.filter(pr=>pr.head.ref.startsWith("auto/"))) {
+    if(refresh&&pr.number===matching.number)continue;
     const title=/^data: review (.+) (?:invite|count|feedback) \(issue #[1-9][0-9]*\)$/.exec(String(pr.title || ""));
     const listed=title ? title[1].split(", ") : [];
     if (codes.some(code=>listed.includes(code))) {
-      if(proposed.kind==="invite"&&listed.length===codes.length&&codes.every(code=>listed.includes(code))){
+      if(!refresh&&proposed.kind==="invite"&&listed.length===codes.length&&codes.every(code=>listed.includes(code))){
         const duplicate=await resolvePendingRepeat(issue,pr,codes,token);
         if(duplicate)return duplicate;
       }
@@ -1117,7 +1190,24 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   // repository-level PR permission denial can be retried without rewriting it.
   const encoded=proposed.branch.split("/").map(encodeURIComponent).join("/");
   const existing=await api("GET","git/ref/heads/"+encoded,token,undefined,true);
-  if(existing){
+  let parent=null, superseded=null;
+  if(refresh){
+    if(!existing || existing.object.sha!==matching.head.sha)return {outcome:"deferred"};
+    const files=await api("GET","pulls/"+matching.number+"/files?per_page=100",token);
+    if(files.length!==1 || files[0].status!=="added" ||
+        files[0].filename!=="data/invite-records/community-issue-"+issue.number+".json")
+      return {outcome:"needs-review",reason:"The previous proposal has unrelated changes."};
+    const prior=getCatalog(existing.object.sha).find(row=>row.id==="community-issue-"+issue.number);
+    if(!prior || !Number.isSafeInteger(issue.user.id) || prior.submittedById!==issue.user.id ||
+        prior.feedbackIssueNumber!==issue.number || prior.status!=="unverified")
+      return {outcome:"needs-review",reason:"Previous proposal attribution changed."};
+    parent=existing.object.sha;
+    superseded=prior.code;
+  } else if(existing && proposed.previousCode){
+    const comparison=await api("GET","compare/"+existing.object.sha+"..."+mainSHA,token);
+    if(comparison.behind_by===0)parent=mainSHA;
+  }
+  if(existing&&!parent){
     const prepared=getCatalog(existing.object.sha);
     if(codes.some(code=>JSON.stringify(prepared.find(x=>x.code===code)) !==
        JSON.stringify(proposed.data.find(x=>x.code===code)))){
@@ -1126,7 +1216,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
     }
   }
   let preparedSHA;
-  if (!existing) {
+  if (!existing || parent) {
     // The branch tree is sourced from the exact current trusted main commit.
     const base=await api("GET","git/commits/"+mainSHA,token);
     const records=codes.length===1
@@ -1143,7 +1233,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
     });
     const commit=await api("POST","git/commits",token,{
       message:"data: "+proposed.action+" "+codesLabel+" (issue #"+issue.number+")",
-      tree:tree.sha,parents:[mainSHA]
+      tree:tree.sha,parents:parent&&parent!==mainSHA?[mainSHA,parent]:[mainSHA]
     });
     preparedSHA=commit.sha;
   }
@@ -1157,7 +1247,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   const telegramAttribution=telegramSource?.platform==="Telegram"
     ? "@"+telegramSource.handle
     : sourceFields["Telegram contributor"]?.split(" ")[0]||"unknown";
-  const reviewCandidate=proposed.data.some(row=>codes.includes(row.code) && row.reporterOnly) ||
+  const reviewCandidate=Boolean(proposed.previousCode)||proposed.data.some(row=>codes.includes(row.code) && row.reporterOnly) ||
     codes.length>1 || ["update quota","update owner report"].includes(proposed.action);
   const body=[
     autoPublish ? (telegramAutoPublish ? AUTO_PUBLISH_NEW_TELEGRAM_INVITE_MARKER
@@ -1223,7 +1313,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   if(currentMain.object.sha!==mainSHA)return {outcome:"main-moved"};
   let claim;
   if(registry){
-    try { claim=await registry.claim(); }
+    try { claim=await registry.claim(refresh?matching.number:null); }
     catch {
       // Leave the FIFO entry retryable without posting infrastructure errors.
       throw Error("Invite registry unavailable or busy");
@@ -1234,7 +1324,13 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
     }
   }
   if(preparedSHA){
-    await api("POST","git/refs",token,{ref:"refs/heads/"+proposed.branch,sha:preparedSHA});
+    if(parent){
+      if(refresh){
+        const live=await api("GET","pulls/"+matching.number,token);
+        if(live.state!=="open"||live.head.sha!==parent||live.merged||!live.draft)return {outcome:"deferred"};
+      }
+      await api("PATCH","git/refs/heads/"+encoded,token,{sha:preparedSHA,force:false});
+    }else await api("POST","git/refs",token,{ref:"refs/heads/"+proposed.branch,sha:preparedSHA});
   }
   if(claim)try { await claim.renew(); }
   catch { throw Error("Invite registry unavailable or busy"); }
@@ -1242,13 +1338,18 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   if((await api("GET","git/ref/heads/main",token)).object.sha!==mainSHA){
     return {outcome:"deferred",reason:"main changed after reservation; retry on the next queue pass."};
   }
+  const confirmed=await api("GET","issues/"+issue.number,token);
+  if(confirmed.state!=="open" || confirmed.title!==issue.title || confirmed.body!==issue.body ||
+     confirmed.user?.id!==issue.user?.id)return {outcome:"deferred",reason:"Submission changed before PR write."};
   let pr;
   try {
-    pr=await api("POST","pulls",token,{
+    pr=refresh?await api("PATCH","pulls/"+matching.number,token,{title,body}):
+      await api("POST","pulls",token,{
       title,head:proposed.branch,base:"main",body,draft:!autoPublish,
       maintainer_can_modify:true
     });
-    if(cache?.openPrs)cache.openPrs.push(pr);
+    if(refresh&&cache)delete cache.openPrs;
+    else if(cache?.openPrs)cache.openPrs.push(pr);
   } catch(error){
     if(/HTTP 403/.test(error.message)){
       await comment(issue,token,"⚠️ A dedicated branch was prepared for **"+proposed.code+
@@ -1259,7 +1360,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
     }
     throw error;
   }
-  if(claim)try { await claim.opened(pr.number); }
+  if(claim)try { await claim.opened(pr.number,superseded); }
   catch { console.warn("PR created. Invite registry repair deferred to lifecycle reconciliation."); }
   await comment(issue,token,autoPublish
     ? "Created [PR #"+pr.number+"]("+pr.html_url+") for **"+codesLabel+

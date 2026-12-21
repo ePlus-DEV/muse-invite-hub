@@ -57,7 +57,7 @@ function mock({pull=pr(),posted=false,reopened=false,live=true,comparison="ahead
     else if(op==="GET issues/384" && missingHistoricalSource) {
       return {ok:false,status:404};
     }
-    else if(op==="GET issues/"+issueNo) data=savedIssue;
+    else if(op==="GET issues/"+issueNo) data=structuredClone(savedIssue);
     else if(extraIssues && op.startsWith("GET issues/") &&
       extraIssues[op.slice("GET issues/".length)]) {
       data=extraIssues[op.slice("GET issues/".length)];
@@ -634,4 +634,14 @@ test("D1 closed-prs skips verified closed Telegram PRs on repeat runs and uses l
     api:async(m,p)=>{calls.push(m+" "+p);if(p.startsWith("issues?"))return [{number:90}];if(p.startsWith("pulls?"))return [];if(p==="pulls/91")return bravoPr;throw Error("Unexpected "+p);}
   });
   assert.equal(calls.includes("GET issues/88"),false);
+});
+
+test("an edit during live verification prevents both notification and closure",async()=>{
+  const m=mock({live:()=>{m.issue.body=m.issue.body.replace("ALFA12","BETA34");return true;}});
+  const result=await closeAcceptedIssues({
+    request:m.request,token:"test-token",repository:repo,deployedSha:deployed,catalog:[{code}]
+  });
+  assert.equal(result.closed,0);
+  assert.equal(result.notified,0);
+  assert.equal(m.issue.state,"open");
 });

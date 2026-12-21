@@ -62,7 +62,16 @@ async function claimSnapshot(codes,issue,pr,client,rows,time){
     async renew(){
       version=await commit(client,changes.map(r=>({...r,version})));
     },
-    opened:number=>commit(client,codes.map(code=>row(code,"pr_open",issue,number,version))),
+    async opened(number,superseded=null){
+      const next=codes.map(code=>row(code,"pr_open",issue,number,version));
+      if(superseded&&!codes.includes(superseded)){
+        const previous=await client({action:"read",codes:[superseded]});
+        const prior=previous.rows.find(r=>r.code===superseded && r.issue===issue &&
+          r.pr===number && r.state==="pr_open");
+        if(prior)next.push(row(prior.code,"withdrawn",issue,number,prior.version));
+      }
+      return commit(client,next);
+    },
     merged:()=>commit(client,codes.map(code=>row(code,"merged",issue,pr,version)))
   };
 }
