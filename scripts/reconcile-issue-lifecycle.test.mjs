@@ -283,3 +283,17 @@ test("owner exhaustion prose recovers a review instead of waiting to expire and 
   assert.equal(decide({comments:[report],catalog:[reviewed],live:[reviewed]}).kind,"complete");
   assert.notEqual(decide({comments:[{...report,body:report.body.replace("3 friends","2 friends")}],catalog:[reviewed],live:[reviewed]}).kind,"complete");
 });
+
+test("same-owner verified-count replay (#3981) does not re-date a published remaining-only count",()=>{
+  const p={...item,reportedRemaining:2};
+  const report={...comment,body:"Fewer than 10 left — verified-count update: ABC123 has 28 successful redemptions so far and 2 redemptions remaining. Disclosure: this is my own code, posted by Muse with my authorization; if you redeem it, we each receive 1 billion tokens. Enter the code manually in Settings within 48 hours of registering. Free to use — never pay for a code or share your password."};
+  assert.equal(unchangedOwnerCount(report,p),true);
+  assert.equal(decide({comments:[report],catalog:[p],live:[p]}).kind,"complete");
+  assert.equal(decide({comments:[report],catalog:[p],live:[item]}).kind,"pending-publication");
+  for(const body of [report.body.replace("2 redemptions","1 redemptions"),report.body.replace("28 successful","29 successful"),report.body.replace("ABC123","XBC123"),report.body+"\nResult: Muse rejected my code",report.body.replace("Fewer than 10","Fewer than 2")]){
+    assert.equal(unchangedOwnerCount({...report,body},p),false);
+  }
+  assert.equal(unchangedOwnerCount({...report,user:{...report.user,id:99}},p),false);
+  assert.equal(unchangedOwnerCount(report,{...p,sourceUrl:"https://x.com/source/status/12345"}),false);
+  assert.equal(p.usageReportedAt,item.usageReportedAt);
+});

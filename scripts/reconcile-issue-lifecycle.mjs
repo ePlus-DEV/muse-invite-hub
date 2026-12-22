@@ -90,6 +90,14 @@ export function unchangedOwnerCount(comment,item) {
      item.submittedById!==comment.user?.id || !Number.isInteger(item.reportedRemaining) ||
      !item.usageReportedAt)return false;
   const body=String(comment.body||"");
+  // A fully specified replay is not a new count even when the owner does
+  // not use the word "still". It must match the exact published remainder;
+  // keep the date unchanged, do not infer a total or persist the used claim.
+  const replay=/^Fewer than (0|[1-9]\d?) left [—–-] verified-count update: ([A-Z0-9]{6}) has (0|[1-9]\d?) successful redemptions so far and (0|[1-9]\d?) redemptions remaining\. Disclosure: this is my own code, posted by Muse with my authorization; if you redeem it, we each receive 1 billion tokens\. Enter the code manually in Settings within 48 hours of registering\. Free to use [—–-] never pay for a code or share your password\.$/.exec(body.trim());
+  if(replay)return !item.sourceUrl && replay[2]===item.code &&
+    Number(replay[1])<=30 && Number(replay[4])<Number(replay[1]) &&
+    Number(replay[3])+Number(replay[4])<=30 &&
+    Number(replay[4])===item.reportedRemaining;
   if(/^\s*(?:Result|Status|Owner confirmation|Update type)\s*:/im.test(body) ||
      !/(?:\bstill\b|仍有)/iu.test(body) || !body.includes(item.code))return false;
   const amounts=[...body.matchAll(/(?:\bRemaining invites\s*:\s*(\d+)|\b(\d+)\s+(?:spots?|slots?|uses?|invites?)\s+(?:left|remaining)|仍有\s*(\d+)\s*個未用邀請)/giu)].map(m=>Number(m[1]??m[2]??m[3]));
