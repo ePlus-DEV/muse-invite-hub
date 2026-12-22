@@ -217,7 +217,7 @@ export function planCommentProposal(issue, comment, catalog) {
     state:"open"
   };
   try {
-    const proposed=planIssueChange(synthetic,catalog);
+    const proposed=planIssueChange(synthetic,catalog,{commentReport:true});
     if (proposed.outcome!=="proposal") {
       return {...proposed,code,kind};
     }

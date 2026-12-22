@@ -327,7 +327,7 @@ test("trusted Issue action never posts an unverified result directly to the cata
   const flow=readFileSync(new URL("../.github/workflows/reopen-code-feedback.yml",import.meta.url),"utf8");
   assert.match(code,/draft:true/);
   assert.match(code,/mainSha/);
-  assert.match(code,/planIssueChange\(synthetic,catalog\)/);
+  assert.match(code,/planIssueChange\(synthetic,catalog,\{commentReport:true\}\)/);
   assert.match(code,/auto\/comment-/);
   assert.match(code,/A maintainer must approve it before any website status changes/);
   assert.match(flow,/issue_comment:/);

@@ -238,9 +238,8 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
     // owned by the same contributor. Use the original submission timestamp,
     // never the bot acknowledgement timestamp, to identify an exact replay.
     if(isShareCodeIssue(issue)&&codes.length===1&&humans.length===0){
-      const original=safePlan({...issue,updated_at:issue.created_at},catalog);
       const item=catalog.find(x=>x.code===codes[0]);
-      if(original.outcome==="duplicate"&&item?.submittedById===issue.user?.id&&Number.isSafeInteger(item?.submittedById)&&
+      if(planned.outcome==="duplicate"&&item?.submittedById===issue.user?.id&&Number.isSafeInteger(item?.submittedById)&&
         item.usageReportedAt===String(issue.created_at||"").slice(0,10)&&matchingLive(item,live.find(x=>x.code===item.code)))return {kind:"complete",codes};
     }
     if(["proposal","already-published","already-listed","duplicate"].includes(planned.outcome))return {kind:"recover-issue"};
