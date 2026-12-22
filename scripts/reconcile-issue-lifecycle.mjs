@@ -8,7 +8,7 @@ import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {REPO,issueCodes,isShareCodeIssue,reviewedFreeformInviteCode,originalIssueNumber,withCanonicalIssueRefs} from "./code-issue-map.mjs";
 import {readCatalog} from "./catalog.mjs";
-import {inviteNeedsConfirmationReview,existingInviteForReview,planIssueChange,runIssueAutomation,hasRequiredInviteConfirmations} from "./issue-to-pr.mjs";
+import {inviteNeedsConfirmationReview,existingInviteForReview,planIssueChange,runIssueAutomation,meetsInviteChecklistPolicy} from "./issue-to-pr.mjs";
 import {planCommentProposal,proposeCommentDraft} from "./feedback-comment-to-pr.mjs";
 import {isRepeatedOwnerConfirmation} from "./owner-screen-confirmation.mjs";
 import {matchesPublishedQuota,sameQuota} from "./close-published-comment-counts.mjs";
@@ -205,7 +205,7 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
     if(allLive && !humans.length && codes.length===1 &&
       reviewedNormalizedSubmission(issue,catalog.find(x=>x.code===codes[0])))return {kind:"complete",codes};
     if(allLive && !humans.length && codes.length===1 && isShareCodeIssue(issue) &&
-      hasRequiredInviteConfirmations(issue.body)){
+      meetsInviteChecklistPolicy(issue.body)){
       const item=catalog.find(x=>x.code===codes[0]);
       if(item.reporterOnly===true && item.submittedBy===issue.user?.login &&
         safePlan(issue,catalog).outcome==="already-published")return {kind:"complete",codes};
@@ -222,7 +222,7 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
         if(humans.every(c=>isNonActionableFeedback(c.body)))return {kind:"no-new-report",codes};
         return {kind:"contributor",reason:"no-actionable-feedback"};
       }
-      if(!humans.length && (baseline>0 || (isShareCodeIssue(issue)&&hasRequiredInviteConfirmations(issue.body)&&
+      if(!humans.length && (baseline>0 || (isShareCodeIssue(issue)&&meetsInviteChecklistPolicy(issue.body)&&
         codes.every(code=>{const x=catalog.find(y=>y.code===code);return x.submittedById===issue.user?.id&&Number.isSafeInteger(x.submittedById);}))))return {kind:"complete",codes};
     }
     if(allLive && humans.length && !correction)return {kind:"complete",codes};
@@ -232,7 +232,7 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
     existingInviteForReview(issue,catalog))return {kind:"maintainer-review"};
   // Recover abandoned submission PRs through the original trusted planner.
   if(isShareCodeIssue(issue)||/^\[(?:Invite|Count update|Code feedback)\]/.test(issue.title||"")) {
-    if(isShareCodeIssue(issue)&&!hasRequiredInviteConfirmations(issue.body))return {kind:"contributor",reason:"issue-format"};
+    if(isShareCodeIssue(issue)&&!meetsInviteChecklistPolicy(issue.body))return {kind:"contributor",reason:"issue-format"};
     const planned=safePlan(issue,catalog);
     // A separately reviewed quota form may already match a canonical code
     // owned by the same contributor. Use the original submission timestamp,

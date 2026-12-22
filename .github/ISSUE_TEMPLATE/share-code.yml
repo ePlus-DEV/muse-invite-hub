@@ -66,8 +66,9 @@ body:
     id: consent
     attributes:
       label: Contributor checklist
+      description: "Optional for GitHub (my own code) without a social link. For other sources, check both statements if accurate."
       options:
         - label: "I am authorized to share this code publicly; I understand this Issue is public."
-          required: true
+          required: false
         - label: "This code is not a password, 2FA code, session token or private credential."
-          required: true
+          required: false

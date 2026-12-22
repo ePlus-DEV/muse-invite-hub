@@ -55,7 +55,8 @@ export function isShareCodeIssue(issue) {
   const body = String(issue.body || "");
   return /^### Invite code\s*$/m.test(body) &&
     /^### Code source\s*$/m.test(body) &&
-    /^### Contributor checklist\s*$/m.test(body);
+    (/^### Contributor checklist\s*$/m.test(body) ||
+     /^### Code source[ \t]*\r?\n\s*GitHub \(my own code\)\s*$/m.test(body));
 }
 
 export function issueMarker(code) {

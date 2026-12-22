@@ -103,17 +103,26 @@ export function missingInviteConfirmationGuidance() {
     "",
     "For future submissions, please use the "+
       "[Share Code form](https://github.com/ePlus-DEV/muse-invite-hub/issues/new?template=share-code.yml), "+
-      "which requests both confirmations before submission.",
+      "where the checklist is optional only for GitHub (my own code).",
     "",
     "No Draft PR or public catalog update was made from the incomplete submission."
   ].join("\n");
+}
+
+// Checklist eligibility is separate from evidence of explicit confirmation.
+export function meetsInviteChecklistPolicy(body) {
+  const fields = readIssueFields(body);
+  const sources = String(body ?? "").match(/^### Code source[ \t]*\r?$/gm) || [];
+  if (!field(fields,SOCIAL_FIELD).trim() && !field(fields,THREADS_FIELD).trim() && sources.length === 1 && field(fields, "Code source") === GITHUB_OWN &&
+      field(fields, "Invite code").trim()) return true;
+  return hasRequiredInviteConfirmations(body);
 }
 
 export function inviteNeedsConfirmationReview(issue) {
   if (issue?.state !== "open" || issue.pull_request) return false;
   if (!String(issue.title || "").startsWith("[Invite]") && !isShareCodeIssue(issue)) return false;
   if (!Object.hasOwn(readIssueFields(issue.body), "Invite code")) return false;
-  return !hasRequiredInviteConfirmations(issue.body);
+  return !meetsInviteChecklistPolicy(issue.body);
 }
 // Optional form fields are sometimes filled with explicit "unknown" prose.
 // Treat only known no-data statements as absent; malformed numeric claims
@@ -228,7 +237,7 @@ function planMultiInvite(issue, current, codes, fields) {
   const remainingLabel = "Remaining invites (optional; self-reported)";
   const rawRemaining = field(fields,remainingLabel).trim();
   const needsReview = reason => ({outcome:"needs-review",kind:"invite",code:codes.join(", "),reason});
-  if (!hasRequiredInviteConfirmations(issue.body)) {
+  if (!meetsInviteChecklistPolicy(issue.body)) {
     throw Error("Contributor permission and privacy confirmations are required.");
   }
   // Never apply one shared quota, including a legacy quota embedded in notes,
@@ -403,7 +412,7 @@ function correctionPlan(issue,current,old,code) {
       !Number.isSafeInteger(issue.user.id) || old.submittedById!==issue.user.id ||
       old.submittedBy!==issue.user.login || old.feedbackIssueNumber!==issue.number ||
       current.some(item=>item.code===code) || !isShareCodeIssue(issue) ||
-      !hasRequiredInviteConfirmations(issue.body))return blocked;
+      !meetsInviteChecklistPolicy(issue.body))return blocked;
   const fresh=planIssueChange(issue,current.filter(item=>item!==old));
   if(!isAutoPublishableNewGithubInvite(issue,fresh))return blocked;
   const replacement=fresh.data.find(item=>item.code===code);
@@ -472,7 +481,7 @@ export function planIssueChange(issue, current, {deferValidation=false}={}) {
     }
   }
   if (kind === "invite") {
-    if (!hasRequiredInviteConfirmations(issue.body)) {
+    if (!meetsInviteChecklistPolicy(issue.body)) {
       throw Error("Contributor permission and privacy confirmations are required.");
     }
     const selectedSource = field(f,"Code source").trim();
@@ -783,7 +792,7 @@ export function isAutoPublishableNewGithubInvite(issue,proposal) {
   }
   const fields = readIssueFields(issue.body);
   if (field(fields,"Code source").trim() !== GITHUB_OWN ||
-      !hasRequiredInviteConfirmations(issue.body)) return false;
+      !meetsInviteChecklistPolicy(issue.body)) return false;
   const codes = proposal.codes || [proposal.code];
   // Grouped owner quota claims are review-only; ordinary quota-free batches
   // keep the existing independent new-code automatic publication path.
@@ -1016,7 +1025,7 @@ export function isRepeatedPendingInvite(issue,original,codes){
   if(!issue||!original||issue.pull_request||original.pull_request||
       issue.state!=="open"||original.state!=="open"||issue.number===original.number||
       !isShareCodeIssue(issue)||!isShareCodeIssue(original)||
-      !hasRequiredInviteConfirmations(issue.body)||!hasRequiredInviteConfirmations(original.body)||
+      !meetsInviteChecklistPolicy(issue.body)||!meetsInviteChecklistPolicy(original.body)||
       issue.body!==original.body||!issue.user?.login||
       issue.user.login!==original.user?.login||
       (issue.user.id!==undefined&&original.user.id!==undefined&&issue.user.id!==original.user.id))return false;
@@ -1030,7 +1039,7 @@ export function earlierRepeatedInvite(issue,issues,codes){
     isRepeatedPendingInvite(issue,other,codes)).sort((a,b)=>a.number-b.number)[0]||null;
 }
 export async function resolveRepeatBeforeProposal(issue,codes,token,earlierIssue,openIssues=null){
-  if(!isShareCodeIssue(issue)||!hasRequiredInviteConfirmations(issue.body))return null;
+  if(!isShareCodeIssue(issue)||!meetsInviteChecklistPolicy(issue.body))return null;
   // D1 is a lookup hint, never evidence for closing an Issue.
   let original=null;
   if(earlierIssue){
@@ -1126,7 +1135,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   const pending=prs.find(pr=>pr.head.ref==="auto/issue-"+issue.number+"-invite" &&
     pr.user?.login==="eplus-bot" && pr.base?.ref==="main");
   const stale=pending && (pending.title!=="data: review "+issueCodes(issue).join(", ")+" invite (issue #"+issue.number+")" ||
-    !hasRequiredInviteConfirmations(issue.body));
+    !meetsInviteChecklistPolicy(issue.body));
   if(stale&&!pending.draft){
     const fresh=await api("GET","issues/"+issue.number,token);
     if(fresh.state!=="open"||fresh.body!==issue.body||fresh.title!==issue.title)return {outcome:"deferred"};
@@ -1134,7 +1143,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   }
   if (inviteNeedsConfirmationReview(issue)) {
     if(existingInviteForReview(issue,catalog))return {outcome:"maintainer-review",reason:"Existing listing; verify original discussion before requesting consent."};
-    // GitHub Issue Forms require consent, but API/other clients may omit the
+    // Other sources require confirmation, but some clients omit the
     // checklist entirely. Preserve the contributor's Issue for manual triage.
     // Never synthesize consent, publish a code, or penalize the contributor.
     await comment(issue,token,missingInviteConfirmationGuidance());

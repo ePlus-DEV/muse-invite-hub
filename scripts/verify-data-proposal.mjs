@@ -1,4 +1,4 @@
-import { planIssueChange, hasRequiredInviteConfirmations, readIssueFields } from "./issue-to-pr.mjs";
+import { planIssueChange, meetsInviteChecklistPolicy, readIssueFields } from "./issue-to-pr.mjs";
 import { planCommentProposal } from "./feedback-comment-to-pr.mjs";
 import { changedRecord, changedRecords } from "./catalog.mjs";
 import { parsePublicSource } from "./source-platform.mjs";
@@ -28,7 +28,7 @@ export function verifyDataProposal({pr,issue,comment,catalog,files,fileContents,
   if (pr.title !== "data: review "+title || pr.changed_files !== codes.length ||
       files.length !== codes.length || codes.length > 10) return false;
   const update = ["update quota","update owner report"].includes(plan.action);
-  if (plan.kind === "invite" && !hasRequiredInviteConfirmations(issue.body)) return false;
+  if (plan.kind === "invite" && !meetsInviteChecklistPolicy(issue.body)) return false;
   const correction=plan.action==="correct invite";
   if(correction){
     if(source.comment || codes.length!==1 || !plan.previousCode ||

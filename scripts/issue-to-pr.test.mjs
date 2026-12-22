@@ -821,7 +821,15 @@ test("structured Share Code form accepts contributor-edited title and uppercase 
     assert.deepEqual(validateCatalog(result.data),[]);
   }
   const unchecked = body.replace("- [X] This code is not a password","- [ ] This code is not a password");
-  assert.throws(()=>planIssueChange(issue(100,"Custom title",unchecked),[item]),/confirmations/);
+  for (const input of [unchecked, unchecked.replace(/- \[X\]/g,"- [ ]"), unchecked.split("### Contributor checklist")[0]]) {
+    const own = issue(100,"Custom title",input);
+    assert.equal(hasRequiredInviteConfirmations(input),false);
+    assert.equal(inviteNeedsConfirmationReview(own),false);
+    const proposal = planIssueChange(own,[item]);
+    assert.equal(proposal.outcome,"proposal");
+    assert.equal(isAutoPublishableNewGithubInvite(own,proposal),true);
+    assert.equal(own.body,input);
+  }
   const unstructured = share.replace("- [x]","- [X]");
   assert.equal(planIssueChange(issue(101,"Free-form code",unstructured),[item]).outcome,"unsupported");
 });
@@ -902,7 +910,7 @@ test("Issue #589: ordered remaining-only reports produce six review-only indepen
   for(const platform of ["Threads (public code I found)","Telegram (community code shared through bot)"]){
     assert.equal(planIssueChange({...source,body:body.replace("GitHub (my own code)",platform)},[item]).outcome,"needs-review");
   }
-  assert.throws(()=>planIssueChange({...source,body:body.replace("- [x] This code is not","- [ ] This code is not")},[item]),/confirmations/);
+  assert.equal(planIssueChange({...source,body:body.replace("- [x] This code is not","- [ ] This code is not")},[item]).outcome,"proposal");
   assert.equal(planIssueChange({...source,body:body.replace("### Notes (optional)\n\n_No response_","### Notes (optional)\n\n12 invites left")},[item]).outcome,"needs-review");
 });
 
