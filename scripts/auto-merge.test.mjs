@@ -816,7 +816,11 @@ test("missing source issue skips only that candidate, including a 404 race befor
   }), /Merge queue API budget exhausted/);
   const workflow=readFileSync(new URL("../.github/workflows/auto-merge.yml",import.meta.url),"utf8");
   assert.equal((workflow.match(/await readSourceIssue\(/g)||[]).length,5);
-  assert.equal((workflow.match(/github\.rest\.issues\.get\(/g)||[]).length,1);
+  // Initial source lookup plus the shared reconciler's uncached control
+  // and source re-reads; neither path can authorize a missing source.
+  assert.equal((workflow.match(/github\.rest\.issues\.get\(/g)||[]).length,2);
+  assert.match(workflow,/observedStatus=status/);
+  assert.match(workflow,/await reconcileOrphanPR\(\{/);
 });
 
 test("only merge decisions and ready Pages deployments hold their respective locks", () => {
