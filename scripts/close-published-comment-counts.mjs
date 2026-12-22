@@ -12,7 +12,7 @@ import { readCatalog, recordPath } from "./catalog.mjs";
 import { issueCodes, originalIssueNumber } from "./code-issue-map.mjs";
 import { unrelatedReferralCode, isAnonymousTelegramFeedback } from "./reopen-code-feedback.mjs";
 
-import {parseConfirmedOwnerProse} from "./confirmed-owner-prose.mjs";
+import {parseConfirmedOwnerProse,parseScreenExhaustionProse} from "./confirmed-owner-prose.mjs";
 import {confirmsOwnerScreen,isRepeatedOwnerConfirmation} from "./owner-screen-confirmation.mjs";
 const REPO = "ePlus-DEV/muse-invite-hub";
 const ORIGIN = "https://muse.eplus.dev";
@@ -121,6 +121,11 @@ export function matchesPublishedQuota(comment,record,{allowNarrative=false}={}) 
   }
 
   if (!allowNarrative) return false;
+  const exhausted=parseScreenExhaustionProse(comment,record.code);
+  if(exhausted)return Number.isSafeInteger(record.submittedById) &&
+    record.submittedById===comment.user?.id && !record.reporterOnly &&
+    !record.sourceUrl && !/GitHub reporter is not a verified code owner/.test(record.note||"") &&
+    record.reportedCapacity===exhausted.total && record.reportedUses===exhausted.used;
   const lines=String(comment.body||"").trim().split(/\r?\n/).map(line=>line.trim());
   const heading=/^Owner count update\s*[—–:-]\s*([A-Z0-9]{6})\s*$/i.exec(lines[0] || "");
   if (!heading || heading[1].toUpperCase()!==record.code ||

@@ -384,3 +384,29 @@ test("anonymous Telegram envelope cannot create a catalog proposal under the ser
   assert.equal(planCommentProposal(issue,member(body.replace("Muse accepted my code","Muse rejected or could not redeem my code"),{user:{login:"hoangsvit",id:11882322,type:"User"}}),[item]).outcome,"ignored");
   assert.equal(planCommentProposal(issue,member(worked,{user:{login:"hoangsvit",id:11882322,type:"User"}}),[item]).outcome,"proposal");
 });
+
+test("explicit exhausted screen report in Issue #4572 is recovered for review without inventing consent",()=>{
+  const root={number:4572,state:"open",title:"[Invite] 6XWVDO",body:"### Invite code\n\n6XWVDO"};
+  const published={id:"community-issue-4572",code:"6XWVDO",status:"reported-not-working",
+    addedAt:"2026-12-20",submittedBy:"RonNirKutten",submittedById:259917164,feedbackIssueNumber:4572};
+  const source=member("Owner update: 6XWVDO is exhausted. Muse invite screen confirms it reached its maximum of 3 redemptions and 3 friends redeemed it, so the report above is correct — please mark it as no longer available. (Posted by my AI assistant at my request.)",{
+    id:7889240030,created_at:"2026-12-20T15:20:07Z",user:{login:"RonNirKutten",id:259917164,type:"User"}
+  });
+  const plan=planCommentProposal(root,source,[published]);
+  assert.equal(plan.outcome,"proposal");
+  assert.equal(plan.action,"review owner-reported count");
+  assert.equal(plan.commentId,source.id);
+  assert.deepEqual([plan.data[0].reportedCapacity,plan.data[0].reportedUses,plan.data[0].usageReportedAt],[3,3,"2026-12-20"]);
+  assert.equal(plan.data[0].status,published.status);
+  assert.equal(planCommentProposal(root,source,plan.data).outcome,"duplicate");
+  assert.equal(published.reportedCapacity,undefined);
+  for(const record of [{...published,submittedById:5},{...published,submittedById:undefined},
+    {...published,reporterOnly:true},{...published,sourceUrl:"https://x.com/source/status/123"},{...published,usageReportedAt:"2026-12-21"}]){
+    assert.notEqual(planCommentProposal(root,source,[record]).outcome,"proposal");
+  }
+  for(const body of [source.body.replace("3 friends","2 friends"),
+    source.body.replaceAll("3 ","31 "),source.body.replace("6XWVDO","ABC123"),
+    source.body.replace("Muse invite screen confirms","I guess"),source.body+"\nTotal invites: 30"]){
+    assert.notEqual(planCommentProposal(root,{...source,body},[published]).outcome,"proposal");
+  }
+});
