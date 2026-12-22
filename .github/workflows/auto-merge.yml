@@ -84,11 +84,11 @@ jobs:
               process.env.GITHUB_WORKSPACE + "/scripts/auto-merge.mjs"
             );
             const { pendingCorrectionAllowed } = await import(process.env.GITHUB_WORKSPACE + "/scripts/issue-to-pr.mjs");
-            const { claimProposal } = await import(process.env.GITHUB_WORKSPACE + "/scripts/invite-registry.mjs");
+            const { claimProposal, releaseOrphan } = await import(process.env.GITHUB_WORKSPACE + "/scripts/invite-registry.mjs");
             const { readCatalog } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/catalog.mjs"
             );
-            const { automatedSourceIssueNumber } = await import(
+            const { automatedSourceIssueNumber, reconcileOrphanPR } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/close-deleted-issue-prs.mjs"
             );
             const { proposalSource, verifyDataProposal } = await import(
@@ -104,11 +104,36 @@ jobs:
               cwd:process.env.GITHUB_WORKSPACE,encoding:"utf8"
             }).trim();
             const fullName = owner + "/" + repo;
-            const readSourceIssue = (issueNumber, prNumber) => readMergeSourceIssue(
-              async () => (await github.rest.issues.get({owner,repo,issue_number:issueNumber})).data,
-              status => core.warning("PR #"+prNumber+" source Issue #"+issueNumber+
-                " unavailable (HTTP "+status+"); skipping this candidate.")
-            );
+            const readSourceIssue = async (issueNumber, pr) => {
+              let observedStatus=null;
+              const issue=await readMergeSourceIssue(
+                async () => (await github.rest.issues.get({owner,repo,issue_number:issueNumber})).data,
+                status=>{observedStatus=status;}
+              );
+              if(observedStatus!==null){
+                core.warning("PR #"+pr.number+" source Issue #"+issueNumber+
+                  " unavailable (HTTP "+observedStatus+"); checking orphan policy.");
+                if(automatedSourceIssueNumber(pr,fullName)===issueNumber){
+                  const result=await reconcileOrphanPR({
+                    candidate:pr,repository:fullName,observedStatus,
+                    readPull:async pull_number=>(await github.rest.pulls.get({owner,repo,pull_number})).data,
+                    readIssue:async issue_number=>(await github.rest.issues.get({
+                      owner,repo,issue_number,headers:{"cache-control":"no-cache"}
+                    })).data,
+                    notify:(issue_number,body)=>github.rest.issues.createComment({owner,repo,issue_number,body}),
+                    closePull:pull_number=>github.rest.pulls.update({owner,repo,pull_number,state:"closed"})
+                  });
+                  if(result){
+                    core.info("Closed orphaned PR #"+pr.number+" (source Issue #"+issueNumber+", HTTP "+result.status+").");
+                    try {core.info("Released D1 records: "+await releaseOrphan(result.pr,issueNumber));}
+                    catch {core.warning("PR closed. Registry repair deferred to lifecycle reconciliation.");}
+                  }else{
+                    core.info("PR #"+pr.number+" orphan status not confirmed; no closure or merge.");
+                  }
+                }
+              }
+              return issue;
+            };
             // Budget core requests independently of other rate-limit resources.
             // Keep the Pages capacity floor and do not retry actual throttling.
             const quota = (await github.rest.rateLimit.get()).data.resources.core;
@@ -201,7 +226,7 @@ jobs:
               // bot data PRs; never let an orphan merge before cleanup runs.
               const originalIssue=automatedSourceIssueNumber(pr,fullName);
               if(originalIssue !== null){
-                const source = await readSourceIssue(originalIssue, number);
+                const source = await readSourceIssue(originalIssue, pr);
                 if (!sourceIssueAllowsMerge(source)) {
                   core.info("PR source Issue is unavailable, closed or withdrawn; skipping even with approval.");
                   continue;
@@ -228,7 +253,7 @@ jobs:
                     /^data\/invite-records\/[a-z0-9-]+\.json$/.test(f.filename))) {
                 try {
                   const issue_number=proposal.issue;
-                  const issue=await readSourceIssue(issue_number, number);
+                  const issue=await readSourceIssue(issue_number, pr);
                   if (!sourceIssueAllowsMerge(issue)) continue;
                   if (proposal.comment) {
                     sourceComment = await readComment();
@@ -494,7 +519,7 @@ jobs:
                     continue;
                   }
                   if(sourceIssueNo!==null) {
-                    const latestIssue=await readSourceIssue(sourceIssueNo, number);
+                    const latestIssue=await readSourceIssue(sourceIssueNo, latestBeforeReview);
                     if(!sourceIssueAllowsMerge(latestIssue) || !(await commentUnchanged()) ||
                         latestIssue.updated_at!==sourceIssueUpdatedAt) {
                       core.info("PR #"+number+" source Issue changed before bot review.");
@@ -549,7 +574,7 @@ jobs:
                 continue;
               }
               if (originalIssue !== null) {
-                const source = await readSourceIssue(originalIssue, number);
+                const source = await readSourceIssue(originalIssue, latest);
                 if (!sourceIssueAllowsMerge(source)) {
                   core.info("Source Issue unavailable, closed or withdrawn before merge.");
                   continue;
@@ -574,7 +599,7 @@ jobs:
                     {owner,repo,issue_number:sourceIssueNo,per_page:100});
                   if(!pendingCorrectionAllowed(discussion))continue;
                 }
-                const issueNow=await readSourceIssue(sourceIssueNo,number);
+                const issueNow=await readSourceIssue(sourceIssueNo,latest);
                 if(!sourceIssueAllowsMerge(issueNow)||!(await commentUnchanged())||
                    issueNow.body!==checkedIssue.body||issueNow.title!==checkedIssue.title||
                    issueNow.user?.id!==checkedIssue.user?.id||issueNow.updated_at!==sourceIssueUpdatedAt)continue;

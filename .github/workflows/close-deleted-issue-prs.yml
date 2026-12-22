@@ -43,7 +43,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           script: |
-            const { automatedSourceIssueNumber, deletedSourceConfirmed, confirmMissingSource, deletionNotice } =
+            const { automatedSourceIssueNumber, reconcileOrphanPR } =
               await import(process.env.GITHUB_WORKSPACE + "/scripts/close-deleted-issue-prs.mjs");
             const {owner,repo}=context.repo;
             const repository=owner+"/"+repo;
@@ -64,44 +64,25 @@ jobs:
               const issueNumber=automatedSourceIssueNumber(candidate,repository);
               if(!issueNumber || (deletedEventNumber!==null &&
                   issueNumber!==deletedEventNumber))continue;
-              // Revalidate current PR metadata immediately before touching it.
-              const live=(await github.rest.pulls.get({
-                owner,repo,pull_number:candidate.number
-              })).data;
-              if(automatedSourceIssueNumber(live,repository)!==issueNumber)continue;
-              let status=200;
-              try {
-                await github.rest.issues.get({owner,repo,issue_number:issueNumber});
-              }catch(error){
-                status=error.status;
-                // Fail closed: never interpret rate limits or credentials as deletion.
-                if(status!==404 && status!==410)throw error;
-              }
-              const unavailable=status===404 && deletedEventNumber===null;
-              if(unavailable){
-                const read=async issue_number=>(await github.rest.issues.get({
+              // Use the same fresh source and PR-head checks as auto-merge.
+              const result=await reconcileOrphanPR({
+                candidate,repository,deletedEventIssueNumber:deletedEventNumber,
+                readPull:async pull_number=>(await github.rest.pulls.get({owner,repo,pull_number})).data,
+                readIssue:async issue_number=>(await github.rest.issues.get({
                   owner,repo,issue_number,headers:{"cache-control":"no-cache"}
-                })).data;
-                if(!await confirmMissingSource(read,issueNumber,live.number))continue;
-                const fresh=(await github.rest.pulls.get({owner,repo,pull_number:live.number})).data;
-                if(automatedSourceIssueNumber(fresh,repository)!==issueNumber ||
-                    fresh.head.sha!==live.head.sha)continue;
-              }else if(!deletedSourceConfirmed(status,issueNumber,deletedEventNumber))continue;
-              await github.rest.issues.createComment({
-                owner,repo,issue_number:live.number,
-                body:deletionNotice(issueNumber,unavailable)
+                })).data,
+                notify:(issue_number,body)=>github.rest.issues.createComment({owner,repo,issue_number,body}),
+                closePull:pull_number=>github.rest.pulls.update({owner,repo,pull_number,state:"closed"})
               });
-              const {data:closedPR}=await github.rest.pulls.update({
-                owner,repo,pull_number:live.number,state:"closed"
-              });
+              if(!result)continue;
               closed++;
               try {
                 const {releaseOrphan}=await import(process.env.GITHUB_WORKSPACE+"/scripts/invite-registry.mjs");
-                core.info("Released D1 records: "+await releaseOrphan(closedPR,issueNumber));
+                core.info("Released D1 records: "+await releaseOrphan(result.pr,issueNumber));
               } catch {
                 core.warning("PR closed. Registry repair deferred to lifecycle reconciliation.");
               }
-              core.info("Closed orphaned PR #"+live.number+
-                " (unavailable source Issue #"+issueNumber+", HTTP "+status+").");
+              core.info("Closed orphaned PR #"+candidate.number+
+                " (unavailable source Issue #"+issueNumber+", HTTP "+result.status+").");
             }
             core.info("Closed "+closed+" orphaned generated PR(s).");
