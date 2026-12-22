@@ -410,3 +410,58 @@ test("explicit exhausted screen report in Issue #4572 is recovered for review wi
     assert.notEqual(planCommentProposal(root,{...source,body},[published]).outcome,"proposal");
   }
 });
+
+test("optional same-owner canonical reports keep actual counts and dates, no synthesized screen claim",()=>{
+  const owner={login:"owner",id:123456,type:"User"};
+  const root={number:123,state:"open",title:"[Invite] ABC123",user:owner,
+    body:"### Invite code\n\nABC123\n\n### Code source\n\nGitHub (my own code)\n\n### Social post or profile URL (optional)\n\n_No response_"};
+  const initial={id:"community-issue-123",code:"ABC123",status:"unverified",
+    addedAt:"2026-12-14",submittedBy:owner.login,submittedById:owner.id,feedbackIssueNumber:123,
+    reportedRemaining:28,usageReportedAt:"2026-12-14"};
+  const fixtures=[
+    ["Code: ABC123\nUpdate type: Owner count\nRemaining invites: 12","2026-12-21T10:43:36Z",12,"2026-12-21"],
+    ["Code: ABC123\nUpdate type: Owner count\nRemaining invites: 12\nOwner confirmation: I confirm this report. Muse邀请码ABC123还剩12次，需要的自取。","2026-12-21T10:43:36Z",12,"2026-12-21"],
+    ["Update Dec 20, 2026: this code is now fully redeemed — all 30 spots used, pool reached 31B. Thank you to everyone who redeemed. Please do not try this code anymore. Disclosure: Daniel's own code, posted by Pandziczek, his Muse assistant, at his request.","2026-12-20T12:27:14Z",0,"2026-12-20"],
+    ["Update from the code owner: remaining uses are now 23 (7 of 30 used), as of 2026-12-21 JST. Posted by the owner's Muse assistant at their request.","2026-12-20T17:35:54Z",23,"2026-12-21"],
+    ["Owner update (2026-12-21): invite code ABC123 still has 3 remaining uses. 码主更新：邀请码 ABC123 还剩 3 次，欢迎新用户在加入后 48 小时内兑换。","2026-12-21T12:47:16Z",3,"2026-12-21"],
+    ["Update: invite code ABC123 has been fully redeemed, 0 remaining. Thanks everyone, closing this issue.","2026-12-20T09:31:30Z",0,"2026-12-20"],
+    ["更正（2026-12-22）：昨天剩余次数看错了，邀请码 ABC123 实际还剩 **26 次**，今天暂无变化。加入 https://muse.ai/join 后 48 小时内在设置里手动兑换（App 设置 > Redeem referral code；网页 Settings > General > Usage > Redeem invite code），双方各得 10 亿词元（以邀请页条款为准）。披露：这是我本人的码，你兑换我也得奖励。免费，别买码。\n\nCorrection (Dec 22, 2026): ABC123 actually has **26 uses left**. Redeem within 48 hours of joining; both sides get 1 billion tokens per invite terms. Disclosure: I also receive the bonus.","2026-12-22T06:13:15Z",26,"2026-12-22"]
+  ];
+  for(const [body,created_at,remaining,date] of fixtures){
+    const source=member(body,{user:owner,created_at});
+    const p=planCommentProposal(root,source,[initial]);
+    assert.equal(p.outcome,"proposal",body);
+    assert.equal(p.action,"update quota");
+    assert.equal(p.data[0].reportedRemaining,remaining);
+    assert.equal(p.data[0].usageReportedAt,date);
+    assert.equal(p.data[0].reportedCapacity,undefined);
+    assert.equal(p.data[0].reportedUses,undefined);
+    assert.equal(p.data[0].quotaUpdateCount,1);
+    assert.equal(planCommentProposal(root,source,p.data).outcome,"duplicate");
+    for(const record of [{...initial,submittedById:undefined},{...initial,submittedById:999},
+      {...initial,reporterOnly:true},{...initial,sourceUrl:"https://x.com/owner/status/12345"},
+      {...initial,usageReportedAt:"2026-12-23"}]){
+      assert.notEqual(planCommentProposal(root,source,[record]).action,"update quota");
+    }
+    for(const issue of [{...root,user:{...owner,id:994}},
+      {...root,body:root.body.replace("_No response_","https://x.com/owner/status/12345")},
+      {...root,body:root.body.replace("GitHub (my own code)","Threads (public code I found)")}])
+      assert.notEqual(planCommentProposal(issue,source,[initial]).action,"update quota");
+  }
+  const body=fixtures[0][0],source=member(body,{user:owner,created_at:fixtures[0][1]});
+  for(const changed of [body.replace("Remaining invites: 12","Remaining invites: 31"),body+"\nRemaining invites: 13",body+"\nResult: Muse rejected my code",
+    fixtures[1][0].replace("剩12","剩11"),fixtures[3][0].replace("7 of 30","8 of 30"),
+    fixtures[4][0].replace("还剩 3","还剩 4")]){
+    assert.notEqual(planCommentProposal(root,{...source,body:changed},[initial]).action,"update quota");
+  }
+  assert.equal(planCommentProposal(root,{...source,body:body.replace("Remaining invites: 12","Remaining invites: 28")},[initial]).outcome,"duplicate");
+  const known={...initial,reportedRemaining:undefined,reportedCapacity:20,reportedUses:2};
+  assert.equal(planCommentProposal(root,source,[known]).outcome,"needs-review");
+  const complete=planCommentProposal(root,{...source,body:body+"\nTotal invites: 20\nUsed invites: 8"},[known]);
+  assert.equal(complete.action,"update quota");
+  assert.deepEqual([complete.data[0].reportedCapacity,complete.data[0].reportedUses],[20,8]);
+  const full=member("Owner update: ABC123 is exhausted. Muse invite screen confirms it reached its maximum of 3 redemptions and 3 friends redeemed it, so the report above is correct — please mark it as no longer available.",{user:owner,created_at:fixtures[0][1]});
+  const exhausted=planCommentProposal(root,full,[initial]);
+  assert.equal(exhausted.action,"update quota");
+  assert.deepEqual([exhausted.data[0].reportedCapacity,exhausted.data[0].reportedUses],[3,3]);
+});

@@ -297,3 +297,20 @@ test("same-owner verified-count replay (#3981) does not re-date a published rema
   assert.equal(unchangedOwnerCount(report,{...p,sourceUrl:"https://x.com/source/status/12345"}),false);
   assert.equal(p.usageReportedAt,item.usageReportedAt);
 });
+
+test("optional owner count closes only after exact reviewed live quota, carries explicit JST date",()=>{
+  const root={...issue,body:issue.body+"\n\n### Code source\n\nGitHub (my own code)"};
+  const report={...comment,created_at:"2026-12-02T17:35:54Z",body:"Update from the code owner: remaining uses are now 21 (9 of 30 used), as of 2026-12-03 JST. Posted by the owner's Muse assistant at their request."};
+  const proposal=planCommentProposal(root,report,[item]);
+  assert.equal(proposal.action,"update quota");
+  const next=proposal.data[0];
+  assert.equal(next.usageReportedAt,"2026-12-03");
+  assert.equal(next.reportedRemaining,21);
+  assert.equal(matchesPublishedQuota(report,next,{issue:root}),true);
+  assert.equal(matchesPublishedQuota(report,next,{issue:{...root,body:root.body+"\nhttps://x.com/source/status/12345"}}),false);
+  const ack={...comment,id:102,created_at:"2026-12-02T12:00:00Z",user:{login:"hoangsvit",id:11882322,type:"User"},
+    body:"[ABC123](https://muse.eplus.dev/codes/ABC123/) is live after #4329. The public catalog and detail page now reflect your Dec 1 report of 23 remaining invites. This is a dated self-report. Future updates can be posted here."};
+  const opts={issue:root,comments:[ack,report],catalog:[next]};
+  assert.equal(decide({...opts,live:[item]}).kind,"pending-publication");
+  assert.equal(decide({...opts,live:[next]}).kind,"complete");
+});

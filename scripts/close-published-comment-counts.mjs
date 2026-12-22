@@ -13,6 +13,7 @@ import { issueCodes, originalIssueNumber } from "./code-issue-map.mjs";
 import { unrelatedReferralCode, isAnonymousTelegramFeedback } from "./reopen-code-feedback.mjs";
 
 import {parseConfirmedOwnerProse,parseScreenExhaustionProse} from "./confirmed-owner-prose.mjs";
+import {parseSelfReportedOwnerCount,eligibleSelfReportedOwnerIssue,matchesSelfReportedQuota} from "./self-reported-owner-count.mjs";
 import {confirmsOwnerScreen,isRepeatedOwnerConfirmation} from "./owner-screen-confirmation.mjs";
 const REPO = "ePlus-DEV/muse-invite-hub";
 const ORIGIN = "https://muse.eplus.dev";
@@ -82,12 +83,14 @@ function optionalCount(value) {
 // The structured form requires the explicit owner's Muse-screen confirmation.
 // The separate narrative format is accepted ONLY after a reviewed PR is merged;
 // its numbers stay labelled owner-reported and never become Muse-verified.
-export function matchesPublishedQuota(comment,record,{allowNarrative=false}={}) {
+export function matchesPublishedQuota(comment,record,{allowNarrative=false,issue=null}={}) {
   if (!comment || !record || comment.user?.login !== record.submittedBy ||
       (record.submittedById && comment.user?.id !== record.submittedById) ||
-      !/^\d{4}-\d{2}-\d{2}T/.test(comment.created_at||"") ||
-      record.usageReportedAt !== comment.created_at.slice(0,10)) return false;
+      !/^\d{4}-\d{2}-\d{2}T/.test(comment.created_at||"")) return false;
   if (!validReportedQuota(record)) return false;
+  const selfReport=eligibleSelfReportedOwnerIssue(issue,record,comment)&&parseSelfReportedOwnerCount(comment,record.code);
+  if(selfReport&&matchesSelfReportedQuota(selfReport,record))return true;
+  if(record.usageReportedAt!==comment.created_at.slice(0,10))return false;
   const prose=parseConfirmedOwnerProse(comment,record.code);
   if(prose) {
     // A previously reviewed batch may have retained only the explicitly
@@ -273,7 +276,7 @@ export async function closePublishedCommentCounts({
       if(!String(issue.body||"").includes(code)) {defer("issue code mismatch");continue;}
       const source=await api("GET","issues/comments/"+commentId);
       if(source.issue_url!=="https://api.github.com/repos/"+REPO+"/issues/"+issueNumber ||
-          !matchesPublishedQuota(source,item,{allowNarrative:candidate.allowNarrative}) ||
+          !matchesPublishedQuota(source,item,{allowNarrative:candidate.allowNarrative,issue}) ||
           !(candidate.provenance==="maintainer"
             ? (pr.body||"").includes("[@"+source.user.login+"'s comment](")
             : (pr.body||"").includes("Reporter: @"+source.user.login+"\n"))) {

@@ -986,3 +986,27 @@ test("an owner correction modifies exactly one pristine record and never inherit
   assert.equal(pendingCorrectionAllowed([tracked,{body:"<!-- muse-accepted-contribution -->"}]),false);
   assert.equal(pendingCorrectionAllowed([{...tracked,user:{login:"someone"}}]),false);
 });
+
+test("optional owner count auto-review still requires exact canonical numeric owner, source and record",()=>{
+  const issue=newCodeIssue();
+  const catalog=planIssueChange(issue,existingCatalog).data;
+  const comment={id:987,user:issue.user,created_at:"2026-11-16T00:00:00Z",
+    html_url:"https://github.com/"+repository+"/issues/230#issuecomment-987",
+    body:"Owner update (2026-11-16): invite code PNSMZZ still has 18 remaining uses."};
+  const plan=planCommentProposal(issue,comment,catalog);
+  assert.equal(plan.action,"update quota");
+  const record=changedRecord(catalog,plan.data,"PNSMZZ");
+  const bot=botProposal().pr;
+  bot.head.ref=plan.branch;
+  bot.title="data: review PNSMZZ count from comment #987";
+  const input={pr:bot,issue,comment,catalog,repo:repository,
+    files:[{filename:record.path,status:"modified"}],fileContents:{[record.path]:record.content}};
+  assert.equal(verifyDataProposal(input),true);
+  assert.equal(verifyDataProposal({...input,comment:{...comment,user:{...comment.user,id:999}}}),false);
+  assert.equal(verifyDataProposal({...input,comment:{...comment,body:comment.body.replace("18","31")}}),false);
+  assert.equal(verifyDataProposal({...input,comment:{...comment,body:comment.body.replace("18","19")}}),false);
+  assert.equal(verifyDataProposal({...input,issue:{...issue,body:issue.body+"\n\nhttps://x.com/owner/status/12345"}}),false);
+  assert.equal(verifyDataProposal({...input,pr:{...bot,user:{login:"not-a-bot"}}}),false);
+  assert.equal(verifyDataProposal({...input,fileContents:{[record.path]:record.content+" "}}),false);
+  assert.equal(autoMergeDecision({...input,newInviteEligible:true,runs:[run(HEAD,"failure")]}).eligible,false);
+});

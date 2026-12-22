@@ -57,7 +57,7 @@ Existing issues remain associated with their original code even after merging. F
 
 ## Update remaining invites
 
-If you own a listed GitHub-source invite code, find it in [the directory](https://muse.eplus.dev/#codes), click **Update count**, and review the prepared owner-report comment. Enter numbers shown in **your Muse Invite screen**, check the explicit ownership confirmation, click **Copy comment**, and post it on **the code's existing Issue**. The bot verifies your GitHub account against the original listed owner and proposes a **Draft PR** only if the figures are consistent. This does **not** create another Issue.
+If you own a listed GitHub-source invite code, find it in [the directory](https://muse.eplus.dev/#codes), click **Update count**, and review the prepared owner-report comment. Enter the actual remaining count (0–30). Muse-screen confirmation is optional for the original numeric GitHub owner with no social-source link; check it only if true. Click **Copy comment**, and post it on **the code's existing Issue**. The bot verifies your GitHub account against the original listed owner and proposes a **Draft PR** only if the figures are consistent. Eligible same-owner self-reports undergo exact-source, record and CI checks before automatic merge; other reports stay under review. This does **not** create another Issue.
 
 For Threads, X, Facebook or Telegram source listings, a GitHub username alone cannot establish ownership; please add evidence as a comment on the linked code Issue for manual maintainer review. The old Update count Issue Form is retained only for backward compatibility, not the preferred workflow.
 
@@ -203,7 +203,7 @@ Existing issues remain associated with their original code even after merging. F
 
 ## Update remaining invites
 
-If you own a listed GitHub-source invite code, find it in [the directory](https://muse.eplus.dev/#codes), click **Update count**, and review the prepared owner-report comment. Enter numbers shown in **your Muse Invite screen**, check the explicit ownership confirmation, click **Copy comment**, and post it on **the code's existing Issue**. The bot verifies your GitHub account against the original listed owner and proposes a **Draft PR** only if the figures are consistent. This does **not** create another Issue.
+If you own a listed GitHub-source invite code, find it in [the directory](https://muse.eplus.dev/#codes), click **Update count**, and review the prepared owner-report comment. Enter the actual remaining count (0–30). Muse-screen confirmation is optional for the original numeric GitHub owner with no social-source link; check it only if true. Click **Copy comment**, and post it on **the code's existing Issue**. The bot verifies your GitHub account against the original listed owner and proposes a **Draft PR** only if the figures are consistent. Eligible same-owner self-reports undergo exact-source, record and CI checks before automatic merge; other reports stay under review. This does **not** create another Issue.
 
 For Threads, X or Facebook source listings, a GitHub username alone cannot establish ownership; please add evidence as a comment on the linked code Issue for manual maintainer review. The old Update count Issue Form is retained only for backward compatibility, not the preferred workflow.
 

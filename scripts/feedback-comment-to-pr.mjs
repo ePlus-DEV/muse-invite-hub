@@ -10,10 +10,12 @@ import { MAX_INVITES_PER_CODE } from "./invite-quota-policy.mjs";
 import { feedbackCodeForIssue, hasForeignCodeReference, isAnonymousTelegramFeedback } from "./reopen-code-feedback.mjs";
 import { REPO, withCanonicalIssueRefs, issueCodes } from "./code-issue-map.mjs";
 import { listedPlatform } from "./source-platform.mjs";
+import { validateCatalog } from "./validate.mjs";
 import { readCatalog, readCommittedCatalog, changedRecord } from "./catalog.mjs";
 import { addReviewedFeedback, ledgerPath, parseReviewableFeedback } from "./feedback-ledger.mjs";
 
 import {parseConfirmedOwnerProse,parseScreenExhaustionProse} from "./confirmed-owner-prose.mjs";
+import {parseSelfReportedOwnerCount,eligibleSelfReportedOwnerIssue,matchesSelfReportedQuota} from "./self-reported-owner-count.mjs";
 import {confirmsOwnerScreen} from "./owner-screen-confirmation.mjs";
 const CODE = /^[A-Z0-9]{6}$/;
 const API = "https://api.github.com/repos/" + REPO + "/";
@@ -136,6 +138,43 @@ function narrativeOwnerCount(issue, comment, catalog, code, item) {
   };
 }
 
+// Auto-review only exact literal self-reports from the stable original GitHub
+// owner. The optional path never synthesizes a screen confirmation.
+function selfReportedOwnerProposal(issue,comment,catalog,code,item) {
+  const report=parseSelfReportedOwnerCount(comment,code);
+  if(!report || !eligibleSelfReportedOwnerIssue(issue,item,comment))return null;
+  if(item.usageReportedAt && item.usageReportedAt>report.date)
+    return {outcome:"needs-review",kind:"count",code,reason:"A newer owner report is already published."};
+  if(report.total===undefined && Number.isInteger(item.reportedCapacity) &&
+      report.remaining>item.reportedCapacity)
+    return {outcome:"needs-review",kind:"count",code,reason:"Remaining invites exceed the previously published total."};
+  if(matchesSelfReportedQuota(report,item))
+    return {outcome:"duplicate",kind:"count",code,reason:"This dated owner report is already published."};
+  const data=structuredClone(catalog);
+  const target=data.find(row=>row.code===code);
+  const previous=target.reportedRemaining??(Number.isInteger(target.reportedCapacity)&&Number.isInteger(target.reportedUses)
+    ? target.reportedCapacity-target.reportedUses:null);
+  // Repeating the same remainder without a changed complete report should
+  // never re-date the previously reviewed figure or increment its revisions.
+  if(report.total===undefined && previous===report.remaining && target.usageReportedAt)
+    return {outcome:"duplicate",kind:"count",code,reason:"The reported remaining count is already published."};
+  if(report.total===undefined && Number.isInteger(target.reportedCapacity) && Number.isInteger(target.reportedUses))
+    return {outcome:"needs-review",kind:"count",code,reason:"Existing complete quota requires explicit total and used figures or a confirmed legacy report; no historical total was discarded."};
+  delete target.reportedCapacity;
+  delete target.reportedUses;
+  delete target.reportedRemaining;
+  if(report.total===undefined)target.reportedRemaining=report.remaining;
+  else {target.reportedCapacity=report.total;target.reportedUses=report.used;}
+  if(target.usageReportedAt)target.quotaUpdateCount=(target.quotaUpdateCount||0)+1;
+  target.usageReportedAt=report.date;
+  const errors=validateCatalog(data);
+  if(errors.length) return {outcome:"needs-review",kind:"count",code,reason:errors.join("; ")};
+  return {outcome:"proposal",kind:"count",code,action:"update quota",data,
+    branch:"auto/comment-"+issue.number+"-"+comment.id+"-count",
+    issueNumber:issue.number,commentId:comment.id,reporter:comment.user.login,
+    notice:"Dated self-report from the original numeric GitHub owner. Muse-screen confirmation is optional; no confirmation was fabricated. No live Muse balance or unreported total/used figure is asserted."};
+}
+
 // This parser never promotes an informal conversation into a verified report.
 export function planCommentProposal(issue, comment, catalog) {
   if (isAnonymousTelegramFeedback(comment)) return {outcome:"ignored",reason:"Anonymous Telegram feedback is manual-review only."};
@@ -165,6 +204,8 @@ export function planCommentProposal(issue, comment, catalog) {
   }
   const item = catalog.find(entry=>entry.code===code);
   if (!item) return {outcome:"ignored"};
+  const selfReport=selfReportedOwnerProposal(issue,comment,catalog,code,item);
+  if(selfReport)return selfReport;
   if (fields.Code !== code) {
     const prose=parseConfirmedOwnerProse(comment,code);
     if(prose) {
@@ -402,7 +443,7 @@ export async function proposeCommentDraft({
       "### Before merging",
       "- [ ] Confirm source, reporter, date, and consistency with newer reports",
       "- [ ] Verify ownership before accepting any quota claim",
-      "- [ ] If the original owner report does not explicitly confirm its source, request confirmation from the owner's own Muse invite screen before merge",
+      countCandidate ? "- [ ] Check the literal dated owner-reported count; screen confirmation is optional for eligible GitHub-only owners" : "- [ ] Confirm the source if additional human review is required",
       "- [ ] Check CI and preview",
       "- [ ] Review the resulting catalog diff and per-code feedback JSON ledger",
       "",
