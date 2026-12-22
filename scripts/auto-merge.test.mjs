@@ -864,6 +864,25 @@ test("only trusted batch drafts enter the queue and require exact per-code count
   assert.equal(verifyDataProposal({...data,issue:{...issue,state:"closed"}}),false);
 });
 
+test("trusted merge verifier rejects stale Issue-body quota replay (#3543)",()=>{
+  const issue=newCodeIssue();
+  issue.body+="\n\n### Remaining invites (optional; self-reported)\n\n29";
+  const published=planIssueChange(issue,existingCatalog).data;
+  const previous=published.find(row=>row.code==="PNSMZZ");
+  Object.assign(previous,{reportedRemaining:25,usageReportedAt:"2026-11-15",quotaUpdateCount:2});
+  issue.updated_at="2026-11-16T10:00:00Z";
+  const replay=structuredClone(published);
+  Object.assign(replay.find(row=>row.code==="PNSMZZ"),
+    {reportedRemaining:29,usageReportedAt:"2026-11-16",quotaUpdateCount:3});
+  const record=changedRecord(published,replay,"PNSMZZ");
+  const bot=botProposal().pr;
+  const data={pr:bot,issue,catalog:published,repo:repository,
+    files:[{filename:record.path,status:"modified"}],fileContents:{[record.path]:record.content}};
+  assert.equal(verifyDataProposal(data),false);
+  issue.created_at="2026-11-15T09:00:00Z";
+  assert.equal(verifyDataProposal(data),false);
+});
+
 test("verified owner count uses canonical comment, exact diff, and green head",()=>{
   const issue=newCodeIssue();
   const catalog=planIssueChange(issue,existingCatalog).data;
@@ -885,6 +904,18 @@ test("verified owner count uses canonical comment, exact diff, and green head",(
   assert.equal(verifyDataProposal({...data,fileContents:{[record.path]:record.content+" "}}),false);
   assert.equal(autoMergeDecision({...data,newInviteEligible:true,runs:[run(HEAD,"failure")]}).eligible,false);
   assert.equal(autoMergeDecision({...data,newInviteEligible:true,runs:[run()]}).method,"verified-owner-count");
+  // A fresh, authenticated owner comment can still report another count on
+  // the same day; its source is not a replayed Issue body.
+  const next={...comment,id:988,created_at:"2026-11-16T12:00:00Z",
+    html_url:comment.html_url.replace("987","988"),body:comment.body.replace("18","17")};
+  const revised=planCommentProposal(issue,next,plan.data);
+  assert.equal(revised.outcome,"proposal");
+  assert.equal(revised.data.find(i=>i.code==="PNSMZZ").reportedRemaining,17);
+  const revisedRecord=changedRecord(plan.data,revised.data,"PNSMZZ");
+  assert.equal(verifyDataProposal({...data,catalog:plan.data,comment:next,
+    pr:{...bot,head:{...bot.head,ref:revised.branch},title:"data: review PNSMZZ count from comment #988"},
+    files:[{filename:revisedRecord.path,status:"modified"}],
+    fileContents:{[revisedRecord.path]:revisedRecord.content}}),true);
 });
 
 test("a blocked continuation still publishes earlier merges (#3628)", () => {

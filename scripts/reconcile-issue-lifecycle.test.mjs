@@ -6,7 +6,7 @@ import {matchesPublishedQuota} from "./close-published-comment-counts.mjs";
 import {hasFeedbackIntent,shouldReopen,isNonActionableFeedback} from "./reopen-code-feedback.mjs";
 import {classifyIssue,fingerprint,relevantPR,waitDecision,WAIT_DAYS,unchangedOwnerCount,reviewedWithdrawal} from "./reconcile-issue-lifecycle.mjs";
 const date="2026-12-01T00:00:00Z", now=Date.parse(date);
-const issue={number:192,title:"[Invite] ABC123",body:"### Invite code\n\nABC123",state:"open",user:{login:"owner",id:4},updated_at:date};
+const issue={number:192,title:"[Invite] ABC123",body:"### Invite code\n\nABC123",state:"open",user:{login:"owner",id:4},created_at:date,updated_at:date};
 const item={id:"community-issue-192",code:"ABC123",status:"unverified",addedAt:"2026-12-01",feedbackIssueNumber:192,submittedBy:"owner",submittedById:4,reportedRemaining:23,usageReportedAt:"2026-12-01"};
 const comment={id:101,user:{login:"owner",id:4,type:"User"},created_at:date,updated_at:date,body:"Code: ABC123\nUpdate type: Owner count\nRemaining invites: 23\nOwner confirmation: I confirm these figures came from my own Muse invite screen."};
 const decide=(overrides={})=>classifyIssue({issue,comments:[comment],prs:[],catalog:[item],live:[item],now,...overrides});

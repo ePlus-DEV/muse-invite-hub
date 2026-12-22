@@ -307,6 +307,42 @@ test("existing invite Issue updates preserve complete snapshots and accept confi
   assert.equal(accepted.data.find(x=>x.code==="ARKHZZ").reportedRemaining,17);
   assert.equal(accepted.data.find(x=>x.code==="ARKHZZ").quotaUpdateCount,1);
 });
+test("replaying an old invite body cannot overwrite a newer owner count (#3543)",()=>{
+  const owner={login:"YHresearcher",id:12345};
+  const original={...issue(3543,"[Invite]",share.replace("### Remaining invites (optional; self-reported)\n\n_No response_",
+    "### Remaining invites (optional; self-reported)\n\n29")
+    .replace("### Invite limit (optional; self-reported)\n\n30",
+      "### Invite limit (optional; self-reported)\n\n_No response_")),
+    user:owner,created_at:"2026-12-16T19:01:44Z",updated_at:"2026-12-20T17:35:54Z"};
+  const published={...community,id:"community-issue-3543",feedbackIssueNumber:3543,
+    addedAt:"2026-12-16",submittedById:owner.id,
+    reportedRemaining:25,usageReportedAt:"2026-12-19",quotaUpdateCount:2};
+  const catalog=[item,published];
+  const before=structuredClone(catalog);
+  const stale=planIssueChange(original,catalog);
+  assert.equal(stale.outcome,"needs-review");
+  assert.match(stale.reason,/Newer usage data/);
+  assert.equal(stale.data,undefined);
+  const sameDay={...published,usageReportedAt:"2026-12-16"};
+  assert.equal(planIssueChange(original,[item,sameDay]).outcome,"needs-review");
+  assert.equal(planIssueChange(original,[item,{...sameDay,reportedRemaining:29}]).outcome,"duplicate");
+  const fresh=planIssueChange({...original,number:3544,created_at:"2026-12-21T12:00:00Z"},catalog);
+  assert.equal(fresh.outcome,"proposal");
+  assert.equal(fresh.data.find(x=>x.code===published.code).usageReportedAt,"2026-12-21");
+  assert.deepEqual(catalog,before);
+});
+test("legacy count Issues use submission date, not later bot activity",()=>{
+  const previous={...item,reportedRemaining:25,usageReportedAt:"2026-11-12",quotaUpdateCount:2};
+  const original={...issue(14,"[Count update]",count({remaining:"29",total:"_No response_"}),"hoangsvit"),
+    updated_at:"2026-11-13T10:00:00Z"};
+  assert.match(planIssueChange(original,[previous]).reason,/Newer usage data/);
+  const sameDay={...original,created_at:"2026-11-12T10:00:00Z"};
+  assert.match(planIssueChange(sameDay,[previous]).reason,/conflicting owner report/);
+  assert.equal(planIssueChange({...sameDay,body:count({remaining:"25",total:"_No response_"})},[previous]).outcome,"duplicate");
+  const fresh=planIssueChange({...original,created_at:"2026-11-13T10:00:00Z"},[previous]);
+  assert.equal(fresh.outcome,"proposal");
+  assert.equal(fresh.data[0].usageReportedAt,"2026-11-13");
+});
 test("duplicate from a different owner requires manual review",()=>{
   const body=share.replace("### Remaining invites (optional; self-reported)\n\n_No response_",
     "### Remaining invites (optional; self-reported)\n\n11");
@@ -390,7 +426,7 @@ test("owner count update keeps previous total and derives usage for same-owner r
   const previous={...item,reportedCapacity:30,reportedUses:7,usageReportedAt:"2026-11-10"};
   const comment={...issue(14,"[Count update]",count({
     remaining:"20",total:"_No response_",used:"_No response_"
-  }),"hoangsvit"),updated_at:"2026-11-17T10:00:00Z"};
+  }),"hoangsvit"),created_at:"2026-11-17T10:00:00Z",updated_at:"2026-11-18T10:00:00Z"};
   const partial=planIssueChange(comment,[previous]);
   assert.equal(partial.outcome,"proposal");
   assert.deepEqual([partial.data[0].reportedCapacity,
@@ -417,7 +453,7 @@ test("owner quota combinations, freshness, changes and incomplete reports",()=>{
   const partial={...item,reportedRemaining:23,usageReportedAt:"2026-11-15"};
   const date="2026-11-17T13:00:00Z";
   const change=(fields,previous=full,timestamp=date)=>planIssueChange({
-    ...issue(14,"[Count update]",count(fields),"hoangsvit"),updated_at:timestamp
+    ...issue(14,"[Count update]",count(fields),"hoangsvit"),created_at:timestamp,updated_at:timestamp
   },[previous]);
   const cases=[
     [{remaining:"20",total:"30",used:"_No response_"},30,10],

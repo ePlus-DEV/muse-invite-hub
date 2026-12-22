@@ -146,9 +146,11 @@ function optionalInteger(value, name, max = MAX_INVITES_PER_CODE) {
   if (n > max) throw Error(name + " must be between 0 and " + max + ".");
   return n;
 }
-function reportDate(issue) {
-  // Submission date is a clearly documented reporting date, not a Muse API timestamp.
-  const timestamp = issue.updated_at || issue.created_at;
+function reportDate(issue, {feedback=false}={}) {
+  // Issue activity (including comments and labels) is not a new owner quota
+  // report. A quota in an Issue body belongs to its original submission,
+  // while a canonical count comment has its own immutable creation timestamp.
+  const timestamp = feedback ? issue.updated_at || issue.created_at : issue.created_at;
   const date = new Date(timestamp || "");
   if (!Number.isFinite(date.getTime())) throw Error("Missing Issue report date.");
   return date.toISOString().slice(0, 10);
@@ -200,10 +202,14 @@ function ownerMatches(existing, issue) {
   if (Number.isSafeInteger(existing.submittedById)) return existing.submittedById === issue.user?.id;
   return String(existing.submittedBy || "").toLowerCase() === issue.user?.login?.toLowerCase();
 }
-function updateQuota(target, quota, date) {
+function updateQuota(target, quota, date, {commentReport=false}={}) {
   if (target.usageReportedAt && target.usageReportedAt > date) return "stale";
   const keys=["reportedCapacity","reportedUses","reportedRemaining","usageReportedAt"];
   if (keys.every(key=>target[key]===quota[key])) return "duplicate";
+  // The catalog stores only the reporting day, not the ordering of reports
+  // within that day. Replaying a conflicting Issue body must not overwrite
+  // an already published snapshot. Real count comments use their own source.
+  if (!commentReport && target.usageReportedAt === date) return "same-day";
   // Apply the same safety rule to owner count Issues, edits of original
   // invite Issues, and canonical Issue comments. Never silently discard a
   // published complete snapshot when a new report only supplies "remaining".
@@ -219,8 +225,9 @@ function updateQuota(target, quota, date) {
   return "updated";
 }
 function quotaUpdateBlocked(state,kind,code) {
-  return {outcome:state==="stale"||state==="requires-total"?"needs-review":"duplicate",kind,code,
+  return {outcome:state==="stale"||state==="same-day"||state==="requires-total"?"needs-review":"duplicate",kind,code,
     reason:state==="stale"?"Newer usage data is already published.":
+      state==="same-day"?"A conflicting owner report is already published for this date; Issue body ordering cannot be established. Use a new owner count comment in the canonical discussion; manual review required.":
       state==="requires-total"
         ? "The existing quota snapshot is incomplete or inconsistent; it cannot be replaced safely with remaining alone. Provide remaining and used from Muse, or request maintainer review."
         : "The published catalog already has this dated quota."};
@@ -383,7 +390,7 @@ export function planTelegramIssue(issue, current) {
   const id="community-issue-"+issue.number;
   if(current.some(entry=>entry.id===id || entry.feedbackIssueNumber===issue.number))
     return {outcome:"needs-review",kind:"invite",code,reason:"A catalog record is already associated with this Issue."};
-  const date=reportDate({...issue,updated_at:issue.created_at});
+  const date=reportDate(issue);
   const record={id,code,status:"unverified",addedAt:date,
     feedbackIssueNumber:issue.number,sourceUrl:source.url,
     note:"Telegram community report in Issue #"+issue.number+"; source ownership, Muse redemption and remaining capacity unverified."};
@@ -425,7 +432,7 @@ function correctionPlan(issue,current,old,code) {
     notice:"The original submitter corrected the invite field. Recheck the original Issue and exact replacement before publication."};
 }
 
-export function planIssueChange(issue, current, {deferValidation=false}={}) {
+export function planIssueChange(issue, current, {deferValidation=false,commentReport=false}={}) {
   if (!Number.isSafeInteger(issue?.number) || issue.number <= 0) throw Error("Invalid Issue number.");
   if (!Array.isArray(current)) throw Error("Expected a catalog array.");
   if (!USER_PATTERN.test(issue.user?.login || "")) throw Error("Invalid contributor username.");
@@ -457,10 +464,9 @@ export function planIssueChange(issue, current, {deferValidation=false}={}) {
   }
   const code = codes[0];
   const existing = findCode(current, code);
-  // New invite codes keep their original submission date. Comments,
-  // automated labels and maintainer replies must not change addedAt.
-  const date = kind === "invite" && !existing
-    ? reportDate({...issue,updated_at:issue.created_at}) : reportDate(issue);
+  // Both new invites and legacy quota forms use the original submission
+  // date. Preserve the separate, existing feedback-status behavior.
+  const date = reportDate(issue,{feedback:kind==="feedback"});
   const data = structuredClone(current);
   let action, notice = "";
   if (kind === "count" || kind === "feedback") {
@@ -750,7 +756,7 @@ export function planIssueChange(issue, current, {deferValidation=false}={}) {
         "This is a dated self-report, NOT a live Muse balance.";
     }
     const target=data.find(item=>item.code===existing.code);
-    const state=updateQuota(target,quota,date);
+    const state=updateQuota(target,quota,date,{commentReport});
     if(state!=="updated") return quotaUpdateBlocked(state,kind,code);
     rememberOwnerId(target,issue);
     action = "update quota";
