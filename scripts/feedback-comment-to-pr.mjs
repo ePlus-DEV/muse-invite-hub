@@ -13,7 +13,7 @@ import { listedPlatform } from "./source-platform.mjs";
 import { readCatalog, readCommittedCatalog, changedRecord } from "./catalog.mjs";
 import { addReviewedFeedback, ledgerPath, parseReviewableFeedback } from "./feedback-ledger.mjs";
 
-import {parseConfirmedOwnerProse} from "./confirmed-owner-prose.mjs";
+import {parseConfirmedOwnerProse,parseScreenExhaustionProse} from "./confirmed-owner-prose.mjs";
 import {confirmsOwnerScreen} from "./owner-screen-confirmation.mjs";
 const CODE = /^[A-Z0-9]{6}$/;
 const API = "https://api.github.com/repos/" + REPO + "/";
@@ -38,20 +38,21 @@ function lines(body) {
 function narrativeOwnerCount(issue, comment, catalog, code, item) {
   const rows = comment.body.trim().split(/\r?\n/).map(row => row.trim());
   const header = /^Owner count update\s*[—–:-]\s*([A-Z0-9]{6})\s*$/i.exec(rows[0] || "");
-  if (!header) return null;
+  const screenReport = parseScreenExhaustionProse(comment,code);
+  if (!header && !screenReport) return null;
   const review = reason => ({outcome:"needs-review",kind:"count",code,reason});
-  if (header[1].toUpperCase() !== code) return review("Owner count header does not match the canonical Issue code.");
-  if (listedPlatform(item) !== "GitHub") return review("Social-source ownership cannot be established from a GitHub comment.");
+  if (header && header[1].toUpperCase() !== code) return review("Owner count header does not match the canonical Issue code.");
+  if (listedPlatform(item) !== "GitHub" || (screenReport && item.sourceUrl)) return review("Social-source ownership cannot be established from a GitHub comment.");
   if (item.reporterOnly === true || /GitHub reporter is not a verified code owner/.test(item.note || "")) return review("Reporter-only attribution cannot authorize owner quota.");
   const sameOwner = Number.isSafeInteger(item.submittedById)
     ? item.submittedById === comment.user?.id
     : Boolean(item.submittedBy) && item.submittedBy.toLowerCase() === comment.user.login.toLowerCase();
-  if (!sameOwner) return review("Only the original GitHub code owner may report owner-only quota.");
-  if (!rows.slice(1).some(row => /^I am the owner of this invite code\b/i.test(row))) {
+  if (!sameOwner || (screenReport && !Number.isSafeInteger(item.submittedById))) return review("Only the original GitHub code owner may report owner-only quota.");
+  if (!screenReport && !rows.slice(1).some(row => /^I am the owner of this invite code\b/i.test(row))) {
     return review("The commenter must explicitly claim ownership of this code.");
   }
 
-  const values = new Map();
+  const values = new Map(screenReport ? [["total invites",screenReport.total],["used invites",screenReport.used],["remaining invites",screenReport.remaining]] : []);
   for (const row of rows.slice(1)) {
     const match = /^(?:[-*]\s*)?(Total invites|Remaining invites|Used invites):\s*(.+)$/i.exec(row);
     if (!match) continue;
@@ -119,7 +120,10 @@ function narrativeOwnerCount(issue, comment, catalog, code, item) {
     outcome:"proposal",kind:"count",code,action:"review owner-reported count",data,
     branch:"auto/comment-"+issue.number+"-"+comment.id+"-count",
     issueNumber:issue.number,commentId:comment.id,reporter:comment.user.login,
-    notice:remainingOnly
+    notice:screenReport
+      ? "The original same-owner comment explicitly reports that the Muse invite screen shows "+total+
+        " maximum redemptions and "+used+" friends redeemed. Review the original wording and source before merging. This is not live or independently Muse-verified."
+      : remainingOnly
       ? "The owner-authored comment reports "+remaining+" remaining only. No actual "+
         "total or used count is independently known; the site's 30-slot maximum "+
         "is only a display-policy estimate and must NOT become reportedCapacity "+

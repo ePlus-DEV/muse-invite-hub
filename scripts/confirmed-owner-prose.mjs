@@ -23,3 +23,16 @@ export function parseConfirmedOwnerProse(comment,code) {
   if(reportedCode!==code||total<1||total>MAX_INVITES_PER_CODE||used>total||remaining!==total-used)return null;
   return {code,used,total,remaining,confirmation:confirmation[1]};
 }
+
+// An exhausted owner report can contain an explicit, complete screen snapshot
+// in one sentence rather than the structured confirmation format. This only
+// extracts the numbers; callers must independently verify stored GitHub owner
+// identity and keep the proposal in the review-only narrative route.
+export function parseScreenExhaustionProse(comment,code) {
+  if(!/^[A-Z0-9]{6}$/.test(code||"")||!Number.isFinite(Date.parse(comment?.created_at||"")))return null;
+  const hit=/^Owner update: ([A-Z0-9]{6}) is exhausted\. Muse invite screen confirms it reached its maximum of (0|[1-9]\d?) redemptions and (0|[1-9]\d?) friends redeemed it, so the report above is correct [—–-] please mark it as no longer available\.(?: \(Posted by my AI assistant at my request\.\))?$/.exec(String(comment.body||"").trim());
+  if(!hit||hit[1]!==code)return null;
+  const total=Number(hit[2]),used=Number(hit[3]);
+  if(total<1||total>MAX_INVITES_PER_CODE||used!==total)return null;
+  return {code,total,used,remaining:0};
+}

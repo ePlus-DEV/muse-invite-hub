@@ -504,3 +504,16 @@ test("trusted repository and deployed SHA are mandatory",async()=>{
   await assert.rejects(closePublishedCommentCounts({token:"test",repository:repo,
     deployedSha:"main",request:m.request,catalog:[record],mapping:{DPNIHH:14}}),/Trusted repository/);
 });
+
+test("reviewed exhausted screen narrative must match exact owner, capacity, used and date",()=>{
+  const r={...record,reportedCapacity:3,reportedUses:3};
+  const source={...comment, body:"Owner update: DPNIHH is exhausted. Muse invite screen confirms it reached its maximum of 3 redemptions and 3 friends redeemed it, so the report above is correct — please mark it as no longer available."};
+  assert.equal(matchesPublishedQuota(source,r),false);
+  assert.equal(matchesPublishedQuota(source,r,{allowNarrative:true}),true);
+  for(const changed of [{...r,submittedById:undefined},{...r,submittedById:123},{...r,reporterOnly:true},
+    {...r,sourceUrl:"https://x.com/source/status/123"},{...r,reportedCapacity:4},{...r,reportedUses:2},
+    {...r,usageReportedAt:"2026-11-16"}]){
+    assert.equal(matchesPublishedQuota(source,changed,{allowNarrative:true}),false);
+  }
+  assert.equal(matchesPublishedQuota({...source,body:source.body.replace("3 friends","2 friends")},r,{allowNarrative:true}),false);
+});

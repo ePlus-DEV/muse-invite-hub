@@ -270,3 +270,16 @@ test("corrected owner form is recoverable and closes only on matching production
   assert.equal(state(updated,plain),"pending-publication");
   assert.equal(state(updated,updated),"complete");
 });
+
+test("owner exhaustion prose recovers a review instead of waiting to expire and closes only after publication",()=>{
+  const report={...comment,body:"Owner update: ABC123 is exhausted. Muse invite screen confirms it reached its maximum of 3 redemptions and 3 friends redeemed it, so the report above is correct — please mark it as no longer available."};
+  const current={...item};
+  delete current.reportedRemaining;
+  delete current.usageReportedAt;
+  const pending=decide({comments:[report],catalog:[current],live:[current]});
+  assert.deepEqual(pending,{kind:"recover-comment",commentId:report.id});
+  const reviewed=planCommentProposal(issue,report,[current]).data[0];
+  assert.equal(decide({comments:[report],catalog:[reviewed],live:[current]}).kind,"pending-publication");
+  assert.equal(decide({comments:[report],catalog:[reviewed],live:[reviewed]}).kind,"complete");
+  assert.notEqual(decide({comments:[{...report,body:report.body.replace("3 friends","2 friends")}],catalog:[reviewed],live:[reviewed]}).kind,"complete");
+});
