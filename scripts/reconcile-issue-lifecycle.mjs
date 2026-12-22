@@ -10,6 +10,7 @@ import {REPO,issueCodes,isShareCodeIssue,reviewedFreeformInviteCode,originalIssu
 import {readCatalog} from "./catalog.mjs";
 import {inviteNeedsConfirmationReview,existingInviteForReview,planIssueChange,runIssueAutomation,meetsInviteChecklistPolicy} from "./issue-to-pr.mjs";
 import {planCommentProposal,proposeCommentDraft} from "./feedback-comment-to-pr.mjs";
+import {parseSelfReportedOwnerCount,eligibleSelfReportedOwnerIssue} from "./self-reported-owner-count.mjs";
 import {isRepeatedOwnerConfirmation} from "./owner-screen-confirmation.mjs";
 import {matchesPublishedQuota,sameQuota} from "./close-published-comment-counts.mjs";
 import {parseReviewableFeedback,readReviewedFeedback,addReviewedFeedback,ledgerPath} from "./feedback-ledger.mjs";
@@ -152,7 +153,8 @@ function safePlan(issue,catalog) {
 // as evidence of publication, and do not ignore ordinary maintainer feedback.
 function maintainerAcknowledgement(c) {
   return c.user?.id===11882322 && c.user?.login==="hoangsvit" &&
-    /^Maintainer reconciliation: the latest explicitly confirmed owner report\b[\s\S]*\bvia merged PR #\d+\.[\s\S]*\bClosing the resolved report;/i.test(c.body||"") &&
+    (/^Maintainer reconciliation: the latest explicitly confirmed owner report\b[\s\S]*\bvia merged PR #\d+\.[\s\S]*\bClosing the resolved report;/i.test(c.body||"") ||
+     /^\[([A-Z0-9]{6})\]\(https:\/\/muse\.eplus\.dev\/codes\/\1\/\) is live after #[1-9]\d*\. The public catalog and detail page now reflect your [A-Za-z]{3} \d{1,2} report of (?:0|[1-9]\d?) remaining invites\. This is a dated self-report\. Future updates can be posted here\.$/.test(c.body||"")) &&
     !/^\s*Result\s*:/im.test(c.body||"");
 }
 // Pure decision. All proposals and closure still require a fresh state check.
@@ -175,9 +177,9 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
       const target=reportTarget(issue,c,catalog);
       if(!target)continue;
       const item=catalog.find(x=>x.code===target);
-      if(humans.some(prior=>isRepeatedOwnerConfirmation(c,prior)&&matchesPublishedQuota(prior,item,{allowNarrative:true})))continue;
+      if(humans.some(prior=>isRepeatedOwnerConfirmation(c,prior)&&matchesPublishedQuota(prior,item,{allowNarrative:true,issue})))continue;
       const owner=!item.reporterOnly&&(Number.isSafeInteger(item.submittedById)?item.submittedById===c.user.id:item.submittedBy===c.user.login);
-      const count=owner&&ownerCountIntent(c.body);
+      const count=owner&&(ownerCountIntent(c.body)||Boolean(parseSelfReportedOwnerCount(c,target)&&eligibleSelfReportedOwnerIssue(issue,item,c)));
       if(count && seenOwner.has(target))continue;
       const planned=planCommentProposal(issue,c,catalog);
       const report=parseReviewableFeedback(issue,c,catalog);
@@ -190,7 +192,7 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
         if(!matchingLive(item,live.find(x=>x.code===target)))pendingPublication=true;
         continue;
       }
-      if(matchesPublishedQuota(c,item,{allowNarrative:true})){
+      if(matchesPublishedQuota(c,item,{allowNarrative:true,issue})){
         if(count)seenOwner.add(target);
         if(!matchingLive(item,live.find(x=>x.code===target)))pendingPublication=true;
         continue;
@@ -266,8 +268,8 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
 function guidance(reason) {
   if(reason==="issue-format")return "Please edit your original Issue using the official Share Code / Count update / Code feedback form: https://github.com/"+REPO+"/issues/new/choose . Complete the required source and consent fields yourself; do not create duplicate submissions.";
   return "Please edit your original comment (or post a corrected report) using this format:\n\n"+
-    "~~~text\nCode: YOUR_CODE\nUpdate type: Owner count\nRemaining invites: NUMBER\nOwner confirmation: I confirm these figures came from my own Muse invite screen.\n~~~\n\n"+
-    "Only confirm a count if you are the owner and checked your own Muse screen. For a redemption experience use:\n\n"+
+    "~~~text\nCode: YOUR_CODE\nUpdate type: Owner count\nRemaining invites: NUMBER\n~~~\n\n"+
+    "Report only actual figures for your own GitHub-listed code, not guesses. Muse-screen confirmation is optional for the original numeric GitHub owner. For a redemption experience use:\n\n"+
     "~~~text\nCode: YOUR_CODE\nResult: Muse accepted my code\n~~~\n\n"+
     "Or use Result: Muse rejected or could not redeem my code. Unrelated invite promotions are not feedback.";
 }

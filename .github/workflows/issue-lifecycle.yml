@@ -22,6 +22,7 @@ on:
       - 'scripts/lifecycle-api-capacity.mjs'
       - 'scripts/reopen-code-feedback.mjs'
       - 'scripts/confirmed-owner-prose.mjs'
+      - 'scripts/self-reported-owner-count.mjs'
       - 'scripts/feedback-comment-to-pr.mjs'
       - 'scripts/close-published-comment-counts.mjs'
       - '.github/workflows/issue-lifecycle.yml'

@@ -404,7 +404,10 @@ test("owner-count comment validates only a remaining value; legacy three-field c
     assert.equal(result.error,undefined);
     assert.match(result.text,new RegExp("Remaining invites: "+count));
     assert.doesNotMatch(result.text,/^Used invites:|^Total invites:|\[(?:optional|enter actual)/m);
-    assert.match(result.text,/Owner confirmation: I confirm these figures/);
+    assert.doesNotMatch(result.text,/Owner confirmation:/);
+    const confirmed=features.prepareOwnerCountComment(features.ownerCountComment("DPNIHH",String(count)),true).text;
+    assert.match(confirmed,/Owner confirmation: I confirm these figures/);
+    assert.doesNotMatch(features.prepareOwnerCountComment(confirmed,false).text,/Owner confirmation:/);
   }
   for(const count of [-1,31,99,1000]){
     const invalid=features.prepareOwnerCountComment(

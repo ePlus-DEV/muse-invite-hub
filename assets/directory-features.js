@@ -176,8 +176,7 @@
     if (!Object.hasOwn(FEEDBACK_CHOICES, outcome)) throw Error("Invalid feedback option");
     if (outcome === "count") {
       return "Code: " + code + "\nUpdate type: Owner count" +
-        "\nRemaining invites: [enter actual number or leave blank]" +
-        "\nOwner confirmation: [confirm this report below]";
+        "\nRemaining invites: [enter actual number or leave blank]";
     }
     return "Code: " + code + "\nResult: " + FEEDBACK_CHOICES[outcome] +
       "\nWhen I tried: [add date]\nDetails: [add non-sensitive context]";
@@ -201,7 +200,7 @@
 
   // Validate the owner report before copying. A template with only placeholder
   // values is not a quota report and must not be mistaken for a submission.
-  function prepareOwnerCountComment(text) {
+  function prepareOwnerCountComment(text, confirmScreen = false) {
     const fields = {
       "Remaining invites": null,
       "Total invites": null,
@@ -239,11 +238,15 @@
         (remaining !== null && total !== null && used !== null && remaining !== total - used)) {
       return {error: "The counts must be consistent: remaining = total − used."};
     }
-    return {
-      text: text.replace(/\[enter actual number or leave blank\]|\[optional\]/g, "")
-        .replace(/Owner confirmation:.*$/m,
-          "Owner confirmation: I confirm these figures came from my own Muse invite screen.")
-    };
+    let prepared = text.replace(/\[enter actual number or leave blank\]|\[optional\]/g, "")
+      .replace(/^Owner confirmation: \[confirm this report below\]\s*$/m, "").trim();
+    if (!confirmScreen) {
+      prepared = prepared.replace(/^Owner confirmation: I confirm these figures came from my own Muse invite screen\.\s*$/m, "").trim();
+    }
+    if (confirmScreen && !/^Owner confirmation:/m.test(prepared)) {
+      prepared += "\nOwner confirmation: I confirm these figures came from my own Muse invite screen.";
+    }
+    return {text: prepared};
   }
 
   // The form generates the canonical text; visitors never need to edit code or
@@ -315,7 +318,7 @@
     const ownerCheckbox = document.createElement("input");
     ownerCheckbox.type = "checkbox";
     ownerConfirm.append(ownerCheckbox,
-      document.createTextNode(" I confirm these figures come from my own Muse invite screen."));
+      document.createTextNode(" I confirm these figures come from my own Muse invite screen (optional)."));
     ownerConfirm.hidden = true;
     let activeOutcome = "other";
     let activeCode = "";
@@ -357,13 +360,8 @@
           remainingInput.focus();
           return;
         }
-        if (!ownerCheckbox.checked) {
-          feedbackStatus.textContent = "Check the confirmation box before copying your report.";
-          ownerCheckbox.focus();
-          return;
-        }
         // Edited preview is allowed, but must still be a valid owner-count report.
-        const prepared = prepareOwnerCountComment(text);
+        const prepared = prepareOwnerCountComment(text, ownerCheckbox.checked);
         if (prepared.error) {
           feedbackStatus.textContent = prepared.error;
           commentEditor.open = true;

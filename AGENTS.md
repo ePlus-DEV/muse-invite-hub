@@ -4,6 +4,8 @@ Static website: HTML, CSS, JavaScript, JSON and GitHub Actions. The local HTTP s
 
 ## Rules
 
+- **Current canonical GitHub owner count policy (supersedes older mandatory screen-confirmation/review-only language for this narrow path):** An actual dated remaining-count self-report from the original numeric GitHub account on its single canonical `GitHub (my own code)` Issue, without a social-source link or reporter-only attribution, is eligible for the independently revalidated bot PR/CI/auto-merge flow. Screen confirmation is optional; never synthesize it, infer quota or publish an unknown total/used count. Explicit consistent legacy totals/used values may be retained when actually stated. Strictly parse supported reports, reject conflicts, stale dates, invalid counts, different owners, missing/ambiguous source and social/Telegram attribution. Reported numbers are not live Muse verification. Keep other narratives/legacy count Issues on their existing review paths. The original Issue stays open until the exact reviewed data is live. The optional web checkbox must never generate a screen-confirmation statement unless the contributor selects it.
+
 - Never invent invite codes, redemptions, reward amounts, account eligibility or live validity.
 - The Muse redemption UI has six character slots: **all new codes must be exactly six ASCII letters or digits** (`^[A-Z0-9]{6}# AGENTS.md — Muse Invite Hub
 

@@ -1,6 +1,7 @@
 import { planIssueChange, meetsInviteChecklistPolicy, readIssueFields } from "./issue-to-pr.mjs";
 import { planCommentProposal } from "./feedback-comment-to-pr.mjs";
 import { changedRecord, changedRecords } from "./catalog.mjs";
+import {parseSelfReportedOwnerCount,eligibleSelfReportedOwnerIssue} from "./self-reported-owner-count.mjs";
 import { parsePublicSource } from "./source-platform.mjs";
 
 export function proposalSource(pr) {
@@ -19,9 +20,14 @@ export function verifyDataProposal({pr,issue,comment,catalog,files,fileContents,
       pr.head.repo.full_name !== repo || pr.state !== "open") return false;
   if (source.comment && (comment?.id !== source.comment ||
       comment.html_url !== "https://github.com/"+repo+"/issues/"+issue.number+"#issuecomment-"+source.comment ||
-      !/^Update type: Owner count\s*$/m.test(comment.body))) return false;
+      typeof comment.body !== "string")) return false;
   const plan = source.comment ? planCommentProposal(issue,comment,catalog) : planIssueChange(issue,catalog);
-  if (plan.outcome !== "proposal" || plan.branch !== pr.head.ref) return false;
+  if (plan.outcome !== "proposal" || plan.branch !== pr.head.ref ||
+      (source.comment && plan.action!=="update quota")) return false;
+  if(source.comment && !/^Update type: Owner count\s*$/m.test(comment.body)){
+    const original=catalog.find(row=>row.code===plan.code);
+    if(!parseSelfReportedOwnerCount(comment,plan.code) || !eligibleSelfReportedOwnerIssue(issue,original,comment))return false;
+  }
   const codes = plan.codes || [plan.code];
   const title = source.comment ? plan.code+" count from comment #"+source.comment :
     codes.join(", ")+" "+plan.kind+" (issue #"+issue.number+")";
