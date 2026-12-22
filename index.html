@@ -74,9 +74,10 @@
         <span class="art-star art-star-two"><i class="fa-solid fa-star"></i></span>
         <video class="art-mascot" autoplay muted loop playsinline preload="auto" poster="./assets/muse-mascot-poster.webp" width="320" height="320"></video>
         <script>
-          document.querySelector("video.art-mascot").src = Math.random() < 0.5
-            ? "./assets/muse-stretched.mp4"
-            : "./assets/muse-woking.mp4";
+          (() => {
+            const videos = ["./assets/muse-mascot.mp4", "./assets/muse-stretched.mp4", "./assets/muse-woking.mp4"];
+            document.querySelector("video.art-mascot").src = videos[Math.floor(Math.random() * videos.length)];
+          })();
         </script>
       </div>
     </section>
