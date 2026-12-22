@@ -678,6 +678,8 @@ test("CI completion wakes ready-first queue and bot sync avoids duplicate dispat
   assert.doesNotMatch(workflow,/workflow_id:"pages\.yml"/);
   assert.match(workflow,/uses: \.\/\.github\/workflows\/pages\.yml/);
   assert.ok(workflow.includes("startsWith(github.event.workflow_run.head_branch, 'auto/issue-')"));
+  assert.match(workflow, /startsWith\(github\.event\.workflow_run\.head_branch, 'auto\/issue-'\) \|\|\s*startsWith\(github\.event\.workflow_run\.head_branch, 'auto\/comment-'\)/,
+    "successful CI on a verified comment-count PR must wake the auto-merge gate");
   assert.match(workflow,/confirmed_merge: true/);
   assert.match(workflow,/requests >= 300/);
   assert.match(workflow,/botSynced = true/);
