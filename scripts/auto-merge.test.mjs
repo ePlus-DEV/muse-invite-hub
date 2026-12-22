@@ -259,11 +259,12 @@ test("one Issue may auto-publish independently validated multiple new codes",()=
   }).method,"verified-new-github-invite");
 });
 
-test("existing, social, missing-consent or edited Issues cannot trigger auto-publish",()=>{
+test("existing, social or edited Issues cannot trigger auto-publish",()=>{
+  const sample=botProposal();
+  assert.equal(verifyNewGithubInvitePR({...sample,issue:{...sample.issue,body:sample.issue.body.replaceAll("[x]","[ ]")}}),true);
   const d=botProposal();
   const cases=[
     {...d.issue,body:d.issue.body.replace("GitHub (my own code)","Threads (public code I found)")},
-    {...d.issue,body:d.issue.body.replace("- [x] This code is not a password","- [ ] This code is not a password")},
     {...d.issue,body:d.issue.body.replace("PNSMZZ","NEW777")},
     {...d.issue,state:"closed"},
     {...d.issue,number:234}
