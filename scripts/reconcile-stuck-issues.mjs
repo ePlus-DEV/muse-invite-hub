@@ -6,7 +6,7 @@
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { isShareCodeIssue, issueCodes } from "./code-issue-map.mjs";
-import { runIssueAutomation } from "./issue-to-pr.mjs";
+import { plainInviteCode, runIssueAutomation } from "./issue-to-pr.mjs";
 
 const REPO = "ePlus-DEV/muse-invite-hub";
 const MARKER = "<!-- muse-issue-draft-pr -->";
@@ -26,7 +26,7 @@ export function isQueueIssue(issue) {
   return /^\[(?:Invite|Count update|Code feedback)\]/.test(title) ||
     (title.startsWith("[Telegram submission]") &&
       String(issue.body || "").includes("muse-telegram-submission:")) ||
-    isShareCodeIssue(issue);
+    isShareCodeIssue(issue) || Boolean(plainInviteCode(issue));
 }
 
 export function stuckReason(issue, comments, now = Date.now(), wake = {}) {

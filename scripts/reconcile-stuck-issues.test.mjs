@@ -233,3 +233,57 @@ test("an edit hidden by a newer bot comment still re-enters FIFO (#4373)",()=>{
   assert.equal(stuckReason(inviteIssue(),[bot],NOW),"edited-invite-code");
   assert.equal(stuckReason(inviteIssue(),[{...bot,body:bot.body.replace("DEF456","ABC123")}],NOW),null);
 });
+
+import {plainDuplicate, resolveListedInvite} from "./issue-to-pr.mjs";
+
+const plain=inviteIssue({title:"VZ8TE8",body:"Muse invite code VZ8TE8, free to redeem within 48h of signup.",comments:0});
+const row={code:"VZ8TE8",feedbackIssueNumber:123};
+
+test("plain promo enters FIFO only for review or duplicate lookup (#5136)",()=>{
+  assert.equal(stuckReason(plain,[],NOW),"never-processed");
+  assert.equal(plainDuplicate(plain,[],[]),null);
+  const share={...plain,title:"[Share] Muse invite VZ8TE8 — 48h redeem, 1B tokens for both",
+    body:"Muse invite code: **VZ8TE8**\n\nJoin: https://muse.ai/join"};
+  assert.equal(plainDuplicate(share,[row],[]).code,"VZ8TE8");
+  assert.equal(plainDuplicate({...share,body:share.body+"\nOnly 2 remaining"},[row],[]),null);
+  assert.equal(plainDuplicate(plain,[row],[]).canonicalIssueNumber,123);
+  assert.equal(plainDuplicate({...plain,title:"[Invite]",body:"### Invite code\n\nVZ8TE8"},[row],[]).outcome,"already-listed");
+  for(const patch of [{title:"ABC123"},{locked:true},{labels:[{name:"keep-open"}]},
+    {body:"VZ8TE8"},...[" ABC123"," 0 left"," remove it"," my own code"].map(t=>({body:plain.body+t}))]){
+    assert.equal(plainDuplicate({...plain,...patch},[row],[]),null);
+  }
+  for(const n of [null,900,901])assert.equal(plainDuplicate(plain,[{...row,feedbackIssueNumber:n}],[]),null);
+  assert.equal(plainDuplicate(plain,[row],[{head:{ref:"auto/issue-900-invite"}}]),null);
+});
+
+test("plain duplicate requires a confirmed root, no new discussion and unchanged issue",async t=>{
+  const plan=plainDuplicate(plain,[row],[]);
+  const writes=[];
+  let reopened=false,latest=plain;
+  const root={number:123,title:"[Invite] VZ8TE8",body:"### Invite code\n\nVZ8TE8"};
+  t.mock.method(globalThis,"fetch",async (url,init)=>{
+    const path=new URL(url).pathname;
+    if(init.method!=="GET" && init.method)writes.push(JSON.parse(init.body));
+    if(path.endsWith("/123"))return Response.json(root);
+    if(path.endsWith("/events"))return Response.json(reopened?[{event:"reopened"}]:[]);
+    if(path.endsWith("/comments"))return Response.json([{user:{login:"reader"},body:"0 left"}]);
+    if(path.endsWith("/900"))return Response.json(latest);
+    return new Response("",{status:404});
+  });
+  const run=(i=plain)=>resolveListedInvite(i,plan,"test");
+  const body=root.body;
+  root.body="### Invite code\n\nABC123";
+  assert.equal((await run()).outcome,"skipped");
+  root.body=body;
+  reopened=true;
+  assert.equal((await run()).outcome,"skipped");
+  reopened=false;
+  assert.equal((await run({...plain,comments:1})).outcome,"skipped");
+  latest={...plain,body:"Please remove"};
+  assert.equal((await run()).outcome,"skipped");
+  assert.deepEqual(writes,[]);
+  latest=plain;
+  assert.equal((await run()).outcome,"closed-duplicate");
+  assert.match(writes[0].body,/Issue #123/);
+  assert.deepEqual(writes[1],{state:"closed",state_reason:"duplicate"});
+});
