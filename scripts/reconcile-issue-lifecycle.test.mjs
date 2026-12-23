@@ -314,3 +314,19 @@ test("optional owner count closes only after exact reviewed live quota, carries 
   assert.equal(decide({...opts,live:[item]}).kind,"pending-publication");
   assert.equal(decide({...opts,live:[next]}).kind,"complete");
 });
+
+test("adding the existing invite code to a bare title preserves the reminder deadline (#4202)",()=>{
+  const bare={...issue,title:"[Invite]"};
+  const later=now+WAIT_DAYS*86400000;
+  for(const original of [bare,issue]){
+    const bot={user:{login:"github-actions[bot]"},created_at:date,
+      body:"<!-- muse-lifecycle-wait:v1:"+fingerprint(original,[comment])+" -->"};
+    const check=(current,report=comment)=>waitDecision(current,[report,bot],later).kind;
+    assert.equal(check(issue),"expire");
+    assert.equal(check(bare),"expire");
+    assert.equal(check({...issue,title:"[Invite] XYZ789"}),"remind");
+    assert.equal(check({...issue,body:issue.body+" updated"}),"remind");
+    assert.equal(check(issue,{...comment,body:"Corrected report"}),"remind");
+  }
+  assert.notEqual(fingerprint(bare,[comment]),fingerprint(issue,[comment]));
+});
