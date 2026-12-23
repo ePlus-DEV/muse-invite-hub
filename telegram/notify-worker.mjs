@@ -12,6 +12,7 @@ export function makeWorkerNotifyState(store) {
   }
   return {
     pageSize: 3,
+    maxProfilePages: 5,
     // Freeze the compact catalog across pages. Only the signed first page
     // reads Pages. Never finish a partial scan against a different catalog.
     async saveSnapshot(sha,keys) {

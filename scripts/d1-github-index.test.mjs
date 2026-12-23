@@ -107,3 +107,23 @@ test("an incomplete cached issue index forces a full scan and an incomplete resu
   }});
   assert.equal(result.length,2);
 });
+
+test("unchanged deltas reuse a generation only until the refresh or full audit", async()=>{
+  const h=harness(), calls=[];
+  const opts={kind:"issues",client:h.client,now:h.now,report:()=>{},project:projectIssue,
+    list:async(page,delta)=>{ calls.push(delta); return [row(1)]; }};
+  const head=()=>h.data.get("github-index:v1:issues:head");
+  await indexedHistory(opts);
+  const first=head();
+  h.advance(20*60_000);
+  await indexedHistory(opts);
+  assert.equal(head(),first);
+  h.advance(40*60_000);
+  await indexedHistory(opts);
+  assert.equal(JSON.parse(head()).since,h.now());
+  assert.equal(JSON.parse(head()).fullAt,base);
+  h.advance(FULL_AUDIT_MS-60*60_000);
+  await indexedHistory(opts);
+  assert.equal(JSON.parse(head()).fullAt,h.now());
+  assert.deepEqual(calls,[false,true,true,false]);
+});

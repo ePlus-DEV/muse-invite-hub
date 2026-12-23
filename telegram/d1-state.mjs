@@ -1,12 +1,17 @@
 /* D1 bot state with per-key expiry and lazy schema initialization. */
+// Across requests share only completed setup and sweep times per binding.
+// In-flight D1 promises belong to the request that started them.
+const initialized = new WeakSet();
+const lastSweep = new WeakMap();
+
 export function makeBotStateStore(db, now = () => Date.now()) {
   if (!db || typeof db.prepare !== "function") {
     throw Error("D1 database binding (BOT_DB) is required");
   }
   let schemaReady = null;
-  let cleanedUp = false;
 
   function ensureSchema() {
+    if (initialized.has(db)) return;
     if (!schemaReady) {
       schemaReady = (async () => {
         await db.prepare(
@@ -17,6 +22,7 @@ export function makeBotStateStore(db, now = () => Date.now()) {
           "CREATE INDEX IF NOT EXISTS bot_state_expires_at " +
           "ON bot_state (expires_at)"
         ).run();
+        initialized.add(db);
       })();
       // Do not cache a failed schema setup for the isolate's lifetime.
       schemaReady.catch(() => { schemaReady = null; });
@@ -24,18 +30,21 @@ export function makeBotStateStore(db, now = () => Date.now()) {
     return schemaReady;
   }
 
-  // Bounded, once-per-isolate sweep of expired rows. Expiry is also
-  // enforced on every read, so correctness never depends on this cleanup.
-  async function cleanupExpired() {
-    if (cleanedUp) return;
-    cleanedUp = true;
+  // Reads always enforce TTL. Storage pressure bypasses the throttle.
+  async function cleanupExpired(force = false) {
+    const time = now();
+    const last = lastSweep.get(db);
+    if (!force && last !== undefined && time >= last && time - last < 60_000) return;
+    lastSweep.set(db, time);
     try {
       await db.prepare(
         "DELETE FROM bot_state WHERE key IN (" +
         "SELECT key FROM bot_state WHERE expires_at IS NOT NULL " +
         "AND expires_at <= ? LIMIT 500)"
-      ).bind(now()).run();
-    } catch { /* Best effort; expired rows are invisible to reads. */ }
+      ).bind(time).run();
+    } catch {
+      if (lastSweep.get(db) === time) lastSweep.delete(db);
+    }
   }
 
   async function getFromD1(key) {
@@ -77,7 +86,8 @@ export function makeBotStateStore(db, now = () => Date.now()) {
     const write=()=>db.prepare(
       "INSERT INTO bot_state (key, value, expires_at) VALUES (?, ?, ?) " +
       "ON CONFLICT(key) DO UPDATE SET value = excluded.value, " +
-      "expires_at = excluded.expires_at"
+      "expires_at = excluded.expires_at " +
+      "WHERE bot_state.value IS NOT excluded.value OR bot_state.expires_at IS NOT excluded.expires_at"
     ).bind(key, String(value), expiresAt).run();
     try { await write(); }
     catch(error) {
@@ -93,7 +103,7 @@ export function makeBotStateStore(db, now = () => Date.now()) {
         } catch { /* preserve the write failure */ }
       }
       if(!large && !/SQLITE_FULL|exceeded maximum (?:db|database) size|account storage limit|database or disk is full|database (?:size|storage) limit|storage capacity/i.test(reason))throw error;
-      await cleanupExpired();
+      await cleanupExpired(true);
       for(const kind of ["issues","closed-prs"])await pruneHistory(kind);
       try { await write(); }
       catch(retry){

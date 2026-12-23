@@ -75,6 +75,12 @@ async function readSnapshot(client,kind,now,{allowExpiredAudit=false}={}) {
   return {head,rows,auditExpired:now-head.fullAt>=FULL_AUDIT_MS};
 }
 export async function writeSnapshot(client,kind,rows,since,fullAt) {
+  // Contributors have no upstream delta cursor. Check the complete durable
+  // snapshot, including its chunks, before reusing it. Repair missing chunks.
+  if(kind==="contributors"){
+    const prior=await readSnapshot(client,kind,since).catch(()=>null);
+    if(prior && JSON.stringify(prior.rows)===JSON.stringify(rows))return;
+  }
   const generation=randomUUID(),chunks=chunksFor(rows);
   for(let i=0;i<chunks.length;i++)
     await client(kind,{action:"put",generation,index:i,rows:chunks[i]});
@@ -113,7 +119,11 @@ export async function indexedHistory({kind,list,project,untilEmpty=false,complet
   const result=[...rows.values()].sort((a,b)=>a.number-b.number);
   if(!complete(result))throw Error("Incomplete GitHub history; refusing to cache or publish a partial catalog");
   const fullAt=full?started:snapshot.head.fullAt;
-  if(client)try{await writeSnapshot(client,kind,result,started,fullAt);}
+  // Keep the older watermark for unchanged deltas. The next scan safely
+  // overlaps it. Bound the extra GitHub work and always publish full audits.
+  const unchanged=!full && started-snapshot.head.since<60*60_000 &&
+    JSON.stringify(result)===JSON.stringify(snapshot.rows);
+  if(client && !unchanged)try{await writeSnapshot(client,kind,result,started,fullAt);}
     catch(error){report("D1 "+kind+" index write deferred: "+error.message);}
   onSnapshot?.({rows:result,since:started,fullAt,full});
   report("GitHub "+kind+" "+(full?"full audit":"incremental refresh")+": "+raw.length+" fetched; "+result.length+" indexed.");
