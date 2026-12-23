@@ -37,7 +37,7 @@ permissions:
   pages: write
   id-token: write
 
-# Never interrupt an active publish/acceptance pass. Hourly reconciliation
+# Never interrupt an active publish/acceptance pass. Scheduled reconciliation
 # recovers missing deployments and retries unfinished post-publication work.
 jobs:
   capacity:
@@ -50,7 +50,7 @@ jobs:
         (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.actor.login == 'hoangsvit')))
     runs-on: ubuntu-latest
     outputs:
-      ready: ${{ steps.quota.outputs.ready }}
+      ready: ${{ steps.quota.outputs.ready == 'true' && steps.freshness.outputs.needed != 'false' }}
     steps:
       - name: Check production API capacity
         id: quota
@@ -69,7 +69,7 @@ jobs:
             remaining="$header_rem"
           fi
           if [ "$remaining" -lt 200 ]; then
-            echo "::warning::Production deployment deferred: insufficient GitHub API capacity ($remaining remaining). Next hourly slot will retry."
+            echo "::warning::Production deployment deferred: insufficient GitHub API capacity ($remaining remaining). Next scheduled slot will retry."
             echo "### Deployment deferred: core API remaining $remaining" >> "$GITHUB_STEP_SUMMARY"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
@@ -87,6 +87,24 @@ jobs:
             fi
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Load trusted Pages probe
+        if: >-
+          steps.quota.outputs.ready == 'true' && !inputs.confirmed_merge &&
+          (github.event_name == 'schedule' || github.event_name == 'workflow_run')
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: scripts/pages-needed.mjs
+          sparse-checkout-cone-mode: false
+      - name: Check for pending Pages work
+        id: freshness
+        if: >-
+          steps.quota.outputs.ready == 'true' && !inputs.confirmed_merge &&
+          (github.event_name == 'schedule' || github.event_name == 'workflow_run')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/pages-needed.mjs
   deploy:
     # Only ready deployments compete. Checkout latest main after acquiring the lock.
     concurrency:
@@ -97,6 +115,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
+      sync_ok: ${{ steps.registry.outcome == 'success' && steps.previews.outcome == 'success' }}
       notification_status: ${{ steps.telegram_notify.outcome }}
       verified_sha: ${{ steps.live_verify.outputs.sha }}
       map_hash: ${{ steps.live_verify.outputs.map_hash }}
@@ -126,7 +145,9 @@ jobs:
           test -s assets/social-preview.png
           node -e 'const b = require("node:fs").readFileSync("assets/social-preview.png"); if(b.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" || b.readUInt32BE(16) !== 1200 || b.readUInt32BE(20) !== 630) { throw Error("Invalid OG image: expected PNG 1200x630"); } console.log("Static OG PNG verified: 1200x630");'
       - name: Validate production data and preview utilities (shared PR gate)
-        run: bash scripts/check-predeploy.sh
+        run: |
+          bash scripts/check-predeploy.sh
+          node --test scripts/pages-needed.test.mjs
       - name: Check optional Telegram bot before deployment
         run: |
           node --check telegram/bot.mjs
@@ -265,7 +286,17 @@ jobs:
       # The artifact upload API may confirm success before deploy-pages can list
       # the new artifact. Allow GitHub's artifact metadata to become available.
       - name: Allow Pages artifact metadata to settle
-        run: sleep 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: github-pages-${{ github.run_attempt }}
+        run: |
+          for delay in 1 2 3 6; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT" \
+                --jq '.artifacts[] | select(.expired == false) | .name' | grep -Fxq "$ARTIFACT"; then
+              exit 0
+            fi
+            sleep "$delay"
+          done
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
@@ -279,6 +310,7 @@ jobs:
           echo "map_hash=$(sha256sum _site/data/code-issues.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Sync verified production invite registry
+        id: registry
         if: steps.live_verify.outcome == 'success'
         continue-on-error: true
         env:
@@ -286,6 +318,7 @@ jobs:
           TELEGRAM_NOTIFY_SECRET: ${{ secrets.TELEGRAM_NOTIFY_SECRET }}
         run: node scripts/sync-invite-registry.mjs
       - name: Post preview links only after live asset checks
+        id: previews
         continue-on-error: true # preview reporting must not block accepted production issues
         env:
           GH_TOKEN: ${{ github.token }}
@@ -356,6 +389,7 @@ jobs:
           node-version: "24"
           package-manager-cache: false
       - name: Check verified deployment and recheck remaining open Issues
+        id: recheck
         env:
           GH_TOKEN: ${{ github.token }}
           TELEGRAM_NOTIFY_URL: ${{ vars.TELEGRAM_NOTIFY_URL }}
@@ -372,3 +406,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run issue-lifecycle.yml --repo "$GITHUB_REPOSITORY" --ref main -f dry_run=false -f closure_only=true
+      - name: Confirm Pages follow-up completed
+        if: >-
+          success() && steps.recheck.outputs.settled == 'true' && needs.deploy.result == 'success' &&
+          needs.deploy.outputs.notification_status == 'success' &&
+          needs.deploy.outputs.sync_ok == 'true'
+        run: echo "Pages follow-up completed"

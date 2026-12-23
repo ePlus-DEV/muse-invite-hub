@@ -201,6 +201,7 @@ function readMergeFile(mergeSha, path) {
   return git(["show", mergeSha + ":" + path], { binary: true });
 }
 const state = {
+  run_id: process.env.GITHUB_RUN_ID,
   production_head: git(["rev-parse", "HEAD"]).trim(),
   built_at: new Date().toISOString(),
   origin: ORIGIN,

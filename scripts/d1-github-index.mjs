@@ -65,10 +65,14 @@ async function readSnapshot(client,kind,now,{allowExpiredAudit=false}={}) {
      !Number.isSafeInteger(head.since)||!Number.isSafeInteger(head.fullAt)||head.fullAt>head.since||
      head.fullAt<=0||head.since>now||(!allowExpiredAudit&&now-head.fullAt>=FULL_AUDIT_MS))return null;
   const rows=[];
-  for(let i=0;i<head.count;i++){
-    const result=await client(kind,{action:"chunk",generation:head.generation,index:i});
-    if(!Array.isArray(result.rows))throw Error("Invalid D1 history chunk");
-    rows.push(...result.rows);
+  // Bound concurrent reads and preserve chunk order. Writes stay serialized.
+  for(let offset=0;offset<head.count;offset+=4){
+    const batch=await Promise.all(Array.from({length:Math.min(4,head.count-offset)},(_,i)=>
+      client(kind,{action:"chunk",generation:head.generation,index:offset+i})));
+    for(const result of batch){
+      if(!Array.isArray(result.rows))throw Error("Invalid D1 history chunk");
+      rows.push(...result.rows);
+    }
   }
   if(rows.some(x=>!validNumber(x?.number))||new Set(rows.map(x=>x.number)).size!==rows.length)
     throw Error("Invalid D1 history snapshot");

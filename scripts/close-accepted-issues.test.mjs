@@ -550,7 +550,9 @@ test("a closed Issue drops out during the wait and unresolved feedback stays ope
 
 test("a persistent live failure stops after two passes without commenting",async()=>{
   const f=recheckFixture();
-  await reconcilePublished(f.args);
+  let deferred = false;
+  await reconcilePublished({...f.args,onDeferred:()=>{deferred=true;}});
+  assert.equal(deferred,true);
   assert.deepEqual(f.waits,[60000]);
   assert.equal(f.m.events.filter(x=>x==="GET issues/90").length,2);
   assert.ok(!f.m.events.some(x=>/^(POST|PATCH)/.test(x)));

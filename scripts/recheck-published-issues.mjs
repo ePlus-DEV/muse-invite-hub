@@ -28,7 +28,7 @@ export async function liveMapping(hash, request = fetch) {
 export async function reconcilePublished({
   api, snapshot, containsMerge, token, deployedSha, catalog, request = fetch,
   sleep = wait, report = console.log, indexClient = null,
-  readPullFiles = null, readCommittedFile = null, coldTelegramLimit = 40
+  readPullFiles = null, readCommittedFile = null, coldTelegramLimit = 40, onDeferred = () => {}
 }) {
   let open = await listOpenIssueNumbers(api);
   if (!open.size) return report("No open Issues to reconcile.");
@@ -98,7 +98,7 @@ export async function reconcilePublished({
           const candidate=classify(pr);
           if(candidate&&JSON.stringify(candidate)===JSON.stringify(row.candidate))
             verified.push({pr,candidate});
-          else report("Deferred changed PR #"+row.pr.number+"; refresh index before closure.");
+          else { onDeferred(); report("Deferred changed PR #"+row.pr.number+"; refresh index before closure."); }
         }
         if(!verified.length)continue;
         const result = await run({
@@ -138,6 +138,7 @@ export async function reconcilePublished({
       }
     }
     if (failures.length) throw failures[0];
+    if (pending.size && pass === 2) onDeferred();
     if (!pending.size || pass === 2) return;
     const remaining = await listOpenIssueNumbers(api);
     targets = new Set([...pending].filter(n=>remaining.has(n)));
@@ -150,7 +151,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const { GH_TOKEN:token, DEPLOYED_SHA:deployedSha, DEPLOYED_MAP_HASH:hash,
     DEPLOYED_ANCESTRY_FILE:path, GITHUB_REPOSITORY, GITHUB_STEP_SUMMARY } = process.env;
   if (!token || GITHUB_REPOSITORY !== repo) throw Error("Expected trusted repository and job token");
+  let deferred = false;
   await reconcilePublished({
+    onDeferred:()=>{deferred=true;},
     api:githubApi(fetch,token), token, deployedSha, catalog:readCatalog(),
     indexClient:makeIndexClient({endpoint:process.env.TELEGRAM_NOTIFY_URL,secret:process.env.TELEGRAM_NOTIFY_SECRET}),
     containsMerge:loadDeployedAncestry(path,deployedSha), snapshot:()=>liveMapping(hash),
@@ -161,4 +164,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       if (GITHUB_STEP_SUMMARY) appendFileSync(GITHUB_STEP_SUMMARY,"- " + line + "\n");
     }
   });
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "settled="+!deferred+"\n");
 }
