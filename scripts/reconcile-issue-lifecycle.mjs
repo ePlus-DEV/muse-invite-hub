@@ -8,7 +8,7 @@ import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {REPO,issueCodes,isShareCodeIssue,reviewedFreeformInviteCode,originalIssueNumber,withCanonicalIssueRefs} from "./code-issue-map.mjs";
 import {readCatalog} from "./catalog.mjs";
-import {inviteNeedsConfirmationReview,existingInviteForReview,planIssueChange,runIssueAutomation,meetsInviteChecklistPolicy} from "./issue-to-pr.mjs";
+import {readIssueFields,inviteNeedsConfirmationReview,existingInviteForReview,planIssueChange,runIssueAutomation,meetsInviteChecklistPolicy} from "./issue-to-pr.mjs";
 import {planCommentProposal,proposeCommentDraft} from "./feedback-comment-to-pr.mjs";
 import {parseSelfReportedOwnerCount,eligibleSelfReportedOwnerIssue} from "./self-reported-owner-count.mjs";
 import {isRepeatedOwnerConfirmation} from "./owner-screen-confirmation.mjs";
@@ -42,7 +42,14 @@ export function relevantPR(issue,pr) {
   return ref.startsWith("auto/") && codes.some(code=>String(pr.title||"").includes("review "+code+" "));
 }
 export function waitDecision(issue,comments,now) {
-  const key=fingerprint(issue,comments);
+  // Adding the form's existing code to a bare [Invite] title is cosmetic.
+  // Accept either historical marker, but keep the full title for write guards.
+  const codes=issueCodes(issue);
+  const titles=["[Invite]","[Invite] "+codes[0]];
+  const equivalent=codes.length===1 && titles.includes(issue.title) &&
+    readIssueFields(issue.body||"")["Invite code"]===codes[0];
+  const variants=equivalent?titles.map(title=>({...issue,title})):[issue];
+  const key=fingerprint(variants[0],comments);
   const baseline=completionBaseline(comments);
   const notice=sorted(comments.filter(c=>BOT.has(c.user?.login)&&time(c)>baseline&&
     /^<!-- muse-lifecycle-wait:v1:[a-f0-9]{24} -->/.test(c.body||""))).at(-1);
@@ -53,7 +60,7 @@ export function waitDecision(issue,comments,now) {
   const beforeNotes=comments.filter(c=>!(time(c)>time(notice)&&
     ["OWNER","MEMBER","COLLABORATOR"].includes(c.author_association)&&
     c.user?.login!==issue.user?.login&&!hasFeedbackIntent(c.body)));
-  if(!matches(key)&&!matches(fingerprint(issue,beforeNotes)))return {kind:"remind",key,notice};
+  if(!variants.some(v=>matches(fingerprint(v,comments))||matches(fingerprint(v,beforeNotes))))return {kind:"remind",key,notice};
   return {kind:now-time(notice)>=WAIT_DAYS*DAY?"expire":"waiting",key};
 }
 function completionBaseline(comments) {
