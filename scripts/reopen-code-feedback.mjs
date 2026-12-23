@@ -82,10 +82,11 @@ export function isNonActionableFeedback(body) {
   // not a structured quota update. Keep it on the existing thread but do not
   // reopen a published Issue or elevate the number to catalog data. Deliberate
   // reports using the supported owner forms are handled below as before.
-  if(/^Update:\\s*\\d+\\s+(?:uses?|invites?|slots?|spots?)\\s+left\\b/i.test(text) &&
-    /\\b(?:redeem|join(?:ing)?|bonus|reward(?:ed)?|free|never pay)\\b/i.test(text) &&
-    /\\b(?:muse\\.ai\\/join|48\\s*h(?:ours?)?|tokens?)\\b/i.test(text) &&
-    !/^(?:\\s*(?:Code|Update type|Remaining invites|Total invites|Used invites|Owner confirmation)\\s*:)/im.test(text))return true;
+  if(/^Update:\s*\d+\s+(?:uses?|invites?|slots?|spots?)\s+left\b/i.test(text) &&
+    /\b(?:redeem|join(?:ing)?|bonus|reward(?:ed)?|free|never pay)\b/i.test(text) &&
+    /\b(?:muse\.ai\/join|48\s*h(?:ours?)?|tokens?)\b/i.test(text) &&
+    !/\b(?:tried|failed|rejected|expired|invalid|exhausted|not work|could not|cannot|fully redeemed)\b/i.test(text) &&
+    !/^(?:\s*(?:Code|Update type|Remaining invites|Total invites|Used invites|Owner confirmation)\s*:)/im.test(text))return true;
 
   if(!text)return false;
   // Preserve any actual count, result, ownership confirmation, or report of
