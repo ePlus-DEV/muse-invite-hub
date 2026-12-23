@@ -50,12 +50,12 @@ export function makeWorkerNotifyState(store) {
     },
     async setBaseline(codes){await store.put("notify:baseline",JSON.stringify(codes));},
     async listProfiles(cursor,limit){
-      const page=await store.list({prefix:"profile:",limit,cursor});
+      const page=await store.list({prefix:"profile:",limit,cursor,includeValues:true});
       const profiles=[];
       for(const item of page.keys) {
         const id=item.name.slice("profile:".length);
         if(!/^[1-9]\d{0,17}$/.test(id)||!Number.isSafeInteger(Number(id)))continue;
-        const raw=await store.get(item.name);
+        const raw=item.value ?? await store.get(item.name);
         if(!raw)continue;
         profiles.push({chatId:Number(id),profile:JSON.parse(raw)});
       }

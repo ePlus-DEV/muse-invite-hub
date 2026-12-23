@@ -283,3 +283,32 @@ test("publishHistory single generation retires predecessor chunks",async()=>{
   assert.equal(await store.get(root+g2+":0"),"c");
   assert.equal(await store.get(root+"head"),h2);
 });
+
+test("notification pages seek after the cursor and read values in one query", async () => {
+  const db = fakeD1();
+  const store = makeBotStateStore(db);
+  for (let id = 100; id < 112; id++) await store.put("profile:"+id, JSON.stringify({id}));
+  const prepare = db.prepare;
+  const reads = [];
+  db.prepare = sql => {
+    if (/^SELECT/i.test(sql)) reads.push(sql);
+    return prepare(sql);
+  };
+  const state = makeWorkerNotifyState(store);
+  let cursor = null;
+  const ids = [];
+  do {
+    const page = await state.listProfiles(cursor, state.pageSize);
+    for (const {chatId, profile} of page.profiles) {
+      assert.equal(profile.id, chatId);
+      ids.push(chatId);
+    }
+    cursor = page.cursor;
+  } while (cursor);
+  assert.deepEqual(ids, Array.from({length:12}, (_,i) => 100+i));
+  assert.equal(reads.length, 4);
+  for (const sql of reads.slice(1)) {
+    assert.match(sql, /WHERE key > /);
+    assert.doesNotMatch(sql, /key >= /);
+  }
+});
