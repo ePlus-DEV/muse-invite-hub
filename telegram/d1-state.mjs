@@ -195,11 +195,17 @@ export function makeBotStateStore(db, now = () => Date.now()) {
       // of scanning from the start of the prefix on every page.
       const resume = Boolean(cursor) && cursor.startsWith(prefix);
       const columns = includeValues ? "key, value" : "key";
-      const lower = resume || !prefix ? "key > ?" : "key >= ?";
+      let lower = resume || !prefix ? "key > ?" : "key >= ?";
+      // Let SQLite compare out-of-prefix cursors using its key collation.
+      const bounds = [resume ? cursor : prefix];
+      if (cursor && !resume) {
+        lower += " AND key > ?";
+        bounds.push(cursor);
+      }
       const rows = await db.prepare(
         `SELECT ${columns} FROM bot_state WHERE ${lower} AND key < ? AND substr(key, 1, length(?)) = ? ` +
         "AND (expires_at IS NULL OR expires_at > ?) ORDER BY key LIMIT ?"
-      ).bind(resume ? cursor : prefix, prefix + String.fromCodePoint(0x10ffff), prefix, prefix,
+      ).bind(...bounds, prefix + String.fromCodePoint(0x10ffff), prefix, prefix,
         now(), limit + 1).all();
       const pageNames = rows.results.slice(0, limit).map(row => row.key);
       const complete = rows.results.length <= limit;
