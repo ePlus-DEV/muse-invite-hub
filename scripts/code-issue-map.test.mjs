@@ -163,13 +163,14 @@ test("reopen only genuine user feedback on the canonical code issue",()=>{
 
 test("issue #5031 promotional count pitch does not reopen a published contribution",()=>{
   const root={number:5031,title:"[Invite] T6QQUZ",state:"closed",
-    body:"### Invite code\\n\\nT6QQUZ\\n\\n### Code source\\n\\nGitHub (my own code)"};
+    body:"### Invite code\n\nT6QQUZ\n\n### Code source\n\nGitHub (my own code)"};
   const record={id:"community-issue-5031",code:"T6QQUZ",feedbackIssueNumber:5031};
   const human={...regularComment,user:{login:"hy781655643-prog",id:372390711,type:"User"}};
   const promotion="Update: 17 uses left as of Dec 23. Code T6QQUZ, redeem in Settings within 48h of joining at muse.ai/join, both sides get 1B tokens. My own code, I get rewarded too. Free, never pay for a code. Please comment after redeeming.";
   assert.equal(shouldReopen(root,{...human,body:promotion},[record]),false);
-  assert.equal(shouldReopen(root,{...human,body:"Code: T6QQUZ\\nUpdate type: Owner count\\nRemaining invites: 17"},[record]),true);
-  assert.equal(shouldReopen(root,{...human,body:"Owner count update — T6QQUZ\\nI am the owner of this invite code\\nRemaining invites: 17"},[record]),true);
+  assert.equal(shouldReopen(root,{...human,body:promotion+" I tried it and it failed."},[record]),true);
+  assert.equal(shouldReopen(root,{...human,body:"Code: T6QQUZ\nUpdate type: Owner count\nRemaining invites: 17"},[record]),true);
+  assert.equal(shouldReopen(root,{...human,body:"Owner count update — T6QQUZ\nI am the owner of this invite code\nRemaining invites: 17"},[record]),true);
   assert.equal(shouldReopen(root,{...human,body:"I tried the code T6QQUZ and it failed"},[record]),true);
 });
 
