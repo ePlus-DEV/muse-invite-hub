@@ -88,3 +88,8 @@ export function triageDecision(issue) {
     )
   };
 }
+
+// Cover two six-hour schedules so late runs can catch missed Issue events.
+export function triageCutoff(now = Date.now()) {
+  return now - 12 * 60 * 60 * 1000;
+}
