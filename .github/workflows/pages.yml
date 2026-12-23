@@ -7,7 +7,7 @@ name: Deploy website to GitHub Pages
 # Scheduled batches recover blocked merge queues; manual dispatch remains available.
 on:
   schedule:
-    - cron: "30 * * * *"
+    - cron: "10,30,50 * * * *"
   workflow_call:
     inputs:
       confirmed_merge:
