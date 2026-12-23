@@ -189,19 +189,28 @@ export function makeBotStateStore(db, now = () => Date.now()) {
     },
 
     // Keyset pagination keeps each subscriber batch bounded.
-    async list({ prefix = "", limit = 1000, cursor = null } = {}) {
+    async list({ prefix = "", limit = 1000, cursor = null, includeValues = false } = {}) {
       await ensureSchema();
-      // substr comparison, not LIKE: SQLite LIKE is case-insensitive for
-      // ASCII and would treat %/_ in the prefix as wildcards.
+      // Use a single lower bound so SQLite seeks past the cursor instead
+      // of scanning from the start of the prefix on every page.
+      const resume = Boolean(cursor) && cursor.startsWith(prefix);
+      const columns = includeValues ? "key, value" : "key";
+      let lower = resume || !prefix ? "key > ?" : "key >= ?";
+      // Let SQLite compare out-of-prefix cursors using its key collation.
+      const bounds = [resume ? cursor : prefix];
+      if (cursor && !resume) {
+        lower += " AND key > ?";
+        bounds.push(cursor);
+      }
       const rows = await db.prepare(
-        "SELECT key FROM bot_state WHERE key >= ? AND key < ? AND substr(key, 1, length(?)) = ? " +
-        "AND (expires_at IS NULL OR expires_at > ?) AND key > ? ORDER BY key LIMIT ?"
-      ).bind(prefix, prefix + String.fromCodePoint(0x10ffff), prefix, prefix,
-        now(), cursor ?? "", limit + 1).all();
+        `SELECT ${columns} FROM bot_state WHERE ${lower} AND key < ? AND substr(key, 1, length(?)) = ? ` +
+        "AND (expires_at IS NULL OR expires_at > ?) ORDER BY key LIMIT ?"
+      ).bind(...bounds, prefix + String.fromCodePoint(0x10ffff), prefix, prefix,
+        now(), limit + 1).all();
       const pageNames = rows.results.slice(0, limit).map(row => row.key);
       const complete = rows.results.length <= limit;
       return {
-        keys: pageNames.map(name => ({ name })),
+        keys: pageNames.map((name, i) => includeValues ? { name, value: rows.results[i].value } : { name }),
         list_complete: complete,
         cursor: complete ? null : pageNames.at(-1)
       };
