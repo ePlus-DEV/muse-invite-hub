@@ -18,6 +18,26 @@ function harness(){
   const client=makeIndexClient({endpoint:"https://worker.example/telegram/notify",secret,request,now:()=>time});
   return {client,data,now:()=>time,advance:ms=>{time+=ms;}};
 }
+test("read at most four history chunks concurrently and recover on missing data",async()=>{
+  let active=0,peak=0,missing=false;
+  const client=async(kind,p)=>{
+    if(p.action==="head")return {head:{generation:"a".repeat(36),count:9,since:base,fullAt:base}};
+    if(p.action!=="chunk")return {};
+    active++;
+    peak=Math.max(peak,active);
+    await new Promise(resolve=>setImmediate(resolve));
+    active--;
+    if(missing && p.index===8)throw Error("missing");
+    return {rows:[{number:p.index+1}]};
+  };
+  const opts={client,kind:"issues",now:()=>base,report:()=>{},project:x=>x,
+    list:async(page,delta)=>delta?[]:[{number:99}]};
+  assert.deepEqual((await indexedHistory(opts)).map(x=>x.number),[1,2,3,4,5,6,7,8,9]);
+  assert.equal(peak,4);
+  missing=true;
+  assert.deepEqual(await indexedHistory(opts),[{number:99}]);
+});
+
 test("D1 snapshot survives workflow runs; only fresh delta queried before full audit",async()=>{
   const h=harness(),calls=[];
   let rows=[row(1),row(2)];
