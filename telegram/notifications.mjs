@@ -177,12 +177,22 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
   }
   // Keep each Worker request short: Telegram API/D1 latency can trigger 503
   // when a single request attempts too many subscribers.
-  const {profiles,cursor}=await state.listProfiles(event.cursor,state.pageSize ?? 5);
+  // Skip empty pages in one request without increasing the send budget.
+  // Stop at the first matching page so retries replay exactly that page range.
+  let cursor=event.cursor;
+  const recipients=[];
+  for(let i=0;i<(state.maxProfilePages ?? 1);i++){
+    const page=await state.listProfiles(cursor,state.pageSize ?? 5);
+    for(const {chatId,profile} of page.profiles){
+      const info=notice(profile,newCodes);
+      if(info)recipients.push({chatId,profile,info});
+    }
+    cursor=page.cursor;
+    if(recipients.length || !cursor)break;
+  }
   if(cursor && !event.cursor && state.saveSnapshot)await state.saveSnapshot(event.sha,current);
   let sent=0;
-  for(const {chatId,profile} of profiles) {
-    const info=notice(profile,newCodes);
-    if(!info)continue;
+  for(const {chatId,profile,info} of recipients) {
     const lease=await state.acquireDelivery?.(chatId);
     try{
       const due=state.pendingCodes ? await state.pendingCodes(chatId,info.codes,lease) : [];

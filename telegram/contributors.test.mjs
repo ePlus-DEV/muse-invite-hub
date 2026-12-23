@@ -28,6 +28,8 @@ test("signed D1 contributor snapshots are durable and incomplete replacements le
   await writeSnapshot(client,kind,[row],time,time);
   const {head} = await client(kind,{action:"head"});
   time += 7200000;
+  await writeSnapshot(client,kind,[row],time,time);
+  assert.deepEqual((await client(kind,{action:"head"})).head,head);
   assert.deepEqual((await client(kind,{action:"chunk",generation:head.generation,index:0})).rows,[row]);
   await assert.rejects(client(kind,{action:"commit",generation:crypto.randomUUID(),count:1,since:time,fullAt:time}));
   assert.deepEqual((await client(kind,{action:"head"})).head,head);
@@ -35,5 +37,11 @@ test("signed D1 contributor snapshots are durable and incomplete replacements le
   await writeSnapshot(client,kind,[{...row,issues:3}],time,time);
   await assert.rejects(client(kind,{action:"chunk",generation:head.generation,index:0}),/404/);
   assert.equal(sql.prepare("SELECT count(*) n FROM bot_state").get().n,2);
+  const latest = (await client(kind,{action:"head"})).head;
+  sql.prepare("DELETE FROM bot_state WHERE key=?").run("github-index:v1:contributors:"+latest.generation+":0");
+  await writeSnapshot(client,kind,[{...row,issues:3}],time,time);
+  const repaired = (await client(kind,{action:"head"})).head;
+  assert.notEqual(repaired.generation,latest.generation);
+  assert.deepEqual((await client(kind,{action:"chunk",generation:repaired.generation,index:0})).rows,[{...row,issues:3}]);
   sql.close();
 });

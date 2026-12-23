@@ -325,3 +325,60 @@ test("list respects cursors before and after the requested prefix", async () => 
     keys: [], list_complete: true, cursor: null
   });
 });
+
+test("shared D1 setup retries failure, throttles sweeps and preserves TTL changes", async () => {
+  const db = fakeD1();
+  let time = 1000;
+  const open = () => makeBotStateStore(db, () => time);
+  const prepare = db.prepare;
+  let creates = 0, sweeps = 0;
+  db.prepare = sql => {
+    if (sql.startsWith("CREATE") && ++creates === 1) throw Error("setup failed");
+    if (sql.startsWith("DELETE")) sweeps++;
+    return prepare(sql);
+  };
+  await assert.rejects(open().get("k"), /setup failed/);
+  await open().put("k", "x", {expirationTtl: 2});
+  await open().put("k", "x", {expirationTtl: 2});
+  assert.equal((await prepare("SELECT changes() AS n").first()).n, 0);
+  time += 1000;
+  await open().put("k", "x", {expirationTtl: 2});
+  time += 1000;
+  assert.equal(await open().get("k"), "x");
+  time += 1000;
+  assert.equal(await open().get("k"), null);
+  assert.equal(creates, 3);
+  assert.equal(sweeps, 1);
+  time += 60000;
+  await open().put("other", "x");
+  assert.equal(sweeps, 2);
+  assert.equal(await prepare("SELECT key FROM bot_state WHERE key='k'").first(), null);
+  assert.equal(await makeBotStateStore(fakeD1()).get("other"), null);
+});
+
+test("sparse pages retain signed snapshot, delivery cap and retry deduplication", async () => {
+  const db = fakeD1(), store = makeBotStateStore(db);
+  for (let id=100; id<122; id++)
+    await store.put("profile:"+id, JSON.stringify({subscribed:id>=118}));
+  await store.put("notify:baseline", '["U:AAA111"]');
+  const sent = [];
+  const run = cursor => publishNotifications({
+    event:{sha:"a".repeat(40),cursor},
+    state:makeWorkerNotifyState(makeBotStateStore(db)),
+    catalog:async () => {
+      assert.ok(!cursor);
+      return [{code:"AAA111"},{code:"BBB222"}];
+    },
+    send:async id => { sent.push(id); return {message_id:1}; }
+  });
+  const first = await run(null);
+  assert.equal(first.nextCursor, "profile:114");
+  assert.equal(first.sent, 0);
+  const second = await run(first.nextCursor);
+  assert.equal(second.sent, 3);
+  assert.equal(second.nextCursor, "profile:120");
+  assert.equal((await run(first.nextCursor)).sent, 0);
+  assert.equal(await store.get("notify:baseline"), '["U:AAA111"]');
+  assert.equal((await run(second.nextCursor)).complete, true);
+  assert.deepEqual(sent, [118,119,120,121]);
+});
