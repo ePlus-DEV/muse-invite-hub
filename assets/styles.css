@@ -889,3 +889,29 @@ html.is-page-loading body>.site-footer{display:none!important}
 .card-primary-actions [aria-disabled="true"], .detail-action-row [aria-disabled="true"], .detail-copy-inline[aria-disabled="true"] {opacity:.5;cursor:not-allowed;box-shadow:none;filter:grayscale(1)}
 
 .card-quick-feedback[aria-disabled="true"], .detail-quick-feedback[aria-disabled="true"] {opacity:.5;cursor:not-allowed;filter:grayscale(1);box-shadow:none}
+
+.visitor-country {
+  margin: 14px 0 20px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--blue-soft);
+  border: 1px solid var(--blue-line);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+}
+.visitor-country.is-uncertain { background: #fff8e8; border-color: #efd395; color: #694510 }
+.visitor-country label { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; font-weight: 600 }
+.visitor-country select {
+  max-width: 100%;
+  min-width: 0;
+  width: 15rem;
+  min-height: 40px;
+  padding: 4px 8px;
+  font-size: 16px;
+  border-radius: 8px;
+  border: 1px solid var(--blue-line);
+  color: #172b48;
+  background: white;
+}
+.visitor-country [role=status]:not(:empty) { display: block; margin-top: 6px }

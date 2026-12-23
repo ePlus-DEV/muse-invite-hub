@@ -194,3 +194,38 @@ test("market search supports ISO codes, EU members, no results and keyboard rese
   events.keydown({key:"Escape"});
   assert.equal(rows.filter(r=>!r.hidden).length,25);
 });
+
+test("country hint respects EU scope, manual selection and missing IP data", async () => {
+  const members = read("countries/index.html").match(/data-members="([^"]+)"/)[1];
+  assert.ok(source.includes(JSON.stringify(members)));
+  async function visit(zone, trace, manual) {
+    let select, result;
+    const document = {
+      readyState: "loading", addEventListener() {},
+      querySelector: () => ({ after() {} }),
+      querySelectorAll: () => ["US", "EU"].map(country => ({ dataset: { country } })),
+      createElement(tag) {
+        const element = {
+          append(...children) { if (tag === "div") result = children[1]; },
+          add() {}, setAttribute() {}, matches: () => false,
+          classList: { toggle() {} },
+          addEventListener(event, handler) { this[event] = handler; }
+        };
+        if (tag === "select") select = element;
+        return element;
+      }
+    };
+    runInNewContext(source.replace("  function initialize() {", "  setupVisitorCountry(); function initialize() {"), {
+      document, Option: class {}, AbortSignal, location: { hostname: "muse.eplus.dev" },
+      Intl: { DisplayNames: Intl.DisplayNames, DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: zone }) }) },
+      fetch: async url => ({ ok: url === "/cdn-cgi/trace", text: async () => trace })
+    });
+    if (manual) { select.value = manual; select.change(); }
+    await new Promise(resolve => setImmediate(resolve));
+    return [select.value, result.textContent];
+  }
+  assert.deepEqual(await visit("UTC", "loc=XX"), ["", ""]);
+  assert.match((await visit("Asia/Saigon", ""))[1], /No verified Muse launch announcement for Vietnam/);
+  assert.match((await visit("Asia/Ho_Chi_Minh", "loc=US\n"))[1], /Muse rollout announced/);
+  assert.match((await visit("UTC", "loc=US", "FR"))[1], /EU rollout/);
+});
