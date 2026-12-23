@@ -7,7 +7,7 @@ on:
   # GITHUB_TOKEN-created Issues do not trigger other "issues" workflows.
   # Reconcile recently created Issues to include Issues opened by trusted bots.
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "26 */6 * * *"
 
 permissions:
   contents: read
