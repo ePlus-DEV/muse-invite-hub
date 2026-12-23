@@ -34,7 +34,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           script: |
-            const { triageDecision, TRIAGE_LABELS } = await import(
+            const { triageDecision, TRIAGE_LABELS, triageCutoff } = await import(
               process.env.GITHUB_WORKSPACE + "/scripts/issue-triage.mjs"
             );
             const {owner,repo} = context.repo;
@@ -44,10 +44,10 @@ jobs:
             } else {
               // Catch issues opened by repository GITHUB_TOKEN automation;
               // restrict reconciliation to recent submissions.
-              const cutoff = Date.now() - 4 * 60 * 60 * 1000;
+              const cutoff = triageCutoff();
               issues = [];
               // Iterate across pages instead of silently dropping Issues
-              // when more than 100 PRs/Issues were created in 48 hours.
+              // when more than 100 PRs/Issues were created within the lookback window.
               for await (const response of github.paginate.iterator(
                 github.rest.issues.listForRepo, {
                   owner,repo,state:"all",sort:"created",

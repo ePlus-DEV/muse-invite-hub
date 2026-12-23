@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyIssue, triageDecision, TRIAGE_ASSIGNEE, TRIAGE_LABELS } from "./issue-triage.mjs";
+import { triageCutoff, classifyIssue, triageDecision, TRIAGE_ASSIGNEE, TRIAGE_LABELS } from "./issue-triage.mjs";
 
 const issue=(number,title,body="",more={})=>({number,title,body,labels:[],assignees:[],...more});
 
@@ -66,4 +66,12 @@ test("ignore pull requests and invalid issue objects; never assume code was veri
   assert.equal(triageDecision(null),null);
   assert.equal(triageDecision(issue(0,"[Invite] xyz")),null);
   assert.equal(Object.keys(triageDecision(issue(13,"[Invite] xyz"))).includes("verified"),false);
+});
+
+test("scheduled triage covers a missed event and a delayed six-hour sweep",()=>{
+  const now=Date.parse("2026-12-23T06:26:00Z");
+  const cutoff=triageCutoff(now);
+  assert.ok(Date.parse("2026-12-23T00:30:00Z")>=cutoff);
+  assert.equal(cutoff,Date.parse("2026-12-22T18:26:00Z"));
+  assert.ok(Date.parse("2026-12-22T18:25:59Z")<cutoff);
 });

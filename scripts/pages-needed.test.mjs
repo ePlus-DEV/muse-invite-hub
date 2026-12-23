@@ -1,3 +1,4 @@
+import {readFileSync} from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {needsPages} from "./pages-needed.mjs";
@@ -46,4 +47,13 @@ test("new validation of a pending preview requires publication even without issu
   assert.equal(await f.check(),false);
   f.checks.push({name:"validate",head_sha:f.head,status:"completed",conclusion:"success"});
   assert.equal(await f.check(),true);
+});
+
+test("manual rebuilds are independent of the bounded stale retry",()=>{
+  const workflow=readFileSync(new URL("../.github/workflows/pages.yml",import.meta.url),"utf8");
+  const inputs=workflow.split("  workflow_dispatch:")[1].split("  workflow_run:")[0];
+  assert.match(inputs,/skip_if_current:[^]*?default: false/);
+  const condition=workflow.split("id: locked")[1].trim().split("\n")[0];
+  assert.equal(condition,"if: github.event_name != 'workflow_dispatch' || inputs.skip_if_current == true || inputs.confirmed_merge");
+  assert.match(workflow,/gh workflow run pages\.yml .* -f stale_retry=false -f skip_if_current=true/);
 });
