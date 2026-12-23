@@ -312,3 +312,16 @@ test("notification pages seek after the cursor and read values in one query", as
     assert.doesNotMatch(sql, /key >= /);
   }
 });
+
+test("list respects cursors before and after the requested prefix", async () => {
+  const store = makeBotStateStore(fakeD1());
+  const prefix = "profile:";
+  await store.put(prefix, "root");
+  await store.put("profile:1", "one");
+  assert.deepEqual(await store.list({ prefix, cursor: "a", limit: 1 }), {
+    keys: [{ name: prefix }], list_complete: false, cursor: prefix
+  });
+  assert.deepEqual(await store.list({ prefix, cursor: "z", limit: 1 }), {
+    keys: [], list_complete: true, cursor: null
+  });
+});
