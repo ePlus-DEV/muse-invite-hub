@@ -647,3 +647,16 @@ test("an edit during live verification prevents both notification and closure",a
   assert.equal(result.notified,0);
   assert.equal(m.issue.state,"open");
 });
+
+test("GitHub outage retries GET with bounded backoff and never repeats writes",async()=>{
+  const {githubApi}=await import("./close-accepted-issues.mjs");
+  const waits=[];
+  let calls=0;
+  const api=githubApi(async()=>{ calls++; return new Response(null,{status:503}); },
+    "test",async ms=>waits.push(ms));
+  await assert.rejects(api("GET","issues/1"),/503/);
+  assert.equal(calls,5);
+  assert.deepEqual(waits.map(ms=>Math.floor(ms/1000)),[1,2,4,8]);
+  await assert.rejects(api("POST","issues/1/comments",{}),/503/);
+  assert.equal(calls,6);
+});

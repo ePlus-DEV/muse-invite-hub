@@ -245,13 +245,19 @@ export async function handleWebhookRequest(request, env, deps = {}) {
           String(data?.description||"Unknown API error").slice(0,110)),{status:data?.error_code||response.status});
       return data.result;
     };
-    return notificationResponse(request,{
+    const usage={read:0,written:0,complete:true};
+    const response=await notificationResponse(request,{
       secret:env.TELEGRAM_NOTIFY_SECRET,
-      state:makeWorkerNotifyState(botStateStore(env)),
+      state:makeWorkerNotifyState(makeBotStateStore(env.BOT_DB,Date.now,usage)),
       catalog:async()=> (await import("./github.mjs")).rawPublishedCatalog(),
       ...notificationTransport(notifyCall),
       logger:msg=>console.error(msg)
     });
+    if(response.ok && usage.complete){
+      response.headers.set("X-Muse-D1-Read",String(usage.read));
+      response.headers.set("X-Muse-D1-Written",String(usage.written));
+    }
+    return response;
   }
   if (url.pathname !== "/telegram/webhook" || request.method !== "POST") {
     return respond(404, "");

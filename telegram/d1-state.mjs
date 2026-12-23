@@ -4,24 +4,39 @@
 const initialized = new WeakSet();
 const lastSweep = new WeakMap();
 
-export function makeBotStateStore(db, now = () => Date.now()) {
+export function makeBotStateStore(db, now = () => Date.now(), usage = null) {
   if (!db || typeof db.prepare !== "function") {
     throw Error("D1 database binding (BOT_DB) is required");
   }
+  // Only the notification endpoint requests counters. Both first-row
+  // queries have a unique key, so all() retains metadata without extra SQL.
+  async function execute(statement, method) {
+    if (!usage) return statement[method]();
+    const result = await (method === "run" ? statement.run() : statement.all());
+    const meta = result.meta;
+    if (Number.isSafeInteger(meta?.rows_read) && Number.isSafeInteger(meta?.rows_written)) {
+      usage.read += meta.rows_read;
+      usage.written += meta.rows_written;
+    } else {
+      usage.complete = false;
+    }
+    return method === "first" ? result.results[0] ?? null : result;
+  }
+
   let schemaReady = null;
 
   function ensureSchema() {
     if (initialized.has(db)) return;
     if (!schemaReady) {
       schemaReady = (async () => {
-        await db.prepare(
+        await execute(db.prepare(
           "CREATE TABLE IF NOT EXISTS bot_state (" +
           "key TEXT PRIMARY KEY, value TEXT NOT NULL, expires_at INTEGER)"
-        ).run();
-        await db.prepare(
+        ), "run");
+        await execute(db.prepare(
           "CREATE INDEX IF NOT EXISTS bot_state_expires_at " +
           "ON bot_state (expires_at)"
-        ).run();
+        ), "run");
         initialized.add(db);
       })();
       // Do not cache a failed schema setup for the isolate's lifetime.
@@ -37,11 +52,11 @@ export function makeBotStateStore(db, now = () => Date.now()) {
     if (!force && last !== undefined && time >= last && time - last < 60_000) return;
     lastSweep.set(db, time);
     try {
-      await db.prepare(
+      await execute(db.prepare(
         "DELETE FROM bot_state WHERE key IN (" +
         "SELECT key FROM bot_state WHERE expires_at IS NOT NULL " +
         "AND expires_at <= ? LIMIT 500)"
-      ).bind(time).run();
+      ).bind(time), "run");
     } catch {
       if (lastSweep.get(db) === time) lastSweep.delete(db);
     }
@@ -49,10 +64,10 @@ export function makeBotStateStore(db, now = () => Date.now()) {
 
   async function getFromD1(key) {
     await ensureSchema();
-    const row = await db.prepare(
+    const row = await execute(db.prepare(
       "SELECT value FROM bot_state WHERE key = ? " +
       "AND (expires_at IS NULL OR expires_at > ?)"
-    ).bind(key, now()).first();
+    ).bind(key, now()), "first");
     return row ? row.value : null;
   }
 
@@ -63,14 +78,14 @@ export function makeBotStateStore(db, now = () => Date.now()) {
   async function pruneHistory(kind) {
     const root="github-index:v1:"+kind+":";
     const cutoff=now()+8*24*3600000; // any superseded generation incl. legacy 7d-TTL rows
-    await db.prepare(
+    await execute(db.prepare(
       "DELETE FROM bot_state WHERE key IN ("+
       "SELECT key FROM bot_state WHERE key>=? AND key<? "+
       "AND key GLOB ? AND expires_at IS NOT NULL AND expires_at<=? "+
       "AND substr(key,?,36) <> COALESCE((SELECT json_extract(value,'$.generation') FROM bot_state WHERE key=?),'') "+
       "LIMIT 10000)"
     ).bind(root,root+"g",root+"????????-????-????-????-????????????:[0-9]*",
-      cutoff,root.length+1,root+"head").run();
+      cutoff,root.length+1,root+"head"), "run");
   }
 
   async function putToD1(key, value, expirationTtl) {
@@ -83,12 +98,12 @@ export function makeBotStateStore(db, now = () => Date.now()) {
     const expiresAt = Number.isFinite(expirationTtl) && expirationTtl > 0
       ? now() + expirationTtl * 1000
       : null;
-    const write=()=>db.prepare(
+    const write=()=>execute(db.prepare(
       "INSERT INTO bot_state (key, value, expires_at) VALUES (?, ?, ?) " +
       "ON CONFLICT(key) DO UPDATE SET value = excluded.value, " +
       "expires_at = excluded.expires_at " +
       "WHERE bot_state.value IS NOT excluded.value OR bot_state.expires_at IS NOT excluded.expires_at"
-    ).bind(key, String(value), expiresAt).run();
+    ).bind(key, String(value), expiresAt), "run");
     try { await write(); }
     catch(error) {
       const reason=String(error?.message)+" "+String(error?.cause?.message);
@@ -98,7 +113,7 @@ export function makeBotStateStore(db, now = () => Date.now()) {
       // query reports allocated bytes without scanning or exposing rows.
       if(/D1_ERROR/i.test(reason) && !/daily|quota|SQLITE_BUSY|constraint/i.test(reason)){
         try {
-          const result=await db.prepare("SELECT 1").all();
+          const result=await execute(db.prepare("SELECT 1"), "all");
           large=result.meta?.size_after>=490_000_000;
         } catch { /* preserve the write failure */ }
       }
@@ -122,10 +137,10 @@ export function makeBotStateStore(db, now = () => Date.now()) {
     // backlog of many publications. Bind JSON to avoid per-key SQL parameters.
     async existingKeys(keys) {
       await ensureSchema();
-      const rows = await db.prepare(
+      const rows = await execute(db.prepare(
         "SELECT key FROM bot_state WHERE key IN (SELECT value FROM json_each(?)) " +
         "AND (expires_at IS NULL OR expires_at > ?)"
-      ).bind(JSON.stringify(keys), now()).all();
+      ).bind(JSON.stringify(keys), now()), "all");
       return new Set(rows.results.map(row => row.key));
     },
 
@@ -133,18 +148,18 @@ export function makeBotStateStore(db, now = () => Date.now()) {
     async acquireLease(key,ttlMs) {
       await ensureSchema();
       const token=crypto.randomUUID(), start=now();
-      const row=await db.prepare(
+      const row=await execute(db.prepare(
         "INSERT INTO bot_state (key,value,expires_at) VALUES (?,?,?) "+
         "ON CONFLICT(key) DO UPDATE SET value=excluded.value, expires_at=excluded.expires_at "+
         "WHERE bot_state.expires_at<=? RETURNING value"
-      ).bind(key,token,start+ttlMs,start).first();
+      ).bind(key,token,start+ttlMs,start), "first");
       if(!row)throw Error("Notification delivery busy");
       return {key,token};
     },
 
     async releaseLease({key,token}) {
       await ensureSchema();
-      await db.prepare("DELETE FROM bot_state WHERE key=? AND value=?").bind(key,token).run();
+      await execute(db.prepare("DELETE FROM bot_state WHERE key=? AND value=?").bind(key,token), "run");
     },
 
     // Commit the digest and permanent markers in one statement. A stale
@@ -152,14 +167,14 @@ export function makeBotStateStore(db, now = () => Date.now()) {
     async markDelivered({key,token},keys,digestKey,digest,batch=null) {
       await ensureSchema();
       const time=now();
-      const result=await db.prepare(
+      const result=await execute(db.prepare(
         "INSERT OR REPLACE INTO bot_state (key,value,expires_at) "+
         "SELECT entries.k,entries.v,entries.exp FROM ("+
         "SELECT value AS k,'1' AS v,NULL AS exp FROM json_each(?) "+
         "UNION ALL SELECT ?,?,? UNION ALL SELECT ?,?,NULL WHERE ? IS NOT NULL) AS entries "+
         "WHERE EXISTS (SELECT 1 FROM bot_state WHERE key=? AND value=? AND expires_at>?)"
       ).bind(JSON.stringify(keys),digestKey,JSON.stringify(digest),time+3600000,
-        batch?.key??null,batch?.value??null,batch?.key??null,key,token,time).run();
+        batch?.key??null,batch?.value??null,batch?.key??null,key,token,time), "run");
       if(result.meta.changes!==keys.length+1+(batch?1:0))throw Error("Notification lease expired");
     },
 
@@ -194,8 +209,8 @@ export function makeBotStateStore(db, now = () => Date.now()) {
 
     async delete(key) {
       await ensureSchema();
-      await db.prepare("DELETE FROM bot_state WHERE key = ?")
-        .bind(key).run();
+      await execute(db.prepare("DELETE FROM bot_state WHERE key = ?")
+        .bind(key), "run");
     },
 
     // Keyset pagination keeps each subscriber batch bounded.
@@ -212,11 +227,11 @@ export function makeBotStateStore(db, now = () => Date.now()) {
         lower += " AND key > ?";
         bounds.push(cursor);
       }
-      const rows = await db.prepare(
+      const rows = await execute(db.prepare(
         `SELECT ${columns} FROM bot_state WHERE ${lower} AND key < ? AND substr(key, 1, length(?)) = ? ` +
         "AND (expires_at IS NULL OR expires_at > ?) ORDER BY key LIMIT ?"
       ).bind(...bounds, prefix + String.fromCodePoint(0x10ffff), prefix, prefix,
-        now(), limit + 1).all();
+        now(), limit + 1), "all");
       const pageNames = rows.results.slice(0, limit).map(row => row.key);
       const complete = rows.results.length <= limit;
       return {

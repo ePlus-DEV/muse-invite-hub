@@ -65,7 +65,7 @@ export function acceptanceComment({ code, codes=[code], prNumber }) {
   ].join("\n");
 }
 
-export function githubApi(request, token) {
+export function githubApi(request, token, sleep = ms => new Promise(resolve => setTimeout(resolve,ms))) {
   return async (method, path, body) => {
     const options = {
       method,
@@ -81,11 +81,12 @@ export function githubApi(request, token) {
     // mutation. A transient 502 during comment lookup used to abort closure
     // of every subsequent contribution in the batch.
     let response;
-    for (let attempt=0; attempt<3; attempt++) {
+    for (let attempt=0; attempt<5; attempt++) {
       response=await request("https://api.github.com/repos/" + REPO + "/" + path,
         {...options,signal:AbortSignal.timeout(25000)});
-      if (method !== "GET" || ![502,503,504].includes(response.status) || attempt===2) break;
-      await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+      if (method !== "GET" || ![502,503,504].includes(response.status) || attempt===4) break;
+      await response.body?.cancel().catch(()=>{});
+      await sleep(1000 * 2**attempt + Math.floor(Math.random()*250));
     }
     if (!response.ok) throw Error("GitHub API " + method + " " + path + ": HTTP " + response.status);
     return response.status === 204 ? null : response.json();

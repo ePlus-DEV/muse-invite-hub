@@ -129,26 +129,37 @@ jobs:
           ref: main
           persist-credentials: false
           fetch-depth: 0
+      - name: Recheck live state after acquiring the Pages lock
+        id: locked
+        if: github.event_name != 'workflow_dispatch' || inputs.stale_retry == false || inputs.confirmed_merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/pages-needed.mjs
       - name: Capture trusted production ancestry before preview fetches
+        if: steps.locked.outputs.needed != 'false'
         run: |
           set -euo pipefail
           test "$(git rev-parse --is-shallow-repository)" = false
           git rev-list HEAD > "$RUNNER_TEMP/muse-deployed-ancestry.txt"
           echo "DEPLOYED_ANCESTRY_FILE=$RUNNER_TEMP/muse-deployed-ancestry.txt" >> "$GITHUB_ENV"
       - name: Use Node.js 24
+        if: steps.locked.outputs.needed != 'false'
         uses: actions/setup-node@v7
         with:
           node-version: "24"
           package-manager-cache: false
       - name: Validate committed OG image (1200 x 630 PNG)
+        if: steps.locked.outputs.needed != 'false'
         run: |
           test -s assets/social-preview.png
           node -e 'const b = require("node:fs").readFileSync("assets/social-preview.png"); if(b.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" || b.readUInt32BE(16) !== 1200 || b.readUInt32BE(20) !== 630) { throw Error("Invalid OG image: expected PNG 1200x630"); } console.log("Static OG PNG verified: 1200x630");'
       - name: Validate production data and preview utilities (shared PR gate)
+        if: steps.locked.outputs.needed != 'false'
         run: |
           bash scripts/check-predeploy.sh
           node --test scripts/pages-needed.test.mjs
       - name: Check optional Telegram bot before deployment
+        if: steps.locked.outputs.needed != 'false'
         run: |
           node --check telegram/bot.mjs
           node --check telegram/github.mjs
@@ -156,6 +167,7 @@ jobs:
           node --check telegram/register-webhook.mjs
           node --test telegram/telegram.test.mjs
       - name: Recheck API reserve immediately before production build
+        if: steps.locked.outputs.needed != 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -171,12 +183,17 @@ jobs:
             exit 1
           fi
       - name: Build main site and eligible PR previews
+        if: steps.locked.outputs.needed != 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           TELEGRAM_NOTIFY_URL: ${{ vars.TELEGRAM_NOTIFY_URL }}
           TELEGRAM_NOTIFY_SECRET: ${{ secrets.TELEGRAM_NOTIFY_SECRET }}
-        run: node scripts/build-pages.mjs
+        run: |
+          start=$SECONDS
+          node scripts/build-pages.mjs
+          echo "Pages build completed in $((SECONDS-start)) seconds." >> "$GITHUB_STEP_SUMMARY"
       - name: Verify production and generated preview files
+        if: steps.locked.outputs.needed != 'false'
         run: |
           test -s _site/index.html
           test -s _site/countries/index.html
@@ -258,6 +275,8 @@ jobs:
           console.log('Checked '+doc.previews.length+' eligible PRs');
           NODE
       - name: Refuse stale production deployment and enqueue bounded recovery
+        if: steps.locked.outputs.needed != 'false'
+        id: revision
         env:
           GH_TOKEN: ${{ github.token }}
           STALE_RETRY: ${{ inputs.stale_retry }}
@@ -266,19 +285,22 @@ jobs:
           expected="$(git rev-parse HEAD)"
           latest="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
           if [ "$expected" != "$latest" ]; then
-            echo "::error::Main changed while preparing Pages; refusing stale artifact."
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+            echo "### Pages build superseded by newer main. No artifact published." >> "$GITHUB_STEP_SUMMARY"
             # The next dispatch checks out fresh main after the same publish lock.
             # Never recursively dispatch a retry from the retry itself.
             if [ "$STALE_RETRY" != false ]; then
               if ! gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main -f stale_retry=false; then
-                echo "::warning::Fresh-main dispatch failed; scheduled Pages recovery remains available."
+                echo "::error::Fresh-main dispatch failed; scheduled Pages recovery remains available."
+                exit 1
               fi
             fi
-            exit 1
           fi
       - name: Configure Pages
+        if: steps.revision.outcome == 'success' && steps.revision.outputs.superseded != 'true'
         uses: actions/configure-pages@v6
       - name: Upload complete site with current PR previews
+        if: steps.revision.outcome == 'success' && steps.revision.outputs.superseded != 'true'
         uses: actions/upload-pages-artifact@v5
         with:
           name: github-pages-${{ github.run_attempt }}
@@ -286,6 +308,7 @@ jobs:
       # The artifact upload API may confirm success before deploy-pages can list
       # the new artifact. Allow GitHub's artifact metadata to become available.
       - name: Allow Pages artifact metadata to settle
+        if: steps.revision.outcome == 'success' && steps.revision.outputs.superseded != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT: github-pages-${{ github.run_attempt }}
@@ -298,11 +321,13 @@ jobs:
             sleep "$delay"
           done
       - name: Deploy to GitHub Pages
+        if: steps.revision.outcome == 'success' && steps.revision.outputs.superseded != 'true'
         id: deployment
         uses: actions/deploy-pages@v5
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
       - name: Verify live production detail, assets and sitemap after deployment
+        if: steps.revision.outcome == 'success' && steps.revision.outputs.superseded != 'true'
         id: live_verify
         run: |
           set -euo pipefail
@@ -319,6 +344,7 @@ jobs:
         run: node scripts/sync-invite-registry.mjs
       - name: Post preview links only after live asset checks
         id: previews
+        if: steps.live_verify.outcome == 'success'
         continue-on-error: true # preview reporting must not block accepted production issues
         env:
           GH_TOKEN: ${{ github.token }}
