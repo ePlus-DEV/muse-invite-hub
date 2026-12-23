@@ -3,8 +3,8 @@ name: Reconcile Issue and feedback lifecycle
 on:
   schedule:
     # Fresh Issues and merges already have event-driven workflows. Keep the
-    # heavier full lifecycle sweep twice hourly to reduce shared API pressure.
-    - cron: '17,47 * * * *'
+    # heavier full lifecycle sweep hourly to reduce shared API pressure.
+    - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:

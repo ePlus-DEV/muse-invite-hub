@@ -189,6 +189,10 @@ jobs:
               owner,repo,state:"open",per_page:100
             });
             const candidates = orderMergeQueue(open,fullName,automatedSourceIssueNumber);
+            if (!candidates.length) {
+              core.info("No merge candidates. Skipping PR inspection.");
+              return;
+            }
 
             // Scan candidates oldest-Issue first. A stale verified PR is
             // synchronized in queue order instead of deferring its sync

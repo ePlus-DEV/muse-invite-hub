@@ -160,3 +160,17 @@ test("a Pages retry selects only its own uploaded artifact",async()=>{
   assert.ok(step("upload-pages-artifact").includes("name: "+name));
   assert.ok(step("deploy-pages").includes("artifact_name: "+name));
 });
+
+test("delivery summary counts only acknowledged pages and reports missing metadata",async()=>{
+  for(const measured of [true,false]){
+    let count=0,summary="";
+    await reconcileTelegramNotifications({...settings,summary:s=>{summary=s;},fetchImpl:async()=>{
+      if(++count===1)return new Response(null,{status:503});
+      return Response.json({complete:count===3,nextCursor:"private",sent:1},
+        {headers:measured?{"X-Muse-D1-Read":"4","X-Muse-D1-Written":"2"}:{}});
+    }});
+    assert.match(summary,/pages: 2 .*edits: 2 .*Retries: 1/);
+    assert.match(summary,measured?/8 \/ 4/:/unavailable/);
+    assert.doesNotMatch(summary,/private/);
+  }
+});

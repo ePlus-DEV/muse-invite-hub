@@ -3,6 +3,7 @@
  * Transient failures are retried with the SAME cursor; notification markers
  * in private bot storage keep successful deliveries idempotent.
  */
+import { appendFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { hmacSignature, NOTIFY_PATH } from "../telegram/notifications.mjs";
@@ -16,7 +17,7 @@ const DEFAULT_DELAY_MS=2000;
 const delay=ms=>new Promise(done=>setTimeout(done,ms));
 
 export async function reconcileTelegramNotifications({
-  endpoint,secret,sha,fetchImpl=fetch,sleep=delay,logger=console
+  endpoint,secret,sha,fetchImpl=fetch,sleep=delay,logger=console,summary=()=>{}
 }) {
   if(!endpoint||!secret||!sha)
     throw Error("Notification URL, secret and deployed SHA are required");
@@ -27,11 +28,12 @@ export async function reconcileTelegramNotifications({
   if(!/^[a-f0-9]{40}$/.test(sha))
     throw Error("DEPLOYED_SHA must be a 40-character Git commit SHA");
 
-  let cursor=null, delivered=0;
+  let cursor=null, delivered=0, retries=0, reads=0, writes=0, measured=true;
   for(let pass=0;pass<MAX_PAGES;pass++){
     const body=JSON.stringify({event:"pages-published",sha,cursor});
     let response,result;
     for(let attempt=1;attempt<=MAX_ATTEMPTS;attempt++){
+      if(attempt>1)retries++;
       // Regenerate the timestamp and HMAC on each attempt: the Worker rejects
       // signatures more than five minutes old.
       const timestamp=Date.now().toString();
@@ -75,10 +77,19 @@ export async function reconcileTelegramNotifications({
     }
 
 
+    const counters=["Read","Written"].map(key=>response.headers?.get?.("X-Muse-D1-"+key));
+    if(counters.every(value=>typeof value==="string" && /^\d{1,12}$/.test(value))){
+      reads+=Number(counters[0]);
+      writes+=Number(counters[1]);
+    }else measured=false;
     if(Number.isSafeInteger(result?.sent) && result.sent>=0)delivered+=result.sent;
     if(result?.complete===true) {
       logger.info("Telegram reconciliation completed. Pages="+(pass+1)+
         ", successful sends or edits="+delivered+", initialized="+(result.initialized===true));
+      summary("### Telegram delivery\n\nAcknowledged pages: "+(pass+1)+
+        " · Successful sends or edits: "+delivered+" · Retries: "+retries+
+        "\n\nD1 rows for acknowledged notification pages only (read / written): "+
+        (measured ? reads+" / "+writes : "unavailable")+"\n");
       return {complete:true,pages:pass+1};
     }
     if(typeof result?.nextCursor!=="string"||!result.nextCursor||
@@ -92,6 +103,9 @@ export async function reconcileTelegramNotifications({
 // Importable for deterministic tests; only execute on direct CLI invocation.
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
   await reconcileTelegramNotifications({
+    summary:text=>{
+      if(process.env.GITHUB_STEP_SUMMARY)appendFileSync(process.env.GITHUB_STEP_SUMMARY,text);
+    },
     endpoint:process.env.TELEGRAM_NOTIFY_URL,
     secret:process.env.TELEGRAM_NOTIFY_SECRET,
     sha:process.env.DEPLOYED_SHA

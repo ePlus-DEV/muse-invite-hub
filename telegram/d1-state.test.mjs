@@ -382,3 +382,30 @@ test("sparse pages retain signed snapshot, delivery cap and retry deduplication"
   assert.equal((await run(second.nextCursor)).complete, true);
   assert.deepEqual(sent, [118,119,120,121]);
 });
+
+test("notification telemetry retains first-row and lease behavior without extra queries",async()=>{
+  const db=fakeD1(), prepare=db.prepare;
+  let count=0;
+  db.prepare=sql=>{
+    const statement=prepare(sql);
+    for(const method of ["all","run"]){
+      const original=statement[method];
+      statement[method]=async()=>{
+        count++;
+        const result=await original();
+        return {...result,meta:{...result.meta,rows_read:2,rows_written:1}};
+      };
+    }
+    return statement;
+  };
+  const usage={read:0,written:0,complete:true};
+  const store=makeBotStateStore(db,Date.now,usage);
+  assert.equal(await store.get("key"),null);
+  await store.put("key","value");
+  assert.equal(await store.get("key"),"value");
+  const lease=await store.acquireLease("lease",60000);
+  await assert.rejects(store.acquireLease("lease",60000),/busy/);
+  await store.releaseLease(lease);
+  assert.equal(count,9);
+  assert.deepEqual(usage,{read:18,written:9,complete:true});
+});
