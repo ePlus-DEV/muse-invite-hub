@@ -1,4 +1,4 @@
-import { projectActivity, syncContributors } from "./sync-contributors.mjs";
+import { canonicalHistory, currentActivity, projectActivity, syncContributors } from "./sync-contributors.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, copyFileSync, lstatSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -74,11 +74,11 @@ async function listAllRepositoryIssues() {
   const expected=new Set(code.map(item=>item.feedbackIssueNumber).filter(Number.isSafeInteger));
   history=await indexedHistory({kind:"issues",client,project:projectActivity,untilEmpty:true,
     complete:rows=>rows.filter(row=>!row.pr && expected.has(row.number)).length>=expected.size*0.9,
-    accept:row=>typeof row.pr==="boolean" && Object.hasOwn(row,"author"),
+    accept:currentActivity,
     list:(page,delta)=>api("repos/"+REPO+"/issues?state=all&sort="+
       (delta?"updated&direction=desc":"created&direction=asc")+"&per_page=100&page="+page)});
   listedIssues=history.filter(row=>!row.pr);
-  return listedIssues;
+  return canonicalHistory(listedIssues,code);
 }
 async function createCanonicalIssue(fields) {
   const res = await fetch("https://api.github.com/repos/" + REPO + "/issues", {
@@ -123,11 +123,17 @@ for (const item of code.filter(item => excluded.has(item.code))) {
   rmSync(join(output, recordPath(item)), {force:true});
 }
 if (quarantined.length) {
-  const report = quarantined.map(item => item.code + " (#" + (item.issueNumber ?? "unmapped") + "): " + item.reason);
-  for (const line of report) console.warn("::warning title=Canonical code quarantined::" + line);
+  const indexed = new Set(listedIssues.map(issue=>issue.number));
+  const missing = new Set(quarantined.filter(item=>item.issueNumber && !indexed.has(item.issueNumber)));
+  const summary = missing.size + " missing from Issue history, " +
+    (quarantined.length-missing.size) + " requiring mapping review";
+  // Keep actionable references without repeating removed codes in annotations.
+  const report = quarantined.map(item => "#" + (item.issueNumber ?? "unmapped") + " — " +
+    (missing.has(item) ? "absent from history" : item.reason.replaceAll(item.code,"[code]")));
+  console.warn("::warning title=Canonical mapping quarantine::" + summary);
   if (process.env.GITHUB_STEP_SUMMARY) {
     const {appendFileSync} = await import("node:fs");
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, "\n### Canonical mapping quarantine\n" + report.map(line => "- " + line).join("\n") + "\n");
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, "\n### Canonical mapping quarantine\n" + summary + "\n" + report.map(line => "- " + line).join("\n") + "\n");
   }
 }
 writeFileSync(join(output,"data/invites.json"),JSON.stringify(publicCatalog,null,2)+"\n");
