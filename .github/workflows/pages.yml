@@ -19,6 +19,10 @@ on:
         default: true
   workflow_dispatch:
     inputs:
+      skip_if_current:
+        description: Skip if production and follow-up are already current
+        type: boolean
+        default: false
       stale_retry:
         description: Allow one fresh-main dispatch if the build becomes stale
         type: boolean
@@ -131,7 +135,7 @@ jobs:
           fetch-depth: 0
       - name: Recheck live state after acquiring the Pages lock
         id: locked
-        if: github.event_name != 'workflow_dispatch' || inputs.stale_retry == false || inputs.confirmed_merge
+        if: github.event_name != 'workflow_dispatch' || inputs.skip_if_current == true || inputs.confirmed_merge
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/pages-needed.mjs
@@ -290,7 +294,7 @@ jobs:
             # The next dispatch checks out fresh main after the same publish lock.
             # Never recursively dispatch a retry from the retry itself.
             if [ "$STALE_RETRY" != false ]; then
-              if ! gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main -f stale_retry=false; then
+              if ! gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main -f stale_retry=false -f skip_if_current=true; then
                 echo "::error::Fresh-main dispatch failed; scheduled Pages recovery remains available."
                 exit 1
               fi
