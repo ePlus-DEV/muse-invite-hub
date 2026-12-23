@@ -1,8 +1,9 @@
+import { held } from "./catalog-publication.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { validateCatalog } from "./validate.mjs";
 import { generateSite } from "./site-pages.mjs";
-import { assembleCatalog } from "./catalog.mjs";
+import { assembleCatalog, recordPath } from "./catalog.mjs";
 import { withDisplayQuota } from "./invite-quota-policy.mjs";
 
 export const PREVIEW_PREFIX = "pr-preview";
@@ -41,7 +42,7 @@ export function cleanPreviewHtml(html, { number, sha, origin, hosted = true, pag
   return result;
 }
 
-export function buildPreview({ files, readFile, dest, number, sha, mergeSha = null, origin, hosted = true }) {
+export function buildPreview({ files, readFile, dest, number, sha, mergeSha = null, origin, hosted = true, excluded = new Set() }) {
   const paths = files.filter(isSafeSiteFile);
   for (const needed of REQUIRED_FILES) {
     if (!paths.includes(needed)) throw Error("Missing preview source: " + needed);
@@ -49,8 +50,12 @@ export function buildPreview({ files, readFile, dest, number, sha, mergeSha = nu
   const dataset = assembleCatalog(paths,readFile);
   const problems = validateCatalog(dataset);
   if (problems.length) throw Error("Invalid PR invite catalog: " + problems.join("; "));
+  const hidden=dataset.filter(item=>excluded.has(item.code)||held(item.code));
+  const hiddenPaths=new Set(hidden.map(recordPath));
+  const visible=dataset.filter(item=>!hiddenPaths.has(recordPath(item)));
   let budget = 0;
   for (const path of paths) {
+    if(hiddenPaths.has(path))continue;
     const buffer = readFile(path);
     budget += buffer.length;
     if (buffer.length > 5 * 1024 * 1024 || budget > 16 * 1024 * 1024) {
@@ -69,7 +74,7 @@ export function buildPreview({ files, readFile, dest, number, sha, mergeSha = nu
     }
   }
   // Previews use the same merged catalog without executing PR-supplied scripts.
-  const publicCatalog=withDisplayQuota(dataset);
+  const publicCatalog=withDisplayQuota(visible);
   const publicErrors=validateCatalog(publicCatalog);
   if (publicErrors.length) throw Error("Invalid projected preview catalog: "+publicErrors.join("; "));
   writeFileSync(join(dest,"data/invites.json"),JSON.stringify(publicCatalog,null,2)+"\n");
@@ -88,7 +93,7 @@ export function buildPreview({ files, readFile, dest, number, sha, mergeSha = nu
       preview: true
     });
     detailPages = built.created;
-    if (detailPages !== dataset.length) throw Error("Incomplete detail preview output");
+    if (detailPages !== visible.length) throw Error("Incomplete detail preview output");
   }
   const metadata = {
     pr_number: number,

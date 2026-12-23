@@ -1,10 +1,13 @@
+import { withdrawalSignal } from "./catalog-publication.mjs";
 import { account, aggregate } from "./contributors.mjs";
 import { projectIssue, writeSnapshot } from "./d1-github-index.mjs";
 
-export function projectActivity(row) {
+export function projectActivity(row, {resolveLinks=true}={}) {
   const base = row.pull_request
     ? {number:row.number, updated_at:row.updated_at, merged:Boolean(row.pull_request.merged_at)}
-    : projectIssue(row);
+    : {...(resolveLinks ? projectIssue(row) : {
+        number:row.number,created_at:row.created_at,updated_at:row.updated_at
+      }),withdrawn:withdrawalSignal(row)};
   return {...base, pr:Boolean(row.pull_request), author:account(row.user)};
 }
 

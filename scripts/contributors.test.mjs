@@ -46,3 +46,14 @@ test("15 portraits per row, embedded raster cache, initials for missing or unsaf
   assert.equal(hits,1);
   assert.equal(cached.size,1);
 });
+
+test("catalog-first history keeps timestamps and withdrawal signals without re-parsing links",()=>{
+  const raw={...issue,title:"[Invite] ABC123",body:"### Invite code\n\nABC123"};
+  const row=projectActivity(raw,{resolveLinks:false});
+  assert.equal(row.withdrawn,false);
+  assert.equal(row.body,undefined);
+  assert.equal(row.updated_at,raw.updated_at);
+  assert.equal(projectActivity({...raw,title:"[Withdrawn] no longer shared"},{resolveLinks:false}).withdrawn,true);
+  assert.equal(projectActivity({...raw,body:"### Invite code\n\n[removed]"},{resolveLinks:false}).withdrawn,true);
+  assert.match(projectActivity(raw).body,/ABC123/);
+});
