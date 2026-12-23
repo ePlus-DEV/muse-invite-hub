@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { aggregate, wall } from "./contributors.mjs";
-import { currentActivity, canonicalHistory, projectActivity, portraits, commitStats } from "./sync-contributors.mjs";
+import { projectActivity, portraits, commitStats } from "./sync-contributors.mjs";
 import { indexedHistory } from "./d1-github-index.mjs";
 
 const user = {type:"User",id:42,login:"alex"};
@@ -47,21 +47,13 @@ test("15 portraits per row, embedded raster cache, initials for missing or unsaf
   assert.equal(cached.size,1);
 });
 
-test("reviewed format requires exact content, author and existing canonical link",()=>{
-  const item={code:"3RE4IQ",feedbackIssueNumber:2875};
-  const source={number:2875,pr:false,author:{id:66232295},body:"",
-    sourceDigest:"7e8881d01dc5efe8337c7da60b6e6fd362b8950ca2a7267e4c3d3e4a035cb5e5"};
-  assert.equal(currentActivity({number:2875,pr:false,author:source.author}),false);
-  assert.ok(currentActivity(source));
-  assert.equal(canonicalHistory([source],[item])[0].body,"### Invite code\n\n3RE4IQ");
-  assert.equal(source.body,"");
-  for(const change of [{pr:true},{author:null},{author:{id:123}},{number:99},{sourceDigest:"edited"}]){
-    const row={...source,...change};
-    assert.equal(canonicalHistory([row],[item])[0],row);
-  }
-  assert.equal(canonicalHistory([source],[{...item,feedbackIssueNumber:1}])[0],source);
-  const withdrawn=projectActivity({number:2875,title:"[Invite] 3RE4IQ",body:"removed",
-    user:{...user,id:66232295}});
-  assert.ok(currentActivity(withdrawn));
-  assert.equal(canonicalHistory([withdrawn],[item])[0],withdrawn);
+test("catalog-first history keeps timestamps and withdrawal signals without re-parsing links",()=>{
+  const raw={...issue,title:"[Invite] ABC123",body:"### Invite code\n\nABC123"};
+  const row=projectActivity(raw,{resolveLinks:false});
+  assert.equal(row.withdrawn,false);
+  assert.equal(row.body,undefined);
+  assert.equal(row.updated_at,raw.updated_at);
+  assert.equal(projectActivity({...raw,title:"[Withdrawn] no longer shared"},{resolveLinks:false}).withdrawn,true);
+  assert.equal(projectActivity({...raw,body:"### Invite code\n\n[removed]"},{resolveLinks:false}).withdrawn,true);
+  assert.match(projectActivity(raw).body,/ABC123/);
 });

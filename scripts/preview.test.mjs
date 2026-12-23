@@ -91,3 +91,16 @@ test("legacy PR without detail script still receives the original homepage previ
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("publication hold removes the preview listing and its raw record",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"preview-hold-"));
+  const files=new Map(source);
+  const path="data/invite-records/community-issue-42.json";
+  files.set(path,Buffer.from(JSON.stringify({id:"community-issue-42",code:"ABC123",status:"unverified",addedAt:"2026-12-10"})));
+  try{
+    buildPreview({files:[...files.keys()],readFile:p=>files.get(p),dest:dir,
+      number:42,sha:head,origin:"https://muse.eplus.dev",excluded:new Set(["ABC123"])});
+    assert.deepEqual(JSON.parse(readFileSync(join(dir,"data/invites.json"),"utf8")),[]);
+    assert.throws(()=>readFileSync(join(dir,path)),{code:"ENOENT"});
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});

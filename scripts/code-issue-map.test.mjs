@@ -576,3 +576,19 @@ test("a delayed maintainer publication notice does not reopen the just-closed is
   assert.equal(shouldReopen(issue,{...notice,body:"Result: rejected https://muse.eplus.dev/codes/IY56PP/"},[contributor]),true);
   assert.equal(shouldReopen(oldIssue,notice,[contributor]),true);
 });
+
+test("publication uses reviewed IDs without reading old Issue bodies or rebinding",async()=>{
+  const {publicationMap}=await import("./catalog-publication.mjs");
+  const rows=[{number:12,get body(){throw Error("old body accessed");}}];
+  const items=[{code:"ABC123",feedbackIssueNumber:12},{code:"XYZ456"}];
+  const create=()=>{throw Error("unexpected write");};
+  const seed={XYZ456:13};
+  const {map}=await publicationMap(items,seed,rows,create);
+  assert.deepEqual(map,{ABC123:12,XYZ456:13});
+  await assert.rejects(publicationMap(items,{ABC123:999},rows,create),/Conflicting/);
+  const withdrawn=await publicationMap(items,seed,[{number:12,withdrawn:true}],create);
+  assert.deepEqual(withdrawn.map,{XYZ456:13});
+  assert.ok(withdrawn.excluded.has("ABC123"));
+  const discovered=await publicationMap(items,{},[{number:19,title:"[Invite]",body:"### Invite code\n\nXYZ456"}],create);
+  assert.deepEqual(discovered.map,{ABC123:12,XYZ456:19});
+});

@@ -1,39 +1,13 @@
-import { createHash } from "node:crypto";
+import { withdrawalSignal } from "./catalog-publication.mjs";
 import { account, aggregate } from "./contributors.mjs";
 import { projectIssue, writeSnapshot } from "./d1-github-index.mjs";
 
-// Public, already-catalogued Issues whose exact reviewed formatting cannot
-// round-trip through the minimal D1 projection. Never use for intake or ownership.
-const reviewedFormats = new Map([
-  [3321, {code:"65B8YB", author:190692132, digest:"8a3a20f8c5d7b04d7b94cf974ab85899cefc13a72dc3476004444c18c1cb375a"}],
-  [2875, {code:"3RE4IQ", author:66232295, digest:"7e8881d01dc5efe8337c7da60b6e6fd362b8950ca2a7267e4c3d3e4a035cb5e5"}],
-  [1968, {code:"PJ5AI9", author:87719076, digest:"04006ec5d263f508f4b1998627c2cb6777e0126eeb801bcb771f00c04e30e902"}],
-  [1734, {code:"LDNIAW", author:341786787, digest:"862d11b86a1e774041fcd280720f99d0a2c883d31123bf9df977ac787805124e"}],
-  [1834, {code:"B5Q6D7", author:367484762, digest:"91f211b0e1142deb01c3bf0d012585035c59ed9c08b8952c5cbef582a2963fa2"}]
-]);
-
-export function currentActivity(row) {
-  return typeof row.pr==="boolean" && Object.hasOwn(row,"author") &&
-    (!reviewedFormats.has(row.number) || Object.hasOwn(row,"sourceDigest"));
-}
-
-export function canonicalHistory(history, catalog) {
-  const links=new Map(catalog.map(item=>[item.code,item.feedbackIssueNumber]));
-  return history.map(row=>{
-    const review=reviewedFormats.get(row.number);
-    if(row.pr || !review || links.get(review.code)!==row.number ||
-       row.author?.id!==review.author || row.sourceDigest!==review.digest) return row;
-    // In-memory mapping only. Keep the source, cache, consent and quota intact.
-    return {...row,body:"### Invite code\n\n"+review.code};
-  });
-}
-
-export function projectActivity(row) {
+export function projectActivity(row, {resolveLinks=true}={}) {
   const base = row.pull_request
     ? {number:row.number, updated_at:row.updated_at, merged:Boolean(row.pull_request.merged_at)}
-    : projectIssue(row);
-  if(reviewedFormats.has(row.number))
-    base.sourceDigest=createHash("sha256").update(JSON.stringify([row.title,row.body])).digest("hex");
+    : {...(resolveLinks ? projectIssue(row) : {
+        number:row.number,created_at:row.created_at,updated_at:row.updated_at
+      }),withdrawn:withdrawalSignal(row)};
   return {...base, pr:Boolean(row.pull_request), author:account(row.user)};
 }
 

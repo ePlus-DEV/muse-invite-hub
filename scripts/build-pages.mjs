@@ -1,4 +1,4 @@
-import { canonicalHistory, currentActivity, projectActivity, syncContributors } from "./sync-contributors.mjs";
+import { projectActivity, syncContributors } from "./sync-contributors.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, copyFileSync, lstatSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -6,7 +6,8 @@ import { buildPreview, isSafeSiteFile } from "./preview-core.mjs";
 import { generateSite } from "./site-pages.mjs";
 import { stampSiteAssets } from "./asset-version.mjs";
 import { fetchGitHubJson, GitHubRateLimitError } from "./github-api.mjs";
-import { syncCodeIssueMap, validIssueMap } from "./code-issue-map.mjs";
+import { publicationMap } from "./catalog-publication.mjs";
+import { validIssueMap } from "./code-issue-map.mjs";
 import { indexedHistory, makeIndexClient } from "./d1-github-index.mjs";
 import { readCatalog, recordPath } from "./catalog.mjs";
 import { collectLifecycle } from "./invite-lifecycle.mjs";
@@ -69,16 +70,17 @@ async function listAllRepositoryIssues() {
   client=readonly?null:makeIndexClient({
     endpoint:process.env.TELEGRAM_NOTIFY_URL,secret:process.env.TELEGRAM_NOTIFY_SECRET
   });
-  // Validate coverage before creating feedback threads or updating D1.
-  // A few deleted sources can be quarantined, a truncated history cannot.
+  // Guard the contributor history against truncated responses.
   const expected=new Set(code.map(item=>item.feedbackIssueNumber).filter(Number.isSafeInteger));
-  history=await indexedHistory({kind:"issues",client,project:projectActivity,untilEmpty:true,
+  const resolveLinks=code.some(item=>!item.feedbackIssueNumber && !seededMap[item.code]);
+  history=await indexedHistory({kind:"issues",client,project:row=>projectActivity(row,{resolveLinks}),untilEmpty:true,
     complete:rows=>rows.filter(row=>!row.pr && expected.has(row.number)).length>=expected.size*0.9,
-    accept:currentActivity,
+    accept:row=>typeof row.pr==="boolean" && Object.hasOwn(row,"author") &&
+      (row.pr || (typeof row.withdrawn==="boolean" && (!resolveLinks || typeof row.body==="string"))),
     list:(page,delta)=>api("repos/"+REPO+"/issues?state=all&sort="+
       (delta?"updated&direction=desc":"created&direction=asc")+"&per_page=100&page="+page)});
   listedIssues=history.filter(row=>!row.pr);
-  return canonicalHistory(listedIssues,code);
+
 }
 async function createCanonicalIssue(fields) {
   const res = await fetch("https://api.github.com/repos/" + REPO + "/issues", {
@@ -98,20 +100,10 @@ async function createCanonicalIssue(fields) {
 // Preserve stable, reviewed Issue IDs in source data without changing
 // invites.json: existing trusted preview renderers must accept the catalog.
 const seededMap = JSON.parse(readFileSync(join(output, "data", "code-issues.json"), "utf8"));
-const codeWithIssueRefs = code.map(item => ({
-  ...item,
-  ...(Number.isSafeInteger(seededMap[item.code]) && seededMap[item.code] > 0
-    ? {feedbackIssueNumber:seededMap[item.code]} : {})
-}));
-// PR CI checks local artifacts, not live canonical mappings. Only the trusted
-// online production build verifies and creates canonical GitHub Issues.
-const quarantined = [];
-const issueMap = offline
-  ? Object.fromEntries(codeWithIssueRefs.filter(item => Number.isSafeInteger(item.feedbackIssueNumber) && item.feedbackIssueNumber > 0)
-      .map(item => [item.code, item.feedbackIssueNumber]))
-  : await syncCodeIssueMap(codeWithIssueRefs, listAllRepositoryIssues, createCanonicalIssue,
-      {allowMissing:readonly, onQuarantine:readonly ? null : item => quarantined.push(item)});
-const excluded = new Set(quarantined.map(item => item.code));
+// History feeds contributors, lifecycle timestamps and explicit withdrawals.
+if (!offline) await listAllRepositoryIssues();
+const {map:issueMap,excluded}=await publicationMap(code,seededMap,listedIssues,
+  createCanonicalIssue,{offline,readonly});
 const publishedRecords = code.filter(item => !excluded.has(item.code));
 if (!readonly && (!publishedRecords.length || !validIssueMap(issueMap, publishedRecords))) {
   throw Error("Canonical Issue mapping does not cover every published code");
@@ -122,20 +114,7 @@ publicCatalog = publicCatalog.filter(item => !excluded.has(item.code));
 for (const item of code.filter(item => excluded.has(item.code))) {
   rmSync(join(output, recordPath(item)), {force:true});
 }
-if (quarantined.length) {
-  const indexed = new Set(listedIssues.map(issue=>issue.number));
-  const missing = new Set(quarantined.filter(item=>item.issueNumber && !indexed.has(item.issueNumber)));
-  const summary = missing.size + " missing from Issue history, " +
-    (quarantined.length-missing.size) + " requiring mapping review";
-  // Keep actionable references without repeating removed codes in annotations.
-  const report = quarantined.map(item => "#" + (item.issueNumber ?? "unmapped") + " — " +
-    (missing.has(item) ? "absent from history" : item.reason.replaceAll(item.code,"[code]")));
-  console.warn("::warning title=Canonical mapping quarantine::" + summary);
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    const {appendFileSync} = await import("node:fs");
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, "\n### Canonical mapping quarantine\n" + summary + "\n" + report.map(line => "- " + line).join("\n") + "\n");
-  }
-}
+if (excluded.size) console.log("Publication holds: "+excluded.size);
 writeFileSync(join(output,"data/invites.json"),JSON.stringify(publicCatalog,null,2)+"\n");
 writeFileSync(join(output, "data", "code-issues.json"), JSON.stringify(issueMap, null, 2) + "\n");
 console.log("Mapped " + publishedRecords.length + " published invite codes to canonical GitHub Issues.");
@@ -250,7 +229,7 @@ for (const pr of previewPRs.slice(0, MAX_PREVIEWS)) {
     const files = mergeFiles(mergeSha);
     const dest = join(output, "pr-preview", "pr-" + pr.number);
     const built = buildPreview({ files, readFile: file => readMergeFile(mergeSha, file), dest,
-      number: pr.number, sha: head, mergeSha, origin: ORIGIN });
+      number: pr.number, sha: head, mergeSha, origin: ORIGIN, excluded });
     // The public issue map is produced by trusted main code and covers published
     // codes only. Unmerged codes never create Issues or gain false mappings.
     copyFileSync(join(output, "data", "code-issues.json"),
