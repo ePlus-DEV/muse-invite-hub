@@ -48,6 +48,8 @@ export function parseSelfReportedOwnerCount(comment, code) {
   const text=comment.body.trim();
   const result=(remaining,reportedAt=date)=>whole(remaining)&&reportedAt?
     {remaining:Number(remaining),date:reportedAt}:null;
+  const redeemed=/^Owner update \((\d{4}-\d{2}-\d{2})\): invite code ([A-Z0-9]{6}) has been fully redeemed — 0 invites remaining\.(?: Please update the listing to 0 remaining \/ remove it from the directory\.(?: Thank you!)?)?$/.exec(text);
+  if(redeemed && redeemed[2]===code)return result(0,reportDate(comment.created_at,redeemed[1]));
   const exhausted=parseScreenExhaustionProse(comment,code);
   if(exhausted)return {...exhausted,date};
 

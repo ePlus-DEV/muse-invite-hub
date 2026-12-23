@@ -517,3 +517,17 @@ test("reviewed exhausted screen narrative must match exact owner, capacity, used
   }
   assert.equal(matchesPublishedQuota({...source,body:source.body.replace("3 friends","2 friends")},r,{allowNarrative:true}),false);
 });
+
+test("fully redeemed owner update requires matching code, date, author and published zero",()=>{
+  const issue={number:14,user:comment.user,title:"[Invite] DPNIHH",
+    body:"### Invite code\n\nDPNIHH\n\n### Code source\n\nGitHub (my own code)"};
+  const body="Owner update (2026-11-15): invite code DPNIHH has been fully redeemed — 0 invites remaining. Please update the listing to 0 remaining / remove it from the directory. Thank you!";
+  const zero={...record,reportedCapacity:undefined,reportedUses:undefined,reportedRemaining:0};
+  const matches=(changes={},item=zero)=>matchesPublishedQuota({...comment,body,...changes},item,{issue});
+  assert.equal(matches(),true);
+  assert.equal(matches({},record),false);
+  assert.equal(matches({body:body.replace(code,"ABC123")}),false);
+  assert.equal(matches({body:body.replace("11-15","11-14")}),false);
+  assert.equal(matches({body:body+" Actually 2 left."}),false);
+  assert.equal(matches({user:{...comment.user,id:123}}),false);
+});
