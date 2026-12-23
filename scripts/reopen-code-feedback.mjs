@@ -78,6 +78,15 @@ export function unrelatedReferralCode(body, canonicalCodes) {
 export function isNonActionableFeedback(body) {
   const text=String(body||"").trim();
   if(/^[A-Z0-9]{6}$/i.test(text)||/^(?:thanks|thank you|great work)[!. ]*$/i.test(text))return true;
+  // A free-form promotional pitch with an incidental remaining-count claim is
+  // not a structured quota update. Keep it on the existing thread but do not
+  // reopen a published Issue or elevate the number to catalog data. Deliberate
+  // reports using the supported owner forms are handled below as before.
+  if(/^Update:\\s*\\d+\\s+(?:uses?|invites?|slots?|spots?)\\s+left\\b/i.test(text) &&
+    /\\b(?:redeem|join(?:ing)?|bonus|reward(?:ed)?|free|never pay)\\b/i.test(text) &&
+    /\\b(?:muse\\.ai\\/join|48\\s*h(?:ours?)?|tokens?)\\b/i.test(text) &&
+    !/^(?:\\s*(?:Code|Update type|Remaining invites|Total invites|Used invites|Owner confirmation)\\s*:)/im.test(text))return true;
+
   if(!text)return false;
   // Preserve any actual count, result, ownership confirmation, or report of
   // a redemption problem, even if the comment also contains an advertisement.
