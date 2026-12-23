@@ -47,6 +47,7 @@ jobs:
         startsWith(github.event.issue.title, '[Count update]') ||
         startsWith(github.event.issue.title, '[Code feedback]') ||
         startsWith(github.event.issue.title, '[Telegram submission]') ||
+        contains(github.event.issue.body, 'Muse invite code') ||
         contains(github.event.issue.body, '### Invite code')))
     runs-on: ubuntu-latest
     timeout-minutes: 30

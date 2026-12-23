@@ -939,7 +939,7 @@ async function openBotPrs(token, cache=null){
   return filtered;
 }
 // Never close a new Issue merely because a 6-character token appeared in it.
-// The trusted planner must first establish a valid, fully submitted invite,
+// Require an explicit submission (including the narrow duplicate-only form),
 // an exact catalog match, and an existing canonical discussion or live detail.
 export function resolvedInviteComment({codes,canonicalIssueNumbers=[],liveCodes=[],canonical=false}){
   const list=codes.join(", ");
@@ -983,7 +983,7 @@ export async function wasIssueReopened(number, token, request = api) {
   }
 }
 
-async function resolveListedInvite(issue,result,token){
+export async function resolveListedInvite(issue,result,token){
   const codes=result.codes||[result.code];
   if(!codes.length || codes.some(code=>!CODE_PATTERN.test(code)))return result;
   const canonical=result.outcome==="already-published";
@@ -994,8 +994,20 @@ async function resolveListedInvite(issue,result,token){
     if(!Number.isSafeInteger(n) || n<1 || n===issue.number)continue;
     const original=await api("GET","issues/"+n,token,undefined,true);
     if(!original)return {...result,outcome:"maintainer-review",reason:"Original discussion unavailable: #"+n};
+    if(result.plain && (original.number!==n || issueCodes(original).length!==1))continue;
     if(!original.pull_request && codes.some(code=>issueCodes(original).includes(code))){
       originalRefs.push(n);
+    }
+  }
+  if(result.plain){
+    if(!originalRefs.length || await wasIssueReopened(issue.number,token))
+      return {...result,outcome:"skipped",reason:"Unconfirmed original or reopened discussion."};
+    if(issue.comments!==0){
+      const comments=await api("GET","issues/"+issue.number+"/comments?per_page=100",token);
+      if(comments.length!==issue.comments || comments.some(c=>!(
+          (c.user?.login==="eplus-bot" && c.body?.startsWith(MARKER) && c.body.includes("No automatic Draft PR was created")) ||
+          (c.user?.login==="github-actions[bot]" && c.body?.startsWith("<!-- muse-lifecycle-wait:v1:")))))
+        return {...result,outcome:"skipped",reason:"Existing discussion needs review."};
     }
   }
   const liveCodes=[];
@@ -1013,7 +1025,8 @@ async function resolveListedInvite(issue,result,token){
     return {...result,outcome:"pending-feedback-review"};
   }
   const latest=await api("GET","issues/"+issue.number,token);
-  if(latest.state!=="open" || latest.title!==issue.title || latest.body!==issue.body ||
+  if((result.plain && (latest.locked || latest.comments!==issue.comments)) ||
+      latest.state!=="open" || latest.title!==issue.title || latest.body!==issue.body ||
       latest.updated_at!==issue.updated_at){
     return {...result,outcome:"skipped",reason:"Issue changed while resolving duplicate."};
   }
@@ -1132,6 +1145,36 @@ async function holdEditedProposal(pr,token){
     throw Error("Cannot hold edited proposal for validation");
 }
 
+// Duplicate lookup only. Never pass these unconfirmed submissions to the
+// publication planner. Extra prose may be a report, withdrawal or dispute.
+export function plainInviteCode(issue) {
+  const title=String(issue.title||"").trim();
+  const body=String(issue.body||"").trim().replace(/\r\n/g,"\n");
+  const [first,...rest]=body.split("\n");
+  const promo=/^Muse invite code[: ]+\*{0,2}([A-Z0-9]{6})\*{0,2}(?:, free to redeem within 48h of signup)?\.?$/i.exec(first);
+  const match=promo || /^### Invite code[ \t]*\n\s*([A-Z0-9]{6})$/i.exec(body);
+  if(!match)return null;
+  if(promo && rest.some(line=>![
+    "", "Join: https://muse.ai/join",
+    "Redeem in Settings within 48 hours of joining — both sides get 1 billion Muse tokens.",
+    "加入后 48 小时内在设置兑现，双方各得 10 亿 Muse 词元。"
+  ].includes(line.trim())))return null;
+  const code=match[1].toUpperCase();
+  return [code,"[Invite]","[Invite] "+code,"[Share] "+code,"Muse invite code "+code,
+    "[Share] Muse invite "+code+" — 48h redeem, 1B tokens for both"].includes(title)?code:null;
+}
+
+export function plainDuplicate(issue,catalog,prs) {
+  const code=plainInviteCode(issue);
+  if(!code || !Number.isSafeInteger(issue.number) || issue.locked || issue.pull_request || issue.state!=="open" ||
+     issue.labels?.some(l=>["keep-open","do-not-close","pinned"].includes(l.name)) ||
+     catalog.some(row=>originalIssueNumber(row)===issue.number))return null;
+  const root=originalIssueNumber(catalog.find(row=>row.code===code));
+  if(!Number.isSafeInteger(root) || root<1 || root>=issue.number || prs.some(pr=>pr.head.ref.startsWith("auto/issue-"+issue.number+"-") ||
+    pr.title?.includes(code) || pr.body?.includes("#"+issue.number)))return null;
+  return {outcome:"already-listed",code,canonicalIssueNumber:root,plain:true};
+}
+
 async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   if(issue.state!=="open" || issue.pull_request) return {outcome:"skipped",reason:"Issue not open."};
   const committed=getCatalog(mainSHA);
@@ -1146,6 +1189,11 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
     const fresh=await api("GET","issues/"+issue.number,token);
     if(fresh.state!=="open"||fresh.body!==issue.body||fresh.title!==issue.title)return {outcome:"deferred"};
     await holdEditedProposal(pending,token);
+  }
+  if(plainInviteCode(issue)){
+    const duplicate=plainDuplicate(issue,catalog,prs);
+    if(duplicate)return duplicate;
+    return {outcome:"needs-review",reason:"Please complete the Share Code form with the source and contributor checklist"};
   }
   if (inviteNeedsConfirmationReview(issue)) {
     if(existingInviteForReview(issue,catalog))return {outcome:"maintainer-review",reason:"Existing listing; verify original discussion before requesting consent."};
