@@ -450,7 +450,7 @@
         toggle.setAttribute("aria-label", opening ? "Close navigation menu" : "Open navigation menu");
       });
       nav.addEventListener("click", event => {
-        if (event.target.closest("a")) closeMenu();
+        if (event.target.closest("a") || event.target.closest("[data-nav-dialog-trigger]")) closeMenu();
       });
       document.addEventListener("pointerdown", event => {
         if (!header.contains(event.target)) closeMenu();
