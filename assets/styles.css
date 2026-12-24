@@ -964,8 +964,11 @@ body:has(.hero.has-ticket) { background:#faf9f6 }
 .hero.has-ticket .hero-art,
 .hero.has-ticket .hero-actions,
 .hero.has-ticket .hero-intro,
+.hero.has-ticket .hero-market .eyebrow,
 .hero.has-ticket .eyebrow { display:none }
-.hero.has-ticket .hero-content {
+.hero.has-ticket .hero-market { justify-content:flex-end; margin:0 }
+.hero.has-ticket .visitor-country::before { display:none }
+.hero.has-ticket .hero-content h1 {
   position:absolute;
   width:1px;
   height:1px;
