@@ -84,8 +84,51 @@
       </div>
     </section>
 
+    <section class="overview container" aria-label="Community statistics">
+      <div class="overview-shell">
+        <div class="overview-stat"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><div><strong id="stat-total">—</strong><span>Invite Codes Shared</span></div></div>
+        <div class="overview-stat"><i class="fa-solid fa-users" aria-hidden="true"></i><div><strong id="stat-contributors">—</strong><span>Community Contributors</span></div></div>
+        <div class="overview-stat"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i><div><strong id="stat-weekly">—</strong><span>Codes Added in 7 Days</span></div></div>
+        <div class="overview-stat"><i class="fa-solid fa-coins" aria-hidden="true"></i><div><strong id="stat-tokens">—</strong><span>Potential AI Tokens · reported</span></div></div>
+      </div>
+      <p class="overview-note">Community-reported availability; rewards are not guaranteed.</p>
+      <details class="overview-note"><summary>How we calculate these numbers</summary>
+      <p class="overview-note">The 7-day count includes codes added today and during the previous six calendar days (UTC).</p>
+      <p class="overview-note" id="stat-token-context" role="status" aria-live="polite">Token potential uses only dated owner reports. Other codes display an unverified 30/30 policy default, not a live or confirmed remaining balance.</p>
+      <p class="overview-source">At the <a href="https://x.com/Muse/status/2100268557229531376" target="_blank" rel="noopener noreferrer">announced 1 billion tokens per eligible redemption</a> (new-user reward only). Counts are dated community reports, not live availability or guaranteed rewards.</p>
+      </details>
+    </section>
+
     <section class="directory container" id="codes" aria-labelledby="directory-title">
+      <dialog class="view-dialog" id="view-dialog" aria-labelledby="view-title">
+        <form method="dialog">
+          <div class="view-heading">
+            <h2 id="view-title">Appearance</h2>
+            <button type="submit" aria-label="Close">×</button>
+          </div>
+          <fieldset>
+            <legend>Layout</legend>
+            <div class="view-options">
+              <label><span class="view-thumbnail classic-thumb" aria-hidden="true"></span>
+                <input type="radio" name="layout" value="classic" checked> Classic</label>
+              <label><span class="view-thumbnail ticket-thumb" aria-hidden="true"></span>
+                <input type="radio" name="layout" value="ticket"> Ticket</label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Browse codes</legend>
+            <label><input type="radio" name="browse" value="more" checked> Load more</label>
+            <label><input type="radio" name="browse" value="pages"> Pagination</label>
+            <label><input type="radio" name="browse" value="auto"> Auto-load on scroll</label>
+          </fieldset>
+          <div class="view-heading">
+            <small>12 codes at a time</small>
+            <button type="submit" class="button button-primary">Done</button>
+          </div>
+        </form>
+      </dialog>
       <div class="directory-heading">
+        <button class="view-button button button-outlined" id="view-button" type="button" aria-haspopup="dialog" aria-controls="view-dialog" hidden><i class="fa-solid fa-sliders" aria-hidden="true"></i> Appearance</button>
         <div><p class="section-kicker">THE DIRECTORY</p><h2 id="directory-title">Explore invites<span class="heading-period">.</span></h2></div>
         <span class="results-count" id="result-count">Loading invitations…</span>
       </div>
@@ -187,25 +230,17 @@
         <button type="button" class="saved-filter" id="saved-filter" data-source="saved" aria-pressed="false" data-tooltip="Show bookmarked codes on this device. No login or cloud sync."><i class="fa-regular fa-bookmark" aria-hidden="true"></i> Saved <span class="saved-count" id="saved-count">0</span></button>
       </div>
       <div class="cards-grid" id="code-grid" aria-live="off"><div class="loading-card">Loading community codes…</div></div>
+      <nav class="directory-pages" id="directory-pages" aria-label="Invite pages" hidden>
+        <button type="button" id="previous-page" aria-label="Previous page" aria-controls="code-grid">‹</button>
+        <select id="directory-page" aria-label="Choose page" aria-controls="code-grid"></select>
+        <button type="button" id="next-page" aria-label="Next page" aria-controls="code-grid">›</button>
+      </nav>
       <div class="directory-more" id="directory-more" hidden><button type="button" class="button button-outlined" id="load-more-codes" aria-controls="code-grid">Load more <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button></div>
       <div class="empty-state" id="empty-state" hidden><div class="empty-symbol" aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></div><h3 id="empty-title">No matching codes</h3><p id="empty-description">Try another search or help the community by sharing your code.</p><a class="button button-primary" href="https://github.com/ePlus-DEV/muse-invite-hub/issues/new?template=share-code.yml" target="_blank" rel="noopener noreferrer">Share a code</a></div>
       <p class="directory-footnote"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Community codes are not verified by Muse. 30/30 is an unconfirmed default for codes without an owner count report; real reports are dated and not live.</p>
       <p id="live-message" class="sr-only" role="status" aria-live="polite"></p>
     </section>
-    <section class="overview container" aria-label="Community statistics">
-      <div class="overview-shell">
-        <div class="overview-stat"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><div><strong id="stat-total">—</strong><span>Invite Codes Shared</span></div></div>
-        <div class="overview-stat"><i class="fa-solid fa-users" aria-hidden="true"></i><div><strong id="stat-contributors">—</strong><span>Community Contributors</span></div></div>
-        <div class="overview-stat"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i><div><strong id="stat-weekly">—</strong><span>Codes Added in 7 Days</span></div></div>
-        <div class="overview-stat"><i class="fa-solid fa-coins" aria-hidden="true"></i><div><strong id="stat-tokens">—</strong><span>Potential AI Tokens · reported</span></div></div>
-      </div>
-      <p class="overview-note">Community-reported availability; rewards are not guaranteed.</p>
-      <details class="overview-note"><summary>How we calculate these numbers</summary>
-      <p class="overview-note">The 7-day count includes codes added today and during the previous six calendar days (UTC).</p>
-      <p class="overview-note" id="stat-token-context" role="status" aria-live="polite">Token potential uses only dated owner reports. Other codes display an unverified 30/30 policy default, not a live or confirmed remaining balance.</p>
-      <p class="overview-source">At the <a href="https://x.com/Muse/status/2100268557229531376" target="_blank" rel="noopener noreferrer">announced 1 billion tokens per eligible redemption</a> (new-user reward only). Counts are dated community reports, not live availability or guaranteed rewards.</p>
-      </details>
-    </section>
+
 
     <section class="help-section container" id="about" aria-labelledby="about-title">
       <h2 class="about-title" id="about-title">About Muse Invite Hub</h2>

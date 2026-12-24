@@ -645,7 +645,10 @@
   }
 
   function render(resetLimit = false) {
-    if (resetLimit) displayLimit = PAGE_SIZE;
+    if (resetLimit) {
+      displayLimit = PAGE_SIZE;
+      pageIndex = 0;
+    }
     const q = searchInput.value.trim().toLowerCase();
     const visible = codes.filter(item =>
       (availabilityFilter === "reported"
@@ -660,14 +663,17 @@
        String(item.note || "").toLowerCase().includes(q))
     );
     visible.sort((a, b) => features.compareCodes(a, b, sortValue));
-    updateTicket(visible, resetLimit);
-    const page = visible.slice(0, displayLimit);
+    matches = visible;
+    const paged = browse === "pages";
+    pageIndex = Math.min(pageIndex, Math.max(0, Math.ceil(visible.length / PAGE_SIZE) - 1));
+    const start = paged ? pageIndex * PAGE_SIZE : 0;
+    const page = visible.slice(start, paged ? start + PAGE_SIZE : displayLimit);
+    updateTicket(layout === "ticket" ? (paged ? page : visible) : [], resetLimit);
     grid.replaceChildren(...page.map(createCard));
-    resultCount.textContent = "Showing " + page.length.toLocaleString("en-US") +
-      " of " + visible.length.toLocaleString("en-US") + " codes";
-    more.hidden = visible.length <= displayLimit;
-    if (!more.hidden) moreButton.firstChild.textContent =
-      "Load " + Math.min(PAGE_SIZE, visible.length - displayLimit) + " more ";
+    const range = paged && page.length ? (start + 1) + "–" + (start + page.length)
+      : page.length.toLocaleString("en-US");
+    resultCount.textContent = "Showing " + range + " of " + visible.length.toLocaleString("en-US") + " codes";
+    updateNavigation();
     empty.hidden = visible.length !== 0;
     grid.hidden = visible.length === 0;
     if (visible.length === 0) {
@@ -853,19 +859,132 @@
   document.addEventListener("pointerdown", event => {
     if (!sortTrigger.parentElement.contains(event.target)) closeSortMenu();
   });
-  moreButton.addEventListener("click", () => {
-    const previousCount = grid.children.length;
-    displayLimit += PAGE_SIZE;
-    render();
-    const next = grid.children[previousCount];
-    if (next) {
-      next.tabIndex = -1;
-      next.focus({ preventScroll: true });
+  const preferences = document.getElementById("view-dialog");
+  const viewButton = document.getElementById("view-button");
+  const pager = document.getElementById("directory-pages");
+  const pageSelect = document.getElementById("directory-page");
+  const previousPage = document.getElementById("previous-page");
+  const nextPage = document.getElementById("next-page");
+  const viewKey = "muse.directory.view.v1";
+  let layout = "classic";
+  let browse = "more";
+  let pageIndex = 0;
+  let matches = [];
+  let observer;
+
+  function applyLayout() {
+    const directory = document.getElementById("codes");
+    const overview = document.querySelector?.(".overview");
+    if (!directory || !overview) return;
+    directory.classList.toggle("ticket-layout", layout === "ticket");
+    if (layout === "ticket") directory.after(overview);
+    else directory.before(overview);
+  }
+
+  function setupPreferences() {
+    if (!preferences?.showModal || !viewButton) return;
+    try {
+      const stored = JSON.parse(localStorage.getItem(viewKey));
+      if (stored?.layout === "ticket") layout = "ticket";
+      if (["auto", "pages"].includes(stored?.browse)) browse = stored.browse;
+    } catch { /* Blocked or invalid storage: use defaults. */ }
+    const form = preferences.querySelector("form");
+    form.elements.layout.value = layout;
+    form.elements.browse.value = browse;
+    applyLayout();
+    viewButton.hidden = false;
+    let openingLayout;
+    viewButton.addEventListener("click", () => {
+      openingLayout = layout;
+      preferences.showModal();
+    });
+    preferences.addEventListener("close", () => {
+      if (layout !== openingLayout) hero?.scrollIntoView({ block: "start" });
+    });
+    form.addEventListener("change", () => {
+      const reset = browse !== form.elements.browse.value;
+      browse = form.elements.browse.value;
+      layout = form.elements.layout.value;
+      try {
+        localStorage.setItem(viewKey, JSON.stringify({ layout, browse }));
+      } catch { /* Session-only preferences still work. */ }
+      applyLayout();
+      render(reset);
+    });
+  }
+
+  function updateNavigation() {
+    observer?.disconnect();
+    observer = undefined;
+    const pages = browse === "pages";
+    const total = Math.ceil(matches.length / PAGE_SIZE);
+    more.hidden = pages || displayLimit >= matches.length;
+    if (pager) pager.hidden = !pages || total < 2;
+    if (pages) {
+      if (total > 1) {
+        pageSelect.replaceChildren(...Array.from({ length: total }, (_, i) => {
+          const option = el("option", "", (i + 1) + " / " + total);
+          option.value = String(i);
+          return option;
+        }));
+        pageSelect.value = String(pageIndex);
+        previousPage.disabled = pageIndex === 0;
+        nextPage.disabled = pageIndex === total - 1;
+      }
+      return;
     }
-    announcer.textContent = "Loaded more invite codes.";
-  });
+    if (more.hidden) return;
+    moreButton.firstChild.textContent =
+      "Load " + Math.min(PAGE_SIZE, matches.length - displayLimit) + " more ";
+    // The button remains usable by keyboard and on browsers without observers.
+    if (browse === "auto" && typeof IntersectionObserver === "function") {
+      observer = new IntersectionObserver((entries, source) => {
+        if (source === observer && entries.some(entry => entry.isIntersecting)) {
+          appendCodes(false);
+        }
+      }, { rootMargin: "0px 0px 160px" });
+      observer.observe(more);
+    }
+  }
+
+  function appendCodes(manual) {
+    if (more.hidden || browse === "pages") return;
+    const start = displayLimit;
+    const batch = matches.slice(start, start + PAGE_SIZE);
+    displayLimit += PAGE_SIZE;
+    grid.append(...batch.map(createCard));
+    resultCount.textContent = "Showing " + grid.children.length.toLocaleString("en-US") +
+      " of " + matches.length.toLocaleString("en-US") + " codes";
+    updateNavigation();
+    const first = grid.children[start];
+    if (manual && first) {
+      first.tabIndex = -1;
+      first.focus({ preventScroll: true });
+    }
+    announcer.textContent = "Loaded " + batch.length + " more invite codes.";
+  }
+
+  function goToPage(index) {
+    if (browse !== "pages" || index < 0 || index * PAGE_SIZE >= matches.length) return;
+    pageIndex = index;
+    render();
+    const first = grid.children[0];
+    if (first) {
+      first.tabIndex = -1;
+      first.focus({ preventScroll: true });
+      first.scrollIntoView({ block: "start" });
+    }
+    announcer.textContent = resultCount.textContent;
+  }
+
+  previousPage?.addEventListener("click", () => goToPage(pageIndex - 1));
+  nextPage?.addEventListener("click", () => goToPage(pageIndex + 1));
+  pageSelect?.addEventListener("change", () => goToPage(Number(pageSelect.value)));
+  moreButton.addEventListener("click", () => appendCodes(true));
+  setupPreferences();
+
   document.addEventListener("keydown", event => {
-    if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey &&
+    if (!preferences?.open && event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey &&
       !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
       event.preventDefault();
       searchInput.focus();
