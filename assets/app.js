@@ -601,6 +601,7 @@
   let ticketCopy;
   let ticketTransitionTimer = null;
   let ticketTransitioning = false;
+  let ticketOutgoing;
   // One tab's draw history survives reloads, but never changes invite status.
   const ticketHistoryKey = "muse.ticket.seen.v1";
   const seenTickets = new Set();
@@ -652,6 +653,8 @@
     if (ticketTransitionTimer !== null) window.clearTimeout(ticketTransitionTimer);
     ticketTransitionTimer = null;
     ticketTransitioning = false;
+    ticketOutgoing?.remove();
+    ticketOutgoing = undefined;
     ticket.classList.remove("is-tearing", "is-revealing");
     shuffle.removeAttribute("aria-disabled");
     if (ticketCopy) ticketCopy.disabled = false;
@@ -678,18 +681,31 @@
       reveal();
       return;
     }
+    // A non-interactive snapshot of the old ticket moves above the live ticket.
+    // Unlike a fade-out/fade-in, the old parts stay visible while the new code arrives.
+    ticketOutgoing = el("div", "ticket-outgoing");
+    ticketOutgoing.setAttribute("aria-hidden", "true");
+    ticketOutgoing.setAttribute("inert", "");
+    ticketOutgoing.append(face.cloneNode(true), stub.cloneNode(true));
+    // Preserve the outgoing track sizes even if the next caption wraps differently.
+    const tracks = window.getComputedStyle?.(ticket);
+    if (tracks) {
+      ticketOutgoing.style.gridTemplateColumns = tracks.gridTemplateColumns;
+      ticketOutgoing.style.gridTemplateRows = tracks.gridTemplateRows;
+    }
+    ticket.append(ticketOutgoing);
     ticketTransitioning = true;
     shuffle.setAttribute("aria-disabled", "true");
     if (ticketCopy) ticketCopy.disabled = true;
     ticket.classList.add("is-tearing");
-    // Keep the native shuffle button mounted/focused throughout the tear.
+    // The live shuffle button stays mounted and focused under the decorative snapshot.
     ticketTransitionTimer = window.setTimeout(() => {
-      ticket.classList.remove("is-tearing");
       reveal();
       if (ticketCopy) ticketCopy.disabled = true;
+      ticket.classList.remove("is-tearing");
       ticket.classList.add("is-revealing");
-      ticketTransitionTimer = window.setTimeout(finishTicketTransition, 160);
-    }, 240);
+      ticketTransitionTimer = window.setTimeout(finishTicketTransition, 540);
+    }, 280);
   });
 
   function updateTicket(visible, reset) {
