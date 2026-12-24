@@ -1180,6 +1180,8 @@ body:has(.hero.has-ticket) { background:var(--bg) }
 .view-heading h2 { font-size:23px; margin:0 }
 .view-heading small { color:var(--muted) }
 .view-heading button[aria-label] { border:0; border-radius:10px; flex:none; background:transparent; color:var(--muted); font-size:26px; width:44px; height:44px; cursor:pointer }
+.view-heading button[aria-label]:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.view-heading button[aria-label]:hover{background:var(--blue-soft);color:var(--blue)}
 .view-dialog fieldset { border:0; margin:14px 0; padding:0; min-width:0 }
 .view-dialog legend { font-weight:800; margin-bottom:6px }
 .view-dialog label { display:flex; align-items:center; gap:8px; min-height:44px; cursor:pointer; font-size:15px }
@@ -1385,6 +1387,14 @@ body:has(.hero.has-ticket) { background:var(--bg) }
 /* Ticket follows the global palette, without a layout-specific color override. */
 :root{--ticket-fill:var(--primary-fill,var(--blue));--ticket-hover:var(--primary-hover,var(--blue-hover));--accent-tint:var(--blue-soft);--accent-tint:color-mix(in srgb,var(--blue-soft) 48%,var(--surface));--accent-glow:var(--bg);--accent-glow:color-mix(in srgb,var(--blue-soft) 35%,var(--bg))}
 html[data-accent] .ticket-face .ticket-code:focus-visible{outline-color:#fff}
+
+/* Browse mode cards use native radios and the same selected state as Theme. */
+.browse-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.view-dialog .browse-options label{position:relative;min-width:0;min-height:60px;flex-direction:column;justify-content:center;gap:6px;padding:8px 2px;border:1px solid var(--line);border-radius:10px;color:var(--muted);font-size:12px;font-weight:700;text-align:center;line-height:1.2}
+.view-dialog .browse-options label i{font-size:18px}
+.view-dialog .browse-options input{position:absolute;width:1px;height:1px;opacity:0}
+.view-dialog .browse-options label:has(:checked){border-color:var(--blue);background:var(--blue-soft);color:var(--blue)}
+.view-dialog .browse-options label:has(:focus-visible){outline:2px solid var(--blue);outline-offset:2px}
 
 /* Batch size is a compact native select, with the shared neutral/contrast-safe palette. */
 .view-dialog .view-page-size{justify-content:space-between;margin-top:8px;gap:12px;font-weight:700}
