@@ -587,13 +587,14 @@ test("all interactive accent surfaces share the global palette, with semantic ma
   assert.match(map,/\.map-land-reported\{fill:#f7d28b/);
 });
 
-test("ticket draws update in place without animation or repeating eligible codes", async () => {
+test("ticket draws scramble only decorative glyphs, avoid repeats and preserve controls", async () => {
   const app=read("assets/app.js");
   const block=app.slice(app.indexOf("  // The ticket is an enhancement."),app.indexOf("  function render(resetLimit"));
   assert.ok(block.includes("function updateTicket"));
   function browser({stored=null,reduced=true,blocked=false}={}) {
     const timers=new Map();let nextTimer=0,history=stored;
     const pending=[];
+    const announcer={textContent:""};
     const nodes=[];
     const el=(tag,className,textContent="")=>{
       const classes=new Set(className.split(" ")),attrs=new Map(),listeners=new Map();
@@ -607,23 +608,25 @@ test("ticket draws update in place without animation or repeating eligible codes
       nodes.push(node);return node;
     };
     const hero=el("div","hero");
-    const context={document:{querySelector:()=>hero,createTextNode:text=>({textContent:text})},el,icon:c=>el("i",c),
+    const context={document:{querySelector:()=>hero,createTextNode:text=>({textContent:text})},el,icon:c=>el("i",c),announcer,
       features:{isReportedExhausted:item=>item.exhausted},reportedRemaining:item=>item.remaining===undefined?null:{remaining:item.remaining},
       sourceInfo:()=>({}),copyCode:(code,button,isCurrent)=>new Promise(resolve=>pending.push({code,finish(){if(isCurrent())button.replaceChildren({textContent:"Copied!"});resolve();}})),Math:Object.assign(Object.create(Math),{random:()=>0}),
       window:{sessionStorage:{getItem(){if(blocked)throw Error("blocked");return history;},setItem(k,v){if(blocked)throw Error("blocked");history=v;}},
         matchMedia:()=>({matches:reduced}),setTimeout(fn){const id=++nextTimer;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id)}};
-    runInNewContext(block+"\nglobalThis.api={updateTicket,shuffle,ticket,serial,stub,ticketCopy};",context);
+    runInNewContext(block+"\nglobalThis.api={updateTicket,shuffle,ticket,serial,serialGlyphs,face,stub,ticketCopy};",context);
     const api=context.api;
-    return {api,timers,pending,history:()=>history,current:()=>api.serial.textContent,draw:()=>api.shuffle.listeners.get("click")(),copy:()=>api.ticketCopy.listeners.get("click")(),
+    return {api,timers,pending,announcer,history:()=>history,current:()=>api.serialGlyphs.map(g=>g.textContent).join(""),draw:()=>api.shuffle.listeners.get("click")(),copy:()=>api.ticketCopy.listeners.get("click")(),
       update:(items,reset=false)=>api.updateTicket(items,reset),tick(){const [id,fn]=timers.entries().next().value;timers.delete(id);fn();}};
   }
   const items=["AAA001","AAA002","AAA003","AAA004"].map(code=>({code}));
   const excluded=[{code:"BAD001",exhausted:true},{code:"BAD002",remaining:0}];
   const b=browser();
   b.update([...items,...excluded]);
+  assert.equal(b.announcer.textContent,"","initial render does not announce a random draw");
   const drawn=[b.current()];
   for(let i=1;i<items.length;i++){b.draw();drawn.push(b.current());}
   assert.equal(new Set(drawn).size,4);assert.deepEqual(drawn,items.map(i=>i.code));
+  assert.equal(b.announcer.textContent,"New invite code: A A A 0 0 4","reduced motion announces settled code despite unchanged caption");
   b.draw();assert.notEqual(b.current(),drawn.at(-1));assert.equal(b.current(),"AAA001");
   b.draw();assert.notEqual(b.current(),"AAA001");assert.notEqual(b.current(),"AAA004");
   const first=browser();first.update(items);first.draw();
@@ -639,7 +642,7 @@ test("ticket draws update in place without animation or repeating eligible codes
     const safe=browser({stored:invalid});safe.update(items);assert.ok(items.some(i=>i.code===safe.current()));
   }
   const blocked=browser({blocked:true});blocked.update(items);blocked.draw();assert.equal(blocked.current(),"AAA002");
-  const instant=browser({reduced:false});instant.update(items);
+  const instant=browser({reduced:true});instant.update(items);
   const originalFace=instant.api.ticket.children[0], originalStub=instant.api.stub, originalCopy=instant.api.ticketCopy;
   const initialCopyLabel=originalCopy.children[1].textContent;
   instant.draw();assert.equal(instant.current(),"AAA002");
@@ -658,6 +661,47 @@ test("ticket draws update in place without animation or repeating eligible codes
   assert.equal(originalCopy.children[0].textContent,"Copied!");
   instant.draw();assert.equal(originalCopy.children[1].textContent,initialCopyLabel);
   assert.equal(instant.timers.size,0,"old copy feedback timer is cleared when code changes");
+  const animated=browser({reduced:false});animated.update(items);
+  const originalGlyphs=[...animated.api.serialGlyphs];
+  assert.equal(animated.api.serial.attrs.get("href"),"./codes/AAA001/");
+  assert.equal(animated.api.serial.attrs.get("aria-label"),"Invite code AAA001");
+  assert.equal(animated.api.face.attrs.has("aria-live"),false,"avoid a competing live region");
+  animated.draw();
+  assert.equal(animated.announcer.textContent,"","no announcement while drawing");
+  assert.notEqual(animated.current(),"AAA002","the visual starts scrambled");
+  assert.equal(animated.api.serial.attrs.has("href"),false);
+  assert.equal(animated.api.serial.attrs.get("aria-label"),"Selecting another code");
+  assert.equal(animated.api.face.attrs.get("aria-busy"),"true");
+  assert.equal(animated.api.ticketCopy.disabled,true);
+  assert.equal(animated.api.shuffle.attrs.get("aria-disabled"),"true");
+  assert.equal(animated.timers.size,1);
+  assert.equal(JSON.parse(animated.history()).includes("AAA002"),false,"unsettled draws are not saved");
+  await animated.copy();assert.equal(animated.pending.length,0,"temporary text cannot be copied");
+  animated.draw();assert.equal(animated.timers.size,1,"rapid clicks cannot start a second draw");
+  for(let i=0;i<5;i++)animated.tick();
+  assert.equal(animated.current().slice(0,3),"AAA","first three glyphs lock from left to right");
+  assert.notEqual(animated.current(),"AAA002");
+  assert.equal(animated.announcer.textContent,"","partial glyphs are never announced");
+  for(let i=0;i<5;i++)animated.tick();
+  assert.equal(animated.current(),"AAA002");
+  assert.equal(animated.announcer.textContent,"New invite code: A A A 0 0 2","settled code is announced even if caption did not change");
+  assert.equal(animated.api.serial.attrs.get("href"),"./codes/AAA002/");
+  assert.equal(animated.api.serial.attrs.get("aria-label"),"Invite code AAA002");
+  assert.equal(animated.api.face.attrs.has("aria-busy"),false);
+  assert.equal(animated.api.ticketCopy.disabled,false);
+  assert.equal(animated.api.shuffle.attrs.has("aria-disabled"),false);
+  assert.equal(animated.timers.size,0);
+  assert.deepEqual([...animated.api.serialGlyphs],originalGlyphs,"glyph nodes never remount");
+  animated.draw();animated.update([items[3]],true);
+  assert.equal(animated.current(),"AAA004");
+  assert.equal(animated.announcer.textContent,"New invite code: A A A 0 0 2","cancelled draw does not announce a false result");
+  assert.equal(animated.timers.size,0,"filter changes cancel the unfinished draw");
+  assert.equal(JSON.parse(animated.history()).includes("AAA003"),false);
+  assert.equal(animated.api.serial.attrs.get("href"),"./codes/AAA004/");
+  assert.equal(animated.api.serial.children[0].attrs.get("aria-hidden"),"true");
+  assert.match(css,/\.ticket-code-visual\{[^}]*grid-template-columns:repeat\(6,1ch\)[^}]*monospace/);
+  assert.match(css,/\.ticket-code\.is-scrambling\{pointer-events:none;user-select:none/);
+  assert.match(app,/ticketScrambleTimer = window\.setTimeout\(tick, 60\)/);
   assert.doesNotMatch(app,/ticketTransition|ticketOutgoing|is-tearing|is-revealing/);
   assert.doesNotMatch(css,/ticket-tear|ticket-reveal|ticket-outgoing|is-tearing|is-revealing/);
   assert.match(app,/if \(isCurrent\(\)\) button\.replaceChildren/);
