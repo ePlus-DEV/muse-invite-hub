@@ -83,23 +83,10 @@
         </script>
       </div>
     </section>
-    <section class="overview container" aria-label="Community statistics">
-      <div class="overview-shell">
-        <div class="overview-stat"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><div><strong id="stat-total">—</strong><span>Invite Codes Shared</span></div></div>
-        <div class="overview-stat"><i class="fa-solid fa-users" aria-hidden="true"></i><div><strong id="stat-contributors">—</strong><span>Community Contributors</span></div></div>
-        <div class="overview-stat"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i><div><strong id="stat-weekly">—</strong><span>Codes Added in 7 Days</span></div></div>
-        <div class="overview-stat"><i class="fa-solid fa-coins" aria-hidden="true"></i><div><strong id="stat-tokens">—</strong><span>Potential AI Tokens · reported</span></div></div>
-      </div>
-      <p class="overview-note">Community-reported availability; rewards are not guaranteed.</p>
-      <details class="overview-note"><summary>How we calculate these numbers</summary>
-      <p class="overview-note">The 7-day count includes codes added today and during the previous six calendar days (UTC).</p>
-      <p class="overview-note" id="stat-token-context" role="status" aria-live="polite">Token potential uses only dated owner reports. Other codes display an unverified 30/30 policy default, not a live or confirmed remaining balance.</p>
-      <p class="overview-source">At the <a href="https://x.com/Muse/status/2100268557229531376" target="_blank" rel="noopener noreferrer">announced 1 billion tokens per eligible redemption</a> (new-user reward only). Counts are dated community reports, not live availability or guaranteed rewards.</p>
-      </details>
-    </section>
+
     <section class="directory container" id="codes" aria-labelledby="directory-title">
       <div class="directory-heading">
-        <div><p class="section-kicker">THE DIRECTORY</p><h2 id="directory-title">Find your invitation<span class="heading-period">.</span></h2></div>
+        <div><p class="section-kicker">THE DIRECTORY</p><h2 id="directory-title">Explore invites<span class="heading-period">.</span></h2></div>
         <span class="results-count" id="result-count">Loading invitations…</span>
       </div>
       <div class="directory-toolbar">
@@ -186,6 +173,7 @@
       <div class="availability-filters" role="group" aria-label="Filter by reported invite availability">
         <button type="button" class="availability-filter is-active" data-availability="not-exhausted" aria-pressed="true">Not reported exhausted</button>
         <button type="button" class="availability-filter" data-availability="all" aria-pressed="false">All codes</button>
+        <button type="button" class="availability-filter" data-availability="reported" aria-pressed="false">Owner reported</button>
         <button type="button" class="availability-filter" data-availability="exhausted" aria-pressed="false"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> Exhausted <span id="exhausted-count">0</span></button>
       </div>
       <p class="availability-filter-note">Exhausted means a dated report of zero remaining invites. Other codes may still have unknown availability.</p>
@@ -204,6 +192,21 @@
       <p class="directory-footnote"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Community codes are not verified by Muse. 30/30 is an unconfirmed default for codes without an owner count report; real reports are dated and not live.</p>
       <p id="live-message" class="sr-only" role="status" aria-live="polite"></p>
     </section>
+    <section class="overview container" aria-label="Community statistics">
+      <div class="overview-shell">
+        <div class="overview-stat"><i class="fa-solid fa-layer-group" aria-hidden="true"></i><div><strong id="stat-total">—</strong><span>Invite Codes Shared</span></div></div>
+        <div class="overview-stat"><i class="fa-solid fa-users" aria-hidden="true"></i><div><strong id="stat-contributors">—</strong><span>Community Contributors</span></div></div>
+        <div class="overview-stat"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i><div><strong id="stat-weekly">—</strong><span>Codes Added in 7 Days</span></div></div>
+        <div class="overview-stat"><i class="fa-solid fa-coins" aria-hidden="true"></i><div><strong id="stat-tokens">—</strong><span>Potential AI Tokens · reported</span></div></div>
+      </div>
+      <p class="overview-note">Community-reported availability; rewards are not guaranteed.</p>
+      <details class="overview-note"><summary>How we calculate these numbers</summary>
+      <p class="overview-note">The 7-day count includes codes added today and during the previous six calendar days (UTC).</p>
+      <p class="overview-note" id="stat-token-context" role="status" aria-live="polite">Token potential uses only dated owner reports. Other codes display an unverified 30/30 policy default, not a live or confirmed remaining balance.</p>
+      <p class="overview-source">At the <a href="https://x.com/Muse/status/2100268557229531376" target="_blank" rel="noopener noreferrer">announced 1 billion tokens per eligible redemption</a> (new-user reward only). Counts are dated community reports, not live availability or guaranteed rewards.</p>
+      </details>
+    </section>
+
     <section class="help-section container" id="about" aria-labelledby="about-title">
       <h2 class="about-title" id="about-title">About Muse Invite Hub</h2>
       <details class="help-disclosure">

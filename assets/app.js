@@ -415,6 +415,13 @@
     amount.append(icon("fa-solid fa-chart-simple"));
     amount.append(document.createTextNode(" Availability: " + availability));
     info.append(amount);
+    if (remaining?.date && remaining.basis !== "default") {
+      const meter = el("progress", "invite-meter");
+      meter.max = remaining.total;
+      meter.value = remaining.remaining;
+      meter.setAttribute("aria-hidden", "true");
+      info.append(meter);
+    }
     const date = el("p", "card-date");
     date.append(icon("fa-regular fa-clock"));
     const line = el("span", "card-date-text");
@@ -568,11 +575,82 @@
     updateCopiedCard(card);
     return card;
   }
+  // The ticket is an enhancement. Keep the original hero for errors and empty results.
+  const hero = document.querySelector?.(".hero");
+  const ticket = el("div", "invite-ticket");
+  const face = el("div", "ticket-face");
+  const serial = el("a", "ticket-code");
+  const caption = el("p", "ticket-caption");
+  const stub = el("div", "ticket-stub");
+  const shuffle = el("button", "ticket-next", "Try another ");
+  shuffle.type = "button";
+  shuffle.setAttribute("aria-label", "Try another code");
+  shuffle.append(icon("fa-solid fa-shuffle"));
+  face.setAttribute("aria-live", "polite");
+  face.setAttribute("aria-atomic", "true");
+  face.append(el("span", "ticket-brand", "✦  Muse  /  Community invite"), serial, caption);
+  stub.append(el("span", "ticket-barcode", "Muse Invite Hub"), shuffle);
+  ticket.append(face, stub);
+  ticket.hidden = true;
+  hero?.append(ticket);
+  let pool = [];
+  let current = -1;
+  let ticketCopy;
+
+  function showTicket(index) {
+    const item = pool[index];
+    current = index;
+    const quota = reportedRemaining(item);
+    const source = sourceInfo(item);
+    serial.textContent = item.code;
+    serial.href = "./codes/" + encodeURIComponent(item.code) + "/";
+    const balance = quota?.date && quota.basis !== "default"
+      ? quota.remaining + " of " + quota.total + " left · Reported " + quota.date
+      : "Remaining invites unknown";
+    caption.textContent = balance + (source.handle ? " · Shared by @" + source.handle : "");
+    // A pending clipboard write for the previous ticket must not relabel the next.
+    ticketCopy?.remove();
+    const button = el("button", "ticket-copy");
+    button.type = "button";
+    button.append(icon("fa-regular fa-copy"), document.createTextNode(" Copy code"));
+    button.addEventListener("click", async () => {
+      await copyCode(item.code, button);
+      window.setTimeout(() => {
+        if (button.isConnected) button.replaceChildren(icon("fa-regular fa-copy"), document.createTextNode(" Copy code"));
+      }, 2200);
+    });
+    ticketCopy = button;
+    stub.insertBefore(button, shuffle);
+    shuffle.hidden = pool.length < 2;
+  }
+
+  shuffle.addEventListener("click", () => {
+    if (pool.length < 2) return;
+    const offset = 1 + Math.floor(Math.random() * (pool.length - 1));
+    showTicket((current + offset) % pool.length);
+  });
+
+  function updateTicket(visible, reset) {
+    if (!hero) return;
+    const previous = pool[current];
+    pool = visible.filter(item => !features.isReportedExhausted(item) && reportedRemaining(item)?.remaining !== 0);
+    ticket.hidden = !pool.length;
+    hero.classList.toggle("has-ticket", !ticket.hidden);
+    if (ticket.hidden) {
+      current = -1;
+      return;
+    }
+    const retained = reset ? -1 : pool.indexOf(previous);
+    showTicket(Math.max(0, retained));
+  }
+
   function render(resetLimit = false) {
     if (resetLimit) displayLimit = PAGE_SIZE;
     const q = searchInput.value.trim().toLowerCase();
     const visible = codes.filter(item =>
-      features.matchesAvailability(item, availabilityFilter) &&
+      (availabilityFilter === "reported"
+        ? Boolean(item.usageReportedAt && reportedRemaining(item)?.remaining > 0)
+        : features.matchesAvailability(item, availabilityFilter)) &&
       (sourceFilter === "all" ||
        (sourceFilter === "saved" ? savedCodes.has(item.code) :
         sourceInfo(item).key === sourceFilter)) &&
@@ -582,6 +660,7 @@
        String(item.note || "").toLowerCase().includes(q))
     );
     visible.sort((a, b) => features.compareCodes(a, b, sortValue));
+    updateTicket(visible, resetLimit);
     const page = visible.slice(0, displayLimit);
     grid.replaceChildren(...page.map(createCard));
     resultCount.textContent = "Showing " + page.length.toLocaleString("en-US") +
