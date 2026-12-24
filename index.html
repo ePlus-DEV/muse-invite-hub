@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f6f9">
-  <script>(()=>{let theme;try{theme=localStorage.getItem("muse.theme.v1")}catch{}if(theme==="system")theme=window.matchMedia?.("(prefers-color-scheme: dark)").matches?"dark":"light";else if(theme!=="dark")theme="light";document.documentElement.setAttribute("data-theme",theme);document.querySelector('meta[name="theme-color"]')?.setAttribute("content",theme==="dark"?"#101827":"#f4f6f9")})()</script>
+  <script>(()=>{let theme;try{theme=localStorage.getItem("muse.theme.v1")}catch{}if(theme==="system")theme=window.matchMedia?.("(prefers-color-scheme: dark)").matches?"dark":"light";else if(theme!=="dark")theme="light";document.documentElement.setAttribute("data-theme",theme);let accent;try{accent=localStorage.getItem("muse.accent.v1")}catch{}document.documentElement.setAttribute("data-accent",["blue","violet","teal","rose","orange","indigo"].includes(accent)?accent:"blue");document.querySelector('meta[name="theme-color"]')?.setAttribute("content",theme==="dark"?"#101827":"#f4f6f9")})()</script>
   <script>document.documentElement.classList.add("is-page-loading");window.setTimeout(() => document.documentElement.classList.remove("is-page-loading"), 9000);</script>
   <meta name="description" content="Explore community-shared Muse invite codes. Copy a code, report feedback, or contribute your own through GitHub Issues. Independent, free and open source.">
   <link rel="canonical" href="https://muse.eplus.dev/">
@@ -114,6 +114,17 @@
               <label><input type="radio" name="theme" value="light" checked><i class="fa-solid fa-sun" aria-hidden="true"></i> Light</label>
               <label><input type="radio" name="theme" value="dark"><i class="fa-solid fa-moon" aria-hidden="true"></i> Dark</label>
               <label><input type="radio" name="theme" value="system"><i class="fa-solid fa-display" aria-hidden="true"></i> System</label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Accent color</legend>
+            <div class="accent-options">
+              <label><input type="radio" name="accent" value="blue" checked><span class="accent-swatch" data-color="blue" aria-hidden="true"></span>Blue</label>
+              <label><input type="radio" name="accent" value="violet"><span class="accent-swatch" data-color="violet" aria-hidden="true"></span>Violet</label>
+              <label><input type="radio" name="accent" value="teal"><span class="accent-swatch" data-color="teal" aria-hidden="true"></span>Teal</label>
+              <label><input type="radio" name="accent" value="rose"><span class="accent-swatch" data-color="rose" aria-hidden="true"></span>Rose</label>
+              <label><input type="radio" name="accent" value="orange"><span class="accent-swatch" data-color="orange" aria-hidden="true"></span>Orange</label>
+              <label><input type="radio" name="accent" value="indigo"><span class="accent-swatch" data-color="indigo" aria-hidden="true"></span>Indigo</label>
             </div>
           </fieldset>
           <fieldset>
