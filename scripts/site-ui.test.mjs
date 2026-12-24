@@ -327,7 +327,7 @@ test("theme controls are independent of directory browsing and cover shared dark
   assert.match(read("assets/app.js"),/if \(event\.target\.name === "theme" \|\| event\.target\.name === "accent"\) return;/);
   assert.match(css,/:root\[data-theme="dark"\]\{\s*color-scheme:dark/);
   assert.match(css,/\[data-theme="dark"\]\) \.view-dialog/);
-  assert.match(css,/\[data-theme="dark"\]\) #codes\.ticket-layout/);
+  assert.match(css,/\[data-theme="dark"\]\) \.ticket-layout #code-grid \.code-card/);
   assert.match(read("assets/countries.css"),/\[data-theme="dark"\]\) \.map-land-reported/);
 });
 
@@ -404,4 +404,19 @@ test("alternate accent palettes maintain WCAG contrast for text and primary acti
       for(const [fg,bg] of [[p["--blue"],dark?"#1d2531":"#ffffff"],[p["--blue"],p["--blue-soft"]],[p["--blue-hover"],p["--blue-soft"]],["#ffffff",dark?p["--primary-fill"]:p["--blue"]],["#ffffff",dark?p["--primary-hover"]:p["--blue-hover"]]]) assert.ok(contrast(fg,bg)>=4.5,color+" "+dark+" "+fg+" on "+bg);
     }
   }
+});
+
+test("Ticket artwork, compact directory and preview use the same selected accent", () => {
+  assert.doesNotMatch(css,/#codes\.ticket-layout\s*\{[^}]*--blue:/);
+  assert.match(css,/--ticket-fill:var\(--primary-fill,var\(--blue\)\)/);
+  assert.match(css,/--ticket-hover:var\(--primary-hover,var\(--blue-hover\)\)/);
+  assert.match(css,/\.ticket-face\s*\{[^}]*color:white;[^}]*background:var\(--ticket-fill\)/s);
+  assert.match(css,/\.ticket-stub\s*\{\s*background:var\(--blue-soft\);\s*color:var\(--ink\)/);
+  assert.match(css,/\.ticket-stub \.ticket-copy\s*\{[^}]*background:var\(--ticket-fill\); color:white/);
+  assert.match(css,/\.ticket-stub button:hover\s*\{ background:var\(--ticket-hover\)/);
+  assert.match(css,/\.ticket-thumb::before\s*\{[^}]*var\(--ticket-fill\)[^}]*var\(--blue-line\)/);
+  assert.match(css,/\.invite-meter::-webkit-progress-bar\s*\{ background:var\(--blue-line\)/);
+  assert.match(css,/border-top:2px dashed var\(--blue\)/);
+  assert.match(css,/\.ticket-stub \.ticket-next\s*\{ border:2px solid var\(--blue\)/);
+  assert.match(css,/\.ticket-barcode::after\s*\{[^}]*currentColor/s);
 });
