@@ -7,10 +7,9 @@ const MARKER = "<!-- muse-invite-hub-pr-preview -->";
 const SHA = /^[a-f0-9]{40}$/;
 const STAGES = {
   waiting: { rank: 1, message: "⏳ **Waiting for CI validation.**" },
-  validation_failed: { rank: 2, message: "❌ **Validation did not pass.** Preview will not be published until the current head passes CI." },
-  queued: { rank: 3, message: "⏳ **CI passed — preview queued for Pages build.**" },
-  building: { rank: 4, message: "🛠️ **Building and deploying preview.**" },
-  build_failed: { rank: 5, message: "⚠️ **Preview build or deployment did not complete.** Awaiting the next eligible build." }
+  validating: { rank: 2, message: "🛠️ **CI validation in progress — preparing the preview artifact.**" },
+  validation_failed: { rank: 3, message: "❌ **Validation did not pass.** Preview will not be published until the current head passes CI." },
+  queued: { rank: 4, message: "⏳ **CI passed — preview queued for Pages build and deployment.**" }
 };
 
 export function eligible(pr) {
@@ -45,8 +44,8 @@ export function shouldUpdate(previous, head, stage) {
       previous.includes("**[Open live preview](")) return false;
   const match = previous?.match(/<!-- muse-preview-progress: ([a-f0-9]{40}) ([a-z_]+) -->/);
   if (!match || match[1] !== head || !Object.hasOwn(STAGES, match[2])) return true;
-  // A new Pages build can retry a previously interrupted build for the same SHA.
-  if (match[2] === "build_failed" && stage === "building") return true;
+  // A new validation attempt may retry a previously interrupted CI run.
+  if (match[2] === "validation_failed" && stage === "validating") return true;
   return STAGES[stage].rank >= STAGES[match[2]].rank;
 }
 async function currentPR(api, event, eventName) {
@@ -62,17 +61,18 @@ async function currentPR(api, event, eventName) {
   const matches = prs.filter(pr => eligible(pr) && pr.head.sha === run.head_sha && pr.head.ref === run.head_branch);
   return matches.length === 1 ? matches[0] : null;
 }
-export async function reportProgress({api, event, eventName, mode = "event", runId}) {
-  if (!["event", "building", "build_failed"].includes(mode)) throw Error("Invalid progress mode");
+export async function reportProgress({api, event, eventName, runId}) {
   const pr = await currentPR(api, event, eventName);
   if (!pr) return false;
   const head = pr.head.sha;
   let stage = "waiting";
   if (eventName === "workflow_run") {
-    const success = event.workflow_run.conclusion === "success";
-    if (mode !== "event" && !success) return false;
-    stage = mode === "event" ? (success ? "queued" : "validation_failed") : mode;
-  } else if (mode !== "event") return false;
+    const run = event.workflow_run;
+    if (event.action === "in_progress" && run.status === "in_progress") stage = "validating";
+    else if (event.action === "completed" && run.status === "completed") {
+      stage = run.conclusion === "success" ? "queued" : "validation_failed";
+    } else return false;
+  }
   let previous = null;
   for (let page = 1; page <= 4; page++) {
     const comments = await api("issues/" + pr.number + "/comments?per_page=100&page=" + page);
@@ -83,7 +83,9 @@ export async function reportProgress({api, event, eventName, mode = "event", run
   // Recheck the exact open PR head immediately before mutating the status.
   const current = await api("pulls/" + pr.number);
   if (!eligible(current) || current.head.sha !== head) return false;
-  const body = progressBody(pr.number, head, stage, runId);
+  const workflowRunId = eventName === "workflow_run" && Number.isSafeInteger(event.workflow_run.id)
+    ? event.workflow_run.id : runId;
+  const body = progressBody(pr.number, head, stage, workflowRunId);
   if (previous) {
     // The deploy may have finished between comment lookup and the head check.
     const latest = await api("issues/comments/" + previous.id);
@@ -109,5 +111,5 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     return response.json();
   }
   await reportProgress({api, event, eventName:process.env.GITHUB_EVENT_NAME,
-    mode:process.argv[2] || "event", runId:Number(process.env.GITHUB_RUN_ID)});
+    runId:Number(process.env.GITHUB_RUN_ID)});
 }
