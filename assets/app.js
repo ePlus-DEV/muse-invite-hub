@@ -905,7 +905,8 @@
       if (!viewButton.getClientRects().length) document.querySelector(".nav-toggle")?.focus({ preventScroll: true });
       if (layout !== openingLayout) hero?.scrollIntoView({ block: "start" });
     });
-    form.addEventListener("change", () => {
+    form.addEventListener("change", event => {
+      if (event.target.name === "theme") return;
       const reset = browse !== form.elements.browse.value;
       browse = form.elements.browse.value;
       layout = form.elements.layout.value;
