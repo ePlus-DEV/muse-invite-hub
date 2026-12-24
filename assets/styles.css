@@ -1157,30 +1157,45 @@ body:has(.hero.has-ticket) { background:var(--bg) }
 .directory-heading > div { min-width:0 }
 .directory-heading .results-count { margin-left:auto }
 .view-dialog {
+  --view-gutter:clamp(14px,4vw,22px);
   width:min(450px,94vw);
-  max-height:90dvh;
-  padding:clamp(16px,4vw,26px);
+  max-height:calc(100vh - 24px);
+  max-height:calc(100dvh - 24px);
+  padding:0;
+  overflow:hidden;
   border:0;
   border-radius:20px;
   margin:auto;
   color:var(--ink);
-  background:white;
+  background:var(--surface);
   box-shadow:0 20px 65px #10182838;
 }
+/* Only the preferences scroll. The header and Done action stay in view. */
+.view-dialog>form{display:flex;flex-direction:column;min-height:0;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);margin:0;overflow:hidden}
+.view-dialog>form>.view-heading{flex:none;padding:8px var(--view-gutter);background:var(--surface)}
+.view-dialog>form>.view-heading:first-child{border-bottom:1px solid var(--line)}
+.view-dialog .view-tabs{flex:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:8px var(--view-gutter) 0;padding:4px;background:var(--bg);border:1px solid var(--line);border-radius:12px}
+.view-tabs button{display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;min-height:44px;padding:6px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);font-weight:700;font-size:14px}
+.view-tabs button[aria-selected="true"]{color:var(--blue);background:var(--surface);border-color:var(--blue-line)}
+.view-tabs button:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.view-dialog .view-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;padding:0 var(--view-gutter);scroll-padding-block:12px}
+html:has(.view-dialog[open]),body:has(.view-dialog[open]){overflow:hidden;overscroll-behavior:none}
 .view-dialog::backdrop { background:#10182866; backdrop-filter:blur(4px) }
 .view-heading { display:flex; align-items:center; justify-content:space-between; gap:10px }
-.view-heading h2 { font-size:23px; margin:0 }
+.view-heading h2 { font-size:21px; margin:0 }
 .view-heading small { color:var(--muted) }
-.view-heading button[aria-label] { border:0; background:transparent; color:var(--muted); font-size:26px; width:44px; height:44px; cursor:pointer }
-.view-dialog fieldset { border:0; margin:14px 0; padding:0; min-width:0 }
-.view-dialog legend { font-weight:800; margin-bottom:6px }
+.view-heading button[aria-label] { border:0; border-radius:10px; flex:none; background:transparent; color:var(--muted); font-size:26px; width:44px; height:44px; cursor:pointer }
+.view-heading button[aria-label]:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.view-heading button[aria-label]:hover{background:var(--blue-soft);color:var(--blue)}
+.view-dialog fieldset { border:0; margin:10px 0; padding:0; min-width:0 }
+.view-dialog legend { font-size:14px; font-weight:800; margin-bottom:6px }
 .view-dialog label { display:flex; align-items:center; gap:8px; min-height:44px; cursor:pointer; font-size:15px }
 .view-dialog input { accent-color:var(--blue); width:18px; height:18px; margin:0 }
 .view-options { display:grid; grid-template-columns:1fr 1fr; gap:10px }
-.view-options label { flex-wrap:wrap; padding:10px; border:2px solid var(--line); border-radius:12px }
+.view-options label { flex-wrap:wrap; padding:8px; border:2px solid var(--line); border-radius:12px }
 .view-options label:has(:checked) { border-color:var(--blue) }
-.view-thumbnail { width:100%; background:#f3f6fa; border-radius:7px; padding:9px }
-.view-thumbnail::before,.view-thumbnail::after { content:""; display:block; height:28px; border-radius:4px }
+.view-thumbnail { width:100%; background:#f3f6fa; border-radius:7px; padding:7px }
+.view-thumbnail::before,.view-thumbnail::after { content:""; display:block; height:20px; border-radius:4px }
 .view-thumbnail::before { background:linear-gradient(115deg,var(--primary-fill,var(--blue)),var(--primary-hover,var(--blue-hover))); margin-bottom:6px }
 .classic-thumb::after { background:repeating-linear-gradient(90deg,var(--blue-line) 0 30%,transparent 30% 35%) }
 .ticket-thumb::before { background:linear-gradient(105deg,var(--ticket-fill) 0% 70%,var(--blue-line) 70%) }
@@ -1378,13 +1393,28 @@ body:has(.hero.has-ticket) { background:var(--bg) }
 :root{--ticket-fill:var(--primary-fill,var(--blue));--ticket-hover:var(--primary-hover,var(--blue-hover));--accent-tint:var(--blue-soft);--accent-tint:color-mix(in srgb,var(--blue-soft) 48%,var(--surface));--accent-glow:var(--bg);--accent-glow:color-mix(in srgb,var(--blue-soft) 35%,var(--bg))}
 html[data-accent] .ticket-face .ticket-code:focus-visible{outline-color:#fff}
 
+/* Browse mode cards use native radios and the same selected state as Theme. */
+.browse-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.view-dialog .browse-options label{position:relative;min-width:0;min-height:60px;flex-direction:column;justify-content:center;gap:6px;padding:8px 2px;border:1px solid var(--line);border-radius:10px;color:var(--muted);font-size:12px;font-weight:700;text-align:center;line-height:1.2}
+.view-dialog .browse-options label i{font-size:18px}
+.view-dialog .browse-options input{position:absolute;width:1px;height:1px;opacity:0}
+.view-dialog .browse-options label:has(:checked){border-color:var(--blue);background:var(--blue-soft);color:var(--blue)}
+.view-dialog .browse-options label:has(:focus-visible){outline:2px solid var(--blue);outline-offset:2px}
+
 /* Batch size is a compact native select, with the shared neutral/contrast-safe palette. */
 .view-dialog .view-page-size{justify-content:space-between;margin-top:8px;gap:12px;font-weight:700}
 .view-page-size select{min-height:44px;min-width:86px;max-width:50%;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
 .view-page-size select:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.view-dialog .view-actions{justify-content:flex-end}
+.view-dialog .view-actions{justify-content:flex-end;border-top:1px solid var(--line)}
+@media(max-width:640px){.view-dialog .view-actions .button{width:100%;min-height:44px}}
 
 /* Random changes only the code text in the existing ticket. No motion or tap flash. */
 .ticket-next{-webkit-tap-highlight-color:transparent}
 .ticket-caption{min-block-size:3.1em}
 @media(max-width:650px){.ticket-caption{min-block-size:4.65em}}
+
+/* Stable character cells: only the glyph content changes, never the ticket itself. */
+.ticket-code-visual{display:inline-grid;grid-template-columns:repeat(6,1ch);column-gap:.02em;font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;letter-spacing:0;font-variant-numeric:tabular-nums}
+.ticket-code-glyph{display:block;text-align:center}
+.ticket-code.is-scrambling{pointer-events:none;user-select:none;-webkit-user-select:none}
+.ticket-copy:disabled,.ticket-next[aria-disabled="true"]{cursor:wait}

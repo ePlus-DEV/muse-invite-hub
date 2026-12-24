@@ -421,6 +421,93 @@ test("Ticket artwork, compact directory and preview use the same selected accent
   assert.match(css,/\.ticket-barcode::after\s*\{[^}]*currentColor/s);
 });
 
+test("Appearance keeps Done and Close visible while only settings scroll", () => {
+  const dialog=home.match(/<dialog class="view-dialog"[^>]*>([\s\S]*?)<\/dialog>/)?.[1];
+  assert.ok(dialog);
+  const header=dialog.indexOf('class="view-heading"');
+  const tabs=dialog.indexOf('class="view-tabs"');
+  const body=dialog.indexOf('class="view-body"');
+  const footer=dialog.indexOf('class="view-heading view-actions"');
+  assert.ok(header>=0&&header<tabs&&tabs<body&&body<footer);
+  assert.match(dialog.slice(header,tabs),/<button type="submit" aria-label="Close">×<\/button>/);
+  assert.match(css,/\.view-heading button\[aria-label\]:focus-visible\{outline:2px solid var\(--blue\)/);
+  const scrolling=dialog.slice(body,dialog.lastIndexOf("<div",footer));
+  assert.equal((scrolling.match(/<fieldset>/g)||[]).length,4);
+  assert.match(scrolling,/name="pageSize"/);
+  assert.doesNotMatch(scrolling,/>Done<|aria-label="Close"/);
+  assert.match(scrolling,/<\/fieldset>\s*<\/div>\s*<\/div>\s*$/,"body closes before the footer");
+  assert.match(dialog.slice(footer),/<button type="submit" class="button button-primary">Done<\/button>/);
+  assert.match(css,/\.view-dialog\s*\{[^}]*max-height:calc\(100dvh - 24px\);[^}]*overflow:hidden/s);
+  assert.match(css,/\.view-dialog>form\{display:flex;flex-direction:column;min-height:0;max-height:calc\(100vh - 24px\);max-height:calc\(100dvh - 24px\);[^}]*overflow:hidden/);
+  assert.match(css,/\.view-dialog>form>\.view-heading\{flex:none;[^}]*background:var\(--surface\)/);
+  assert.match(css,/\.view-dialog \.view-body\{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior-y:contain/);
+  assert.match(css,/\.view-dialog \.view-actions\{justify-content:flex-end;border-top:1px solid var\(--line\)/);
+  assert.match(css,/@media\(max-width:640px\)\{\.view-dialog \.view-actions \.button\{width:100%;min-height:44px/);
+  assert.match(read("assets/app.js"),/form\.addEventListener\("change"[\s\S]*?localStorage\.setItem\(viewKey/);
+});
+
+test("Appearance tabs split settings without removing form fields or scrolling the tab rail", () => {
+  assert.match(home,/<div class="view-tabs" role="tablist" aria-label="Appearance settings" hidden>/);
+  const style=home.slice(home.indexOf('id="view-panel-style" role="tabpanel"'),home.indexOf('id="view-panel-browse" role="tabpanel"'));
+  const browse=home.slice(home.indexOf('id="view-panel-browse" role="tabpanel"'),home.indexOf('class="view-heading view-actions"'));
+  assert.deepEqual([...style.matchAll(/<legend>([^<]+)<\/legend>/g)].map(m=>m[1]),["Theme","Accent color","Layout"]);
+  assert.deepEqual([...browse.matchAll(/<legend>([^<]+)<\/legend>/g)].map(m=>m[1]),["Browse codes"]);
+  assert.match(browse,/name="pageSize"/);
+  assert.doesNotMatch(style,/\bname="browse"|name="pageSize"/);
+  assert.match(css,/\.view-dialog \.view-tabs\{flex:none;display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(css,/\.view-tabs button\[aria-selected="true"\]\{color:var\(--blue\)/);
+  assert.match(css,/\.view-tabs button:focus-visible\{outline:2px solid var\(--blue\)/);
+  assert.match(css,/html:has\(\.view-dialog\[open\]\),body:has\(\.view-dialog\[open\]\)\{overflow:hidden/);
+});
+
+test("Appearance tab controls support click, arrow keys, Home/End, close reset and incomplete markup fallback", () => {
+  const code=source.slice(source.indexOf("  function setupAppearanceTabs()"),source.indexOf("  function initialize()"));
+  function harness(incomplete=false) {
+    const events={},panels=[{hidden:false},{hidden:false}];
+    const tabs=panels.map((_,i)=>({
+      attrs:{"aria-controls":"panel"+i},events:{},
+      getAttribute(k){return this.attrs[k]},setAttribute(k,v){this.attrs[k]=v},
+      addEventListener(k,fn){this.events[k]=fn},focus(opts){this.focused=opts}
+    }));
+    const list={hidden:true,querySelectorAll(){return tabs}};
+    const body={scrollTop:80,contains(p){return panels.includes(p)}};
+    const dialog={querySelector(s){return s===".view-tabs"?list:body},addEventListener(k,fn){events[k]=fn}};
+    runInNewContext(code+"\nsetupAppearanceTabs();",{document:{getElementById(id){return id==="view-dialog"?dialog:id==="panel0"?panels[0]:incomplete?null:panels[1]}}});
+    return {tabs,panels,list,body,events};
+  }
+  const h=harness(), {tabs,panels,list,body,events}=h;
+  const state=()=>[tabs.map(t=>t.attrs["aria-selected"]),tabs.map(t=>t.tabIndex),panels.map(p=>p.hidden)];
+  assert.equal(list.hidden,false);
+  assert.deepEqual(state(),[["true","false"],[0,-1],[false,true]]);
+  body.scrollTop=80;
+  tabs[1].events.click();assert.deepEqual(state(),[["false","true"],[-1,0],[true,false]]);
+  assert.equal(body.scrollTop,0);
+  let prevented=false;
+  tabs[1].events.keydown({key:"ArrowRight",preventDefault(){prevented=true}});
+  assert.ok(prevented);assert.equal(tabs[0].focused.preventScroll,true);
+  assert.deepEqual(state(),[["true","false"],[0,-1],[false,true]]);
+  tabs[0].events.keydown({key:"End",preventDefault(){}});
+  assert.deepEqual(state(),[["false","true"],[-1,0],[true,false]]);
+  tabs[1].events.keydown({key:"Home",preventDefault(){}});
+  assert.deepEqual(state(),[["true","false"],[0,-1],[false,true]]);
+  tabs[0].events.keydown({key:"ArrowLeft",preventDefault(){}});
+  assert.deepEqual(state(),[["false","true"],[-1,0],[true,false]]);
+  events.close();assert.deepEqual(state(),[["true","false"],[0,-1],[false,true]]);
+  const fallback=harness(true);
+  assert.equal(fallback.list.hidden,true);assert.deepEqual(fallback.panels.map(p=>p.hidden),[false,false]);
+});
+
+test("Browse codes offers three compact, accessible accent-aware cards in one row", () => {
+  const browse=home.match(/<div class="browse-options">([\s\S]*?)<\/div>/)?.[1];
+  assert.ok(browse);
+  const labels=[...browse.matchAll(/<label><input type="radio" name="browse" value="(more|pages|auto)"( checked)?><i class="fa-solid fa-[\w-]+" aria-hidden="true"><\/i><span>([^<]+)<\/span><\/label>/g)];
+  assert.deepEqual(labels.map(m=>[m[1],Boolean(m[2]),m[3]]),[["more",true,"Load more"],["pages",false,"Pagination"],["auto",false,"Auto-scroll"]]);
+  assert.match(css,/\.browse-options\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(css,/\.view-dialog \.browse-options label\{[^}]*min-height:60px/);
+  assert.match(css,/\.view-dialog \.browse-options label:has\(:checked\)\{border-color:var\(--blue\);background:var\(--blue-soft\);color:var\(--blue\)/);
+  assert.match(css,/\.view-dialog \.browse-options label:has\(:focus-visible\)\{outline:2px solid var\(--blue\)/);
+});
+
 test("Appearance offers bounded batch sizes without changing default or SEO", () => {
   const select = home.match(/<select id="view-page-size" name="pageSize">([\s\S]*?)<\/select>/)?.[1];
   assert.ok(select);
@@ -500,13 +587,14 @@ test("all interactive accent surfaces share the global palette, with semantic ma
   assert.match(map,/\.map-land-reported\{fill:#f7d28b/);
 });
 
-test("ticket draws update in place without animation or repeating eligible codes", async () => {
+test("ticket draws scramble only decorative glyphs, avoid repeats and preserve controls", async () => {
   const app=read("assets/app.js");
   const block=app.slice(app.indexOf("  // The ticket is an enhancement."),app.indexOf("  function render(resetLimit"));
   assert.ok(block.includes("function updateTicket"));
   function browser({stored=null,reduced=true,blocked=false}={}) {
     const timers=new Map();let nextTimer=0,history=stored;
     const pending=[];
+    const announcer={textContent:""};
     const nodes=[];
     const el=(tag,className,textContent="")=>{
       const classes=new Set(className.split(" ")),attrs=new Map(),listeners=new Map();
@@ -520,23 +608,25 @@ test("ticket draws update in place without animation or repeating eligible codes
       nodes.push(node);return node;
     };
     const hero=el("div","hero");
-    const context={document:{querySelector:()=>hero,createTextNode:text=>({textContent:text})},el,icon:c=>el("i",c),
+    const context={document:{querySelector:()=>hero,createTextNode:text=>({textContent:text})},el,icon:c=>el("i",c),announcer,
       features:{isReportedExhausted:item=>item.exhausted},reportedRemaining:item=>item.remaining===undefined?null:{remaining:item.remaining},
       sourceInfo:()=>({}),copyCode:(code,button,isCurrent)=>new Promise(resolve=>pending.push({code,finish(){if(isCurrent())button.replaceChildren({textContent:"Copied!"});resolve();}})),Math:Object.assign(Object.create(Math),{random:()=>0}),
       window:{sessionStorage:{getItem(){if(blocked)throw Error("blocked");return history;},setItem(k,v){if(blocked)throw Error("blocked");history=v;}},
         matchMedia:()=>({matches:reduced}),setTimeout(fn){const id=++nextTimer;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id)}};
-    runInNewContext(block+"\nglobalThis.api={updateTicket,shuffle,ticket,serial,stub,ticketCopy};",context);
+    runInNewContext(block+"\nglobalThis.api={updateTicket,shuffle,ticket,serial,serialGlyphs,face,stub,ticketCopy};",context);
     const api=context.api;
-    return {api,timers,pending,history:()=>history,current:()=>api.serial.textContent,draw:()=>api.shuffle.listeners.get("click")(),copy:()=>api.ticketCopy.listeners.get("click")(),
+    return {api,timers,pending,announcer,history:()=>history,current:()=>api.serialGlyphs.map(g=>g.textContent).join(""),draw:()=>api.shuffle.listeners.get("click")(),copy:()=>api.ticketCopy.listeners.get("click")(),
       update:(items,reset=false)=>api.updateTicket(items,reset),tick(){const [id,fn]=timers.entries().next().value;timers.delete(id);fn();}};
   }
   const items=["AAA001","AAA002","AAA003","AAA004"].map(code=>({code}));
   const excluded=[{code:"BAD001",exhausted:true},{code:"BAD002",remaining:0}];
   const b=browser();
   b.update([...items,...excluded]);
+  assert.equal(b.announcer.textContent,"","initial render does not announce a random draw");
   const drawn=[b.current()];
   for(let i=1;i<items.length;i++){b.draw();drawn.push(b.current());}
   assert.equal(new Set(drawn).size,4);assert.deepEqual(drawn,items.map(i=>i.code));
+  assert.equal(b.announcer.textContent,"New invite code: A A A 0 0 4","reduced motion announces settled code despite unchanged caption");
   b.draw();assert.notEqual(b.current(),drawn.at(-1));assert.equal(b.current(),"AAA001");
   b.draw();assert.notEqual(b.current(),"AAA001");assert.notEqual(b.current(),"AAA004");
   const first=browser();first.update(items);first.draw();
@@ -552,7 +642,7 @@ test("ticket draws update in place without animation or repeating eligible codes
     const safe=browser({stored:invalid});safe.update(items);assert.ok(items.some(i=>i.code===safe.current()));
   }
   const blocked=browser({blocked:true});blocked.update(items);blocked.draw();assert.equal(blocked.current(),"AAA002");
-  const instant=browser({reduced:false});instant.update(items);
+  const instant=browser({reduced:true});instant.update(items);
   const originalFace=instant.api.ticket.children[0], originalStub=instant.api.stub, originalCopy=instant.api.ticketCopy;
   const initialCopyLabel=originalCopy.children[1].textContent;
   instant.draw();assert.equal(instant.current(),"AAA002");
@@ -571,6 +661,47 @@ test("ticket draws update in place without animation or repeating eligible codes
   assert.equal(originalCopy.children[0].textContent,"Copied!");
   instant.draw();assert.equal(originalCopy.children[1].textContent,initialCopyLabel);
   assert.equal(instant.timers.size,0,"old copy feedback timer is cleared when code changes");
+  const animated=browser({reduced:false});animated.update(items);
+  const originalGlyphs=[...animated.api.serialGlyphs];
+  assert.equal(animated.api.serial.attrs.get("href"),"./codes/AAA001/");
+  assert.equal(animated.api.serial.attrs.get("aria-label"),"Invite code AAA001");
+  assert.equal(animated.api.face.attrs.has("aria-live"),false,"avoid a competing live region");
+  animated.draw();
+  assert.equal(animated.announcer.textContent,"","no announcement while drawing");
+  assert.notEqual(animated.current(),"AAA002","the visual starts scrambled");
+  assert.equal(animated.api.serial.attrs.has("href"),false);
+  assert.equal(animated.api.serial.attrs.get("aria-label"),"Selecting another code");
+  assert.equal(animated.api.face.attrs.get("aria-busy"),"true");
+  assert.equal(animated.api.ticketCopy.disabled,true);
+  assert.equal(animated.api.shuffle.attrs.get("aria-disabled"),"true");
+  assert.equal(animated.timers.size,1);
+  assert.equal(JSON.parse(animated.history()).includes("AAA002"),false,"unsettled draws are not saved");
+  await animated.copy();assert.equal(animated.pending.length,0,"temporary text cannot be copied");
+  animated.draw();assert.equal(animated.timers.size,1,"rapid clicks cannot start a second draw");
+  for(let i=0;i<5;i++)animated.tick();
+  assert.equal(animated.current().slice(0,3),"AAA","first three glyphs lock from left to right");
+  assert.notEqual(animated.current(),"AAA002");
+  assert.equal(animated.announcer.textContent,"","partial glyphs are never announced");
+  for(let i=0;i<5;i++)animated.tick();
+  assert.equal(animated.current(),"AAA002");
+  assert.equal(animated.announcer.textContent,"New invite code: A A A 0 0 2","settled code is announced even if caption did not change");
+  assert.equal(animated.api.serial.attrs.get("href"),"./codes/AAA002/");
+  assert.equal(animated.api.serial.attrs.get("aria-label"),"Invite code AAA002");
+  assert.equal(animated.api.face.attrs.has("aria-busy"),false);
+  assert.equal(animated.api.ticketCopy.disabled,false);
+  assert.equal(animated.api.shuffle.attrs.has("aria-disabled"),false);
+  assert.equal(animated.timers.size,0);
+  assert.deepEqual([...animated.api.serialGlyphs],originalGlyphs,"glyph nodes never remount");
+  animated.draw();animated.update([items[3]],true);
+  assert.equal(animated.current(),"AAA004");
+  assert.equal(animated.announcer.textContent,"New invite code: A A A 0 0 2","cancelled draw does not announce a false result");
+  assert.equal(animated.timers.size,0,"filter changes cancel the unfinished draw");
+  assert.equal(JSON.parse(animated.history()).includes("AAA003"),false);
+  assert.equal(animated.api.serial.attrs.get("href"),"./codes/AAA004/");
+  assert.equal(animated.api.serial.children[0].attrs.get("aria-hidden"),"true");
+  assert.match(css,/\.ticket-code-visual\{[^}]*grid-template-columns:repeat\(6,1ch\)[^}]*monospace/);
+  assert.match(css,/\.ticket-code\.is-scrambling\{pointer-events:none;user-select:none/);
+  assert.match(app,/ticketScrambleTimer = window\.setTimeout\(tick, 60\)/);
   assert.doesNotMatch(app,/ticketTransition|ticketOutgoing|is-tearing|is-revealing/);
   assert.doesNotMatch(css,/ticket-tear|ticket-reveal|ticket-outgoing|is-tearing|is-revealing/);
   assert.match(app,/if \(isCurrent\(\)\) button\.replaceChildren/);
