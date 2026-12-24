@@ -62,8 +62,10 @@ test("hosted build runs in read-only PR CI and trusted publisher reports actual 
  assert.doesNotMatch(validateYml,/pages: write|id-token: write|statuses: write/);
  assert.match(validateYml,/persist-credentials: false/);
  assert.match(build,/await publishHostedArtifact\(/);
- assert.match(pages,/statuses: write/);assert.match(progress,/statuses: write/);
- assert.match(report,/context:"Preview deployment"/);
- assert.match(report,/verification \? "success" : "failure"/);
+ assert.doesNotMatch(pages,/statuses: write/);assert.match(progress,/statuses: write/);
+ assert.match(progress,/Deploy website to GitHub Pages/);
+ assert.match(read("scripts/preview-progress.mjs"),/context:"Preview deployment"/);
+ assert.match(read("scripts/preview-progress.mjs"),/verified \? "success" : "failure"/);
+ assert.match(report,/muse-preview-published:/);
  assert.match(report,/meta\.merge_sha !== record\.merge_sha/);
 });
