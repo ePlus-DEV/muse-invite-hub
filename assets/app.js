@@ -27,8 +27,11 @@
   const moreButton = document.getElementById("load-more-codes");
   const empty = document.getElementById("empty-state");
   const announcer = document.getElementById("live-message");
-  const PAGE_SIZE = 12;
-  let displayLimit = PAGE_SIZE;
+  const DEFAULT_PAGE_SIZE = 12;
+  const PAGE_SIZES = [12, 24, 48, 96];
+  const validPageSize = value => PAGE_SIZES.find(size => value === size || value === String(size)) ?? DEFAULT_PAGE_SIZE;
+  let pageSize = DEFAULT_PAGE_SIZE;
+  let displayLimit = pageSize;
   let codes = [];
   let loadFailed = false;
   let codeIssueMap = {};
@@ -647,7 +650,7 @@
 
   function render(resetLimit = false) {
     if (resetLimit) {
-      displayLimit = PAGE_SIZE;
+      displayLimit = pageSize;
       pageIndex = 0;
     }
     const q = searchInput.value.trim().toLowerCase();
@@ -666,9 +669,9 @@
     visible.sort((a, b) => features.compareCodes(a, b, sortValue));
     matches = visible;
     const paged = browse === "pages";
-    pageIndex = Math.min(pageIndex, Math.max(0, Math.ceil(visible.length / PAGE_SIZE) - 1));
-    const start = paged ? pageIndex * PAGE_SIZE : 0;
-    const page = paged ? visible.slice(start, start + PAGE_SIZE) : visible.slice(0, displayLimit);
+    pageIndex = Math.min(pageIndex, Math.max(0, Math.ceil(visible.length / pageSize) - 1));
+    const start = paged ? pageIndex * pageSize : 0;
+    const page = paged ? visible.slice(start, start + pageSize) : visible.slice(0, displayLimit);
     updateTicket(layout === "ticket" ? (paged ? page : visible) : [], resetLimit);
     grid.replaceChildren(...page.map(createCard));
     const range = paged && page.length ? (start + 1) + "–" + (start + page.length)
@@ -888,8 +891,12 @@
       const stored = JSON.parse(localStorage.getItem(viewKey));
       if (stored?.layout === "ticket") layout = "ticket";
       if (["auto", "pages"].includes(stored?.browse)) browse = stored.browse;
+      pageSize = validPageSize(stored?.pageSize);
     } catch { /* Blocked or invalid storage: use defaults. */ }
+    displayLimit = pageSize;
     const form = preferences.querySelector("form");
+    const sizeInput = form.elements.pageSize;
+    if (sizeInput) sizeInput.value = String(pageSize);
     form.elements.layout.value = layout;
     form.elements.browse.value = browse;
     applyLayout();
@@ -906,11 +913,14 @@
     });
     form.addEventListener("change", event => {
       if (event.target.name === "theme" || event.target.name === "accent") return;
-      const reset = browse !== form.elements.browse.value;
+      const nextSize = sizeInput ? validPageSize(sizeInput.value) : pageSize;
+      const reset = browse !== form.elements.browse.value || pageSize !== nextSize;
       browse = form.elements.browse.value;
       layout = form.elements.layout.value;
+      pageSize = nextSize;
+      if (sizeInput) sizeInput.value = String(pageSize);
       try {
-        localStorage.setItem(viewKey, JSON.stringify({ layout, browse }));
+        localStorage.setItem(viewKey, JSON.stringify({ layout, browse, pageSize }));
       } catch { /* Session-only preferences still work. */ }
       applyLayout();
       render(reset);
@@ -921,7 +931,7 @@
     observer?.disconnect();
     observer = undefined;
     const pages = browse === "pages";
-    const total = Math.ceil(matches.length / PAGE_SIZE);
+    const total = Math.ceil(matches.length / pageSize);
     more.hidden = pages || displayLimit >= matches.length;
     if (pager) pager.hidden = !pages || total < 2;
     if (pages) {
@@ -939,7 +949,7 @@
     }
     if (more.hidden) return;
     moreButton.firstChild.textContent =
-      "Load " + Math.min(PAGE_SIZE, matches.length - displayLimit) + " more ";
+      "Load " + Math.min(pageSize, matches.length - displayLimit) + " more ";
     // The button remains usable by keyboard and on browsers without observers.
     if (browse === "auto" && typeof IntersectionObserver === "function") {
       observer = new IntersectionObserver((entries, source) => {
@@ -954,8 +964,8 @@
   function appendCodes(manual) {
     if (more.hidden || browse === "pages") return;
     const start = displayLimit;
-    const batch = matches.slice(start, start + PAGE_SIZE);
-    displayLimit += PAGE_SIZE;
+    const batch = matches.slice(start, start + pageSize);
+    displayLimit += batch.length;
     grid.append(...batch.map(createCard));
     resultCount.textContent = "Showing " + grid.children.length.toLocaleString("en-US") +
       " of " + matches.length.toLocaleString("en-US") + " codes";
@@ -969,7 +979,7 @@
   }
 
   function goToPage(index) {
-    if (browse !== "pages" || index < 0 || index * PAGE_SIZE >= matches.length) return;
+    if (browse !== "pages" || !Number.isSafeInteger(index) || index < 0 || index * pageSize >= matches.length) return;
     pageIndex = index;
     render();
     const first = grid.children[0];
