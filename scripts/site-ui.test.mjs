@@ -262,3 +262,83 @@ test("country hint respects EU scope, manual selection and missing IP data", asy
   assert.match((await visit("Asia/Ho_Chi_Minh", "loc=US\n"))[1], /Muse rollout announced/);
   assert.match((await visit("UTC", "loc=US", "FR"))[1], /EU rollout/);
 });
+
+
+test("theme bootstrap is identical and precedes styles on home, map and generated details", () => {
+  const pages = [home, read("countries/index.html"), renderDetailPage(sample)];
+  const scripts = pages.map(html => {
+    const match = html.match(/<script>([^<]*muse\.theme\.v1[^<]*)<\/script>/);
+    assert.ok(match, "early theme bootstrap is present");
+    assert.ok(html.indexOf(match[0]) < html.indexOf('rel="stylesheet"'));
+    return match[1];
+  });
+  assert.equal(scripts[0], scripts[1]);
+  assert.equal(scripts[0], scripts[2]);
+  for (const [stored, systemDark, expected] of [["dark",false,"dark"],["light",true,"light"],["system",true,"dark"],["invalid",false,"light"],[null,true,"dark"]]) {
+    let theme, bar;
+    runInNewContext(scripts[0],{
+      localStorage:{getItem:()=>stored},
+      window:{matchMedia:()=>({matches:systemDark})},
+      document:{documentElement:{setAttribute:(key,val)=>{if(key==="data-theme")theme=val;}},
+        querySelector:()=>({setAttribute:(key,val)=>{if(key==="content")bar=val;}})}
+    });
+    assert.equal(theme,expected);
+    assert.equal(bar,expected==="dark"?"#101827":"#f4f6f9");
+  }
+});
+
+test("theme preferences persist, track system changes, sync tabs and tolerate blocked storage", () => {
+  function browser(stored, systemDark, blocked=false) {
+    const choices=["light","dark","system"].map(value=>({value,checked:false,addEventListener(type,fn){this.change=fn;}}));
+    const events={}; let theme,bar,systemChanged;
+    const media={matches:systemDark,addEventListener(type,fn){systemChanged=fn;}};
+    const localStorage={getItem(){if(blocked)throw Error("blocked");return stored;},setItem(key,val){if(blocked)throw Error("blocked");assert.equal(key,"muse.theme.v1");stored=val;}};
+    runInNewContext(source,{
+      document:{readyState:"complete",documentElement:{setAttribute(key,val){if(key==="data-theme")theme=val;}},
+        getElementById:()=>null,querySelector:selector=>selector==='meta[name="theme-color"]'?{setAttribute(key,val){bar=val;}}:null,
+        querySelectorAll:selector=>selector==='input[name="theme"]'?choices:[]},
+      window:{matchMedia:()=>media,localStorage,addEventListener(type,fn){events[type]=fn;}}
+    });
+    return {theme:()=>theme,bar:()=>bar,stored:()=>stored,choices,
+      select(value){const choice=choices.find(c=>c.value===value);choice.checked=true;choice.change();},
+      system(dark){media.matches=dark;systemChanged();},
+      storage(value){stored=value;events.storage({key:"muse.theme.v1",newValue:value});}
+    };
+  }
+  const b=browser(null,true);
+  assert.equal(b.theme(),"dark");
+  assert.equal(b.choices.find(c=>c.checked).value,"system");
+  b.select("light");assert.equal(b.theme(),"light");assert.equal(b.stored(),"light");
+  b.system(true);assert.equal(b.theme(),"light");
+  b.select("dark");assert.equal(b.theme(),"dark");assert.equal(b.bar(),"#101827");
+  assert.equal(browser(b.stored(),false).theme(),"dark");
+  b.select("system");b.system(false);assert.equal(b.theme(),"light");b.system(true);assert.equal(b.theme(),"dark");
+  b.storage("light");assert.equal(b.theme(),"light");assert.equal(b.choices.find(c=>c.checked).value,"light");
+  b.storage("invalid");assert.equal(b.theme(),"dark");assert.equal(b.choices.find(c=>c.checked).value,"system");
+  const blocked=browser("dark",false,true);assert.equal(blocked.theme(),"light");
+  blocked.select("dark");assert.equal(blocked.theme(),"dark");
+});
+
+test("theme controls are independent of directory browsing and cover shared dark surfaces", () => {
+  for (const theme of ["light","dark","system"]) assert.match(home,new RegExp('name="theme" value="'+theme+'"'));
+  assert.match(read("assets/app.js"),/if \(event\.target\.name === "theme"\) return;/);
+  assert.match(css,/:root\[data-theme="dark"\]\{\s*color-scheme:dark/);
+  assert.match(css,/\[data-theme="dark"\]\) \.view-dialog/);
+  assert.match(css,/\[data-theme="dark"\]\) #codes\.ticket-layout/);
+  assert.match(read("assets/countries.css"),/\[data-theme="dark"\]\) \.map-land-reported/);
+});
+
+test("dark theme uses contrast-safe text, accents and primary actions", () => {
+  const dark=css.match(/:root\[data-theme="dark"\]\{([^}]+)\}/)?.[1];
+  assert.ok(dark);
+  const palette=Object.fromEntries([...dark.matchAll(/(--[\w-]+):(#(?:[0-9a-f]{6}));/g)].map(m=>[m[1],m[2]]));
+  function luminance(hex) {
+    const channels=hex.slice(1).match(/../g).map(c=>parseInt(c,16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4);
+    return channels[0]*.2126+channels[1]*.7152+channels[2]*.0722;
+  }
+  const pairs=[["--ink","--surface"],["--text","--surface"],["--muted","--surface"],["--faint","--bg"],["--blue","--surface"],["--blue","--blue-soft"],["--green","--green-bg"],["--red","--red-bg"],["--amber","--amber-bg"],["#ffffff","--primary-fill"],["#ffffff","--primary-hover"]];
+  for (const [fg,bg] of pairs) {
+    const a=luminance(palette[fg]||fg),b=luminance(palette[bg]||bg);
+    assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5,fg+" on "+bg);
+  }
+});
