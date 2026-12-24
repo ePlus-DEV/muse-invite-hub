@@ -27,8 +27,11 @@
   const moreButton = document.getElementById("load-more-codes");
   const empty = document.getElementById("empty-state");
   const announcer = document.getElementById("live-message");
-  const PAGE_SIZE = 12;
-  let displayLimit = PAGE_SIZE;
+  const DEFAULT_PAGE_SIZE = 12;
+  const PAGE_SIZES = [12, 24, 48, 96];
+  const validPageSize = value => PAGE_SIZES.find(size => value === size || value === String(size)) ?? DEFAULT_PAGE_SIZE;
+  let pageSize = DEFAULT_PAGE_SIZE;
+  let displayLimit = pageSize;
   let codes = [];
   let loadFailed = false;
   let codeIssueMap = {};
@@ -267,7 +270,7 @@
     input.remove();
     return copied;
   }
-  async function copyCode(value, button) {
+  async function copyCode(value, button, isCurrent = () => true) {
     try {
       if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText(value);
@@ -281,14 +284,14 @@
       if (stored) copiedCodes = new Set(stored);
       else copiedCodes.add(value);
       syncCopiedCards();
-      button.replaceChildren(icon("fa-solid fa-check"), document.createTextNode(" Copied!"));
+      if (isCurrent()) button.replaceChildren(icon("fa-solid fa-check"), document.createTextNode(" Copied!"));
       announcer.textContent = "Copied " + value + " on this device. This does not confirm Muse redemption.";
     } catch {
-      button.replaceChildren(icon("fa-solid fa-xmark"), document.createTextNode(" Copy failed"));
+      if (isCurrent()) button.replaceChildren(icon("fa-solid fa-xmark"), document.createTextNode(" Copy failed"));
       announcer.textContent = "Unable to copy automatically. Open details to select the code.";
     }
     window.setTimeout(() => {
-      if (button.isConnected) {
+      if (button.isConnected && isCurrent()) {
         const card = button.closest(".code-card");
         if (card) updateCopiedCard(card);
       }
@@ -582,6 +585,9 @@
   const serial = el("a", "ticket-code");
   const caption = el("p", "ticket-caption");
   const stub = el("div", "ticket-stub");
+  const ticketCopy = el("button", "ticket-copy");
+  ticketCopy.type = "button";
+  ticketCopy.append(icon("fa-regular fa-copy"), document.createTextNode(" Copy code"));
   const shuffle = el("button", "ticket-next", "Try another ");
   shuffle.type = "button";
   shuffle.setAttribute("aria-label", "Try another code");
@@ -589,46 +595,94 @@
   face.setAttribute("aria-live", "polite");
   face.setAttribute("aria-atomic", "true");
   face.append(el("span", "ticket-brand", "✦  Muse  /  Community invite"), serial, caption);
-  stub.append(el("span", "ticket-barcode", "Muse Invite Hub"), shuffle);
+  stub.append(el("span", "ticket-barcode", "Muse Invite Hub"), ticketCopy, shuffle);
   ticket.append(face, stub);
   ticket.hidden = true;
   hero?.append(ticket);
   let pool = [];
   let current = -1;
-  let ticketCopy;
+  let ticketCopyRevision = 0;
+  let ticketCopyTimer = null;
+  let ticketCopyHasFeedback = false;
+  // One tab's draw history survives reloads, but never changes invite status.
+  const ticketHistoryKey = "muse.ticket.seen.v1";
+  const seenTickets = new Set();
+  try {
+    const stored = JSON.parse(window.sessionStorage.getItem(ticketHistoryKey));
+    if (Array.isArray(stored)) {
+      for (const code of stored) if (typeof code === "string" && /^[A-Z0-9]{6}$/.test(code)) seenTickets.add(code);
+    }
+  } catch { /* Session storage is optional. */ }
+
+  function rememberTicket(code) {
+    if (seenTickets.has(code)) return;
+    seenTickets.add(code);
+    try {
+      window.sessionStorage.setItem(ticketHistoryKey, JSON.stringify([...seenTickets]));
+    } catch { /* The in-memory draw history remains usable. */ }
+  }
+
+  function resetTicketCopy() {
+    ticketCopyRevision++;
+    if (ticketCopyTimer !== null) window.clearTimeout(ticketCopyTimer);
+    ticketCopyTimer = null;
+    if (ticketCopyHasFeedback) {
+      ticketCopy.replaceChildren(icon("fa-regular fa-copy"), document.createTextNode(" Copy code"));
+      ticketCopyHasFeedback = false;
+    }
+  }
+
+  ticketCopy.addEventListener("click", async () => {
+    const item = pool[current];
+    if (!item || ticket.hidden) return;
+    const revision = ++ticketCopyRevision;
+    if (ticketCopyTimer !== null) window.clearTimeout(ticketCopyTimer);
+    ticketCopyTimer = null;
+    const isCurrent = () => ticketCopyRevision === revision && !ticket.hidden && pool[current]?.code === item.code;
+    await copyCode(item.code, ticketCopy, isCurrent);
+    if (!isCurrent()) return;
+    ticketCopyHasFeedback = true;
+    ticketCopyTimer = window.setTimeout(() => {
+      if (isCurrent()) resetTicketCopy();
+    }, 2200);
+  });
 
   function showTicket(index) {
     const item = pool[index];
     current = index;
+    rememberTicket(item.code);
     const quota = reportedRemaining(item);
     const source = sourceInfo(item);
-    serial.textContent = item.code;
-    serial.href = "./codes/" + encodeURIComponent(item.code) + "/";
+    // Change only the content, not the ticket or its controls. No transition or redraw.
+    if (serial.textContent !== item.code) {
+      resetTicketCopy();
+      serial.textContent = item.code;
+      serial.href = "./codes/" + encodeURIComponent(item.code) + "/";
+    }
     const balance = quota?.date && quota.basis !== "default"
       ? quota.remaining + (quota.basis === "reported-remaining" ? "" : " of " + quota.total) +
         " left · Reported " + quota.date + " · Not live"
       : "Remaining invites unknown";
-    caption.textContent = balance + (source.handle ? " · Shared by @" + source.handle : "");
-    // A pending clipboard write for the previous ticket must not relabel the next.
-    ticketCopy?.remove();
-    const button = el("button", "ticket-copy");
-    button.type = "button";
-    button.append(icon("fa-regular fa-copy"), document.createTextNode(" Copy code"));
-    button.addEventListener("click", async () => {
-      await copyCode(item.code, button);
-      window.setTimeout(() => {
-        if (button.isConnected) button.replaceChildren(icon("fa-regular fa-copy"), document.createTextNode(" Copy code"));
-      }, 2200);
-    });
-    ticketCopy = button;
-    stub.insertBefore(button, shuffle);
+    const description = balance + (source.handle ? " · Shared by @" + source.handle : "");
+    if (caption.textContent !== description) caption.textContent = description;
     shuffle.hidden = pool.length < 2;
   }
 
   shuffle.addEventListener("click", () => {
     if (pool.length < 2) return;
-    const offset = 1 + Math.floor(Math.random() * (pool.length - 1));
-    showTicket((current + offset) % pool.length);
+    const currentCode = pool[current]?.code;
+    const alternatives = pool.map((item, index) => ({ item, index })).filter(({item}) => item.code !== currentCode);
+    const unseen = alternatives.filter(({item}) => !seenTickets.has(item.code));
+    // Only start another cycle when every eligible alternative was already shown.
+    const restart = unseen.length === 0;
+    const candidates = restart ? alternatives : unseen;
+    if (!candidates.length) return;
+    const next = candidates[Math.floor(Math.random() * candidates.length)].index;
+    if (restart) {
+      for (const item of pool) seenTickets.delete(item.code);
+      if (currentCode) seenTickets.add(currentCode);
+    }
+    showTicket(next);
   });
 
   function updateTicket(visible, reset) {
@@ -638,16 +692,18 @@
     ticket.hidden = !pool.length;
     hero.classList.toggle("has-ticket", !ticket.hidden);
     if (ticket.hidden) {
+      resetTicketCopy();
       current = -1;
       return;
     }
-    const retained = reset ? -1 : pool.indexOf(previous);
-    showTicket(Math.max(0, retained));
+    const retained = previous ? pool.findIndex(item => item.code === previous.code) : -1;
+    const unseen = pool.findIndex(item => !seenTickets.has(item.code));
+    showTicket(!reset && retained >= 0 ? retained : unseen >= 0 ? unseen : Math.max(0, retained));
   }
 
   function render(resetLimit = false) {
     if (resetLimit) {
-      displayLimit = PAGE_SIZE;
+      displayLimit = pageSize;
       pageIndex = 0;
     }
     const q = searchInput.value.trim().toLowerCase();
@@ -666,9 +722,9 @@
     visible.sort((a, b) => features.compareCodes(a, b, sortValue));
     matches = visible;
     const paged = browse === "pages";
-    pageIndex = Math.min(pageIndex, Math.max(0, Math.ceil(visible.length / PAGE_SIZE) - 1));
-    const start = paged ? pageIndex * PAGE_SIZE : 0;
-    const page = paged ? visible.slice(start, start + PAGE_SIZE) : visible.slice(0, displayLimit);
+    pageIndex = Math.min(pageIndex, Math.max(0, Math.ceil(visible.length / pageSize) - 1));
+    const start = paged ? pageIndex * pageSize : 0;
+    const page = paged ? visible.slice(start, start + pageSize) : visible.slice(0, displayLimit);
     updateTicket(layout === "ticket" ? (paged ? page : visible) : [], resetLimit);
     grid.replaceChildren(...page.map(createCard));
     const range = paged && page.length ? (start + 1) + "–" + (start + page.length)
@@ -888,8 +944,12 @@
       const stored = JSON.parse(localStorage.getItem(viewKey));
       if (stored?.layout === "ticket") layout = "ticket";
       if (["auto", "pages"].includes(stored?.browse)) browse = stored.browse;
+      pageSize = validPageSize(stored?.pageSize);
     } catch { /* Blocked or invalid storage: use defaults. */ }
+    displayLimit = pageSize;
     const form = preferences.querySelector("form");
+    const sizeInput = form.elements.pageSize;
+    if (sizeInput) sizeInput.value = String(pageSize);
     form.elements.layout.value = layout;
     form.elements.browse.value = browse;
     applyLayout();
@@ -905,12 +965,15 @@
       if (layout !== openingLayout) hero?.scrollIntoView({ block: "start" });
     });
     form.addEventListener("change", event => {
-      if (event.target.name === "theme") return;
-      const reset = browse !== form.elements.browse.value;
+      if (event.target.name === "theme" || event.target.name === "accent") return;
+      const nextSize = sizeInput ? validPageSize(sizeInput.value) : pageSize;
+      const reset = browse !== form.elements.browse.value || pageSize !== nextSize;
       browse = form.elements.browse.value;
       layout = form.elements.layout.value;
+      pageSize = nextSize;
+      if (sizeInput) sizeInput.value = String(pageSize);
       try {
-        localStorage.setItem(viewKey, JSON.stringify({ layout, browse }));
+        localStorage.setItem(viewKey, JSON.stringify({ layout, browse, pageSize }));
       } catch { /* Session-only preferences still work. */ }
       applyLayout();
       render(reset);
@@ -921,7 +984,7 @@
     observer?.disconnect();
     observer = undefined;
     const pages = browse === "pages";
-    const total = Math.ceil(matches.length / PAGE_SIZE);
+    const total = Math.ceil(matches.length / pageSize);
     more.hidden = pages || displayLimit >= matches.length;
     if (pager) pager.hidden = !pages || total < 2;
     if (pages) {
@@ -939,7 +1002,7 @@
     }
     if (more.hidden) return;
     moreButton.firstChild.textContent =
-      "Load " + Math.min(PAGE_SIZE, matches.length - displayLimit) + " more ";
+      "Load " + Math.min(pageSize, matches.length - displayLimit) + " more ";
     // The button remains usable by keyboard and on browsers without observers.
     if (browse === "auto" && typeof IntersectionObserver === "function") {
       observer = new IntersectionObserver((entries, source) => {
@@ -954,8 +1017,8 @@
   function appendCodes(manual) {
     if (more.hidden || browse === "pages") return;
     const start = displayLimit;
-    const batch = matches.slice(start, start + PAGE_SIZE);
-    displayLimit += PAGE_SIZE;
+    const batch = matches.slice(start, start + pageSize);
+    displayLimit += batch.length;
     grid.append(...batch.map(createCard));
     resultCount.textContent = "Showing " + grid.children.length.toLocaleString("en-US") +
       " of " + matches.length.toLocaleString("en-US") + " codes";
@@ -969,7 +1032,7 @@
   }
 
   function goToPage(index) {
-    if (browse !== "pages" || index < 0 || index * PAGE_SIZE >= matches.length) return;
+    if (browse !== "pages" || !Number.isSafeInteger(index) || index < 0 || index * pageSize >= matches.length) return;
     pageIndex = index;
     render();
     const first = grid.children[0];

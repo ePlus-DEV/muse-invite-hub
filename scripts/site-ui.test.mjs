@@ -274,7 +274,7 @@ test("theme bootstrap is identical and precedes styles on home, map and generate
   });
   assert.equal(scripts[0], scripts[1]);
   assert.equal(scripts[0], scripts[2]);
-  for (const [stored, systemDark, expected] of [["dark",false,"dark"],["light",true,"light"],["system",true,"dark"],["invalid",false,"light"],[null,true,"dark"]]) {
+  for (const [stored, systemDark, expected] of [["dark",false,"dark"],["light",true,"light"],["system",true,"dark"],["system",false,"light"],["invalid",true,"light"],[null,true,"light"]]) {
     let theme, bar;
     runInNewContext(scripts[0],{
       localStorage:{getItem:()=>stored},
@@ -306,25 +306,28 @@ test("theme preferences persist, track system changes, sync tabs and tolerate bl
     };
   }
   const b=browser(null,true);
-  assert.equal(b.theme(),"dark");
-  assert.equal(b.choices.find(c=>c.checked).value,"system");
+  assert.equal(b.theme(),"light");
+  assert.equal(b.choices.find(c=>c.checked).value,"light");
   b.select("light");assert.equal(b.theme(),"light");assert.equal(b.stored(),"light");
   b.system(true);assert.equal(b.theme(),"light");
   b.select("dark");assert.equal(b.theme(),"dark");assert.equal(b.bar(),"#101827");
   assert.equal(browser(b.stored(),false).theme(),"dark");
   b.select("system");b.system(false);assert.equal(b.theme(),"light");b.system(true);assert.equal(b.theme(),"dark");
   b.storage("light");assert.equal(b.theme(),"light");assert.equal(b.choices.find(c=>c.checked).value,"light");
-  b.storage("invalid");assert.equal(b.theme(),"dark");assert.equal(b.choices.find(c=>c.checked).value,"system");
-  const blocked=browser("dark",false,true);assert.equal(blocked.theme(),"light");
+  b.storage("invalid");assert.equal(b.theme(),"light");assert.equal(b.choices.find(c=>c.checked).value,"light");
+  b.storage(null);assert.equal(b.theme(),"light");
+  const blocked=browser("dark",true,true);assert.equal(blocked.theme(),"light");
   blocked.select("dark");assert.equal(blocked.theme(),"dark");
 });
 
 test("theme controls are independent of directory browsing and cover shared dark surfaces", () => {
   for (const theme of ["light","dark","system"]) assert.match(home,new RegExp('name="theme" value="'+theme+'"'));
-  assert.match(read("assets/app.js"),/if \(event\.target\.name === "theme"\) return;/);
+  assert.match(home,/name="theme" value="light" checked/);
+  assert.doesNotMatch(home,/name="theme" value="(?:dark|system)" checked/);
+  assert.match(read("assets/app.js"),/if \(event\.target\.name === "theme" \|\| event\.target\.name === "accent"\) return;/);
   assert.match(css,/:root\[data-theme="dark"\]\{\s*color-scheme:dark/);
   assert.match(css,/\[data-theme="dark"\]\) \.view-dialog/);
-  assert.match(css,/\[data-theme="dark"\]\) #codes\.ticket-layout/);
+  assert.match(css,/\[data-theme="dark"\]\) \.ticket-layout #code-grid \.code-card/);
   assert.match(read("assets/countries.css"),/\[data-theme="dark"\]\) \.map-land-reported/);
 });
 
@@ -349,4 +352,226 @@ test("dark contribution dialog separates cards, readable descriptions and access
   assert.match(css,/\[data-theme="dark"\]\) \.contribute-option-telegram\{background:var\(--contribute-highlight\)/);
   assert.match(css,/\[data-theme="dark"\]\) \.contribute-option>span>span\{color:var\(--text\);font-size:12px/);
   assert.match(css,/\[data-theme="dark"\]\) \.contribute-dialog-close:focus-visible\{outline:2px solid var\(--blue\)/);
+});
+
+test("accent preferences are applied before CSS and independently of light/dark", () => {
+  const htmls=[home,read("countries/index.html"),renderDetailPage(sample)];
+  for (const html of htmls) {
+    const script=html.match(/<script>([^<]*muse\.accent\.v1[^<]*)<\/script>/)?.[1];
+    assert.ok(script);
+    for (const [stored,expected] of [["teal","teal"],["rose","rose"],["invalid","blue"],[null,"blue"]]) {
+      const attrs={};
+      runInNewContext(script,{localStorage:{getItem:k=>k==="muse.accent.v1"?stored:"dark"},
+        window:{matchMedia:()=>({matches:false})},document:{documentElement:{setAttribute:(k,v)=>attrs[k]=v},querySelector:()=>null}});
+      assert.equal(attrs["data-accent"],expected);
+      assert.equal(attrs["data-theme"],"dark");
+    }
+  }
+});
+
+test("accent choices persist, synchronize and safely reset", () => {
+  function browser(initial={},blocked=false) {
+    const preferences={...initial},attrs={},events={};
+    const choices=["blue","violet","teal","rose","orange","indigo"].map(value=>({value,checked:false,addEventListener(type,fn){this.change=fn;}}));
+    const storage={getItem(k){if(blocked)throw Error("blocked");return preferences[k];},setItem(k,v){if(blocked)throw Error("blocked");preferences[k]=v;}};
+    runInNewContext(source,{document:{readyState:"complete",documentElement:{setAttribute:(k,v)=>attrs[k]=v},
+      getElementById:()=>null,querySelector:()=>null,querySelectorAll:s=>s==='input[name="accent"]'?choices:[]},
+      window:{localStorage:storage,matchMedia:()=>({matches:false}),addEventListener:(t,fn)=>events[t]=fn}});
+    return {attrs,choices,preferences,select(value){const c=choices.find(c=>c.value===value);c.checked=true;c.change();},
+      sync(key,value){if(key===null){for(const k of Object.keys(preferences))delete preferences[k];}else preferences[key]=value;events.storage({key,newValue:value});}};
+  }
+  const key="muse.accent.v1",b=browser({"muse.theme.v1":"dark"});
+  assert.equal(b.attrs["data-accent"],"blue");
+  b.select("teal");assert.equal(b.preferences[key],"teal");assert.equal(b.attrs["data-accent"],"teal");assert.equal(b.attrs["data-theme"],"dark");
+  assert.equal(browser(b.preferences).attrs["data-accent"],"teal");
+  b.sync(key,"rose");assert.equal(b.choices.find(c=>c.checked).value,"rose");
+  b.sync("muse.theme.v1","light");assert.equal(b.attrs["data-accent"],"rose");
+  b.sync(key,"bad");assert.equal(b.attrs["data-accent"],"blue");
+  b.select("indigo");b.sync(null,null);assert.equal(b.attrs["data-accent"],"blue");
+  const blocked=browser({},true);blocked.select("orange");assert.equal(blocked.attrs["data-accent"],"orange");
+});
+
+test("alternate accent palettes maintain WCAG contrast for text and primary actions", () => {
+  const lum=hex=>hex.slice(1).match(/../g).map(c=>parseInt(c,16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((a,c,i)=>a+c*[.2126,.7152,.0722][i],0);
+  const contrast=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+  for(const color of ["violet","teal","rose","orange","indigo"]) {
+    assert.match(home,new RegExp('name="accent" value="'+color+'"'));
+    for(const dark of [false,true]) {
+      const marker=':root'+(dark?'[data-theme="dark"]':'')+'[data-accent="'+color+'"]{';
+      const body=css.split(marker)[1]?.split("}")[0];
+      assert.ok(body,marker);
+      const p=Object.fromEntries([...body.matchAll(/(--[\w-]+):(#(?:[0-9a-f]{6}));/g)].map(m=>[m[1],m[2]]));
+      for(const [fg,bg] of [[p["--blue"],dark?"#1d2531":"#ffffff"],[p["--blue"],p["--blue-soft"]],[p["--blue-hover"],p["--blue-soft"]],["#ffffff",dark?p["--primary-fill"]:p["--blue"]],["#ffffff",dark?p["--primary-hover"]:p["--blue-hover"]]]) assert.ok(contrast(fg,bg)>=4.5,color+" "+dark+" "+fg+" on "+bg);
+    }
+  }
+});
+
+test("Ticket artwork, compact directory and preview use the same selected accent", () => {
+  assert.doesNotMatch(css,/#codes\.ticket-layout\s*\{[^}]*--blue:/);
+  assert.match(css,/--ticket-fill:var\(--primary-fill,var\(--blue\)\)/);
+  assert.match(css,/--ticket-hover:var\(--primary-hover,var\(--blue-hover\)\)/);
+  assert.match(css,/\.ticket-face\s*\{[^}]*color:white;[^}]*background:var\(--ticket-fill\)/s);
+  assert.match(css,/\.ticket-stub\s*\{\s*background:var\(--blue-soft\);\s*color:var\(--ink\)/);
+  assert.match(css,/\.ticket-stub \.ticket-copy\s*\{[^}]*background:var\(--ticket-fill\); color:white/);
+  assert.match(css,/\.ticket-stub button:hover\s*\{ background:var\(--ticket-hover\)/);
+  assert.match(css,/\.ticket-thumb::before\s*\{[^}]*var\(--ticket-fill\)[^}]*var\(--blue-line\)/);
+  assert.match(css,/\.invite-meter::-webkit-progress-bar\s*\{ background:var\(--blue-line\)/);
+  assert.match(css,/border-top:2px dashed var\(--blue\)/);
+  assert.match(css,/\.ticket-stub \.ticket-next\s*\{ border:2px solid var\(--blue\)/);
+  assert.match(css,/\.ticket-barcode::after\s*\{[^}]*currentColor/s);
+});
+
+test("Appearance offers bounded batch sizes without changing default or SEO", () => {
+  const select = home.match(/<select id="view-page-size" name="pageSize">([\s\S]*?)<\/select>/)?.[1];
+  assert.ok(select);
+  assert.deepEqual([...select.matchAll(/<option value="(\d+)"/g)].map(m=>Number(m[1])),[12,24,48,96]);
+  assert.match(select,/<option value="12" selected>/);
+  assert.match(home,/<label class="view-page-size" for="view-page-size">Codes at a time/);
+  assert.match(css,/\.view-page-size select\{[^}]*min-height:44px[^}]*background:var\(--surface\);color:var\(--ink\)/);
+});
+
+test("configured batch size drives initial render, manual/automatic loading, pagination and filter resets", () => {
+  const app=read("assets/app.js");
+  // Execute the real directory functions with a small DOM/storage fixture.
+  const section=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf(start)));
+  function browser(stored, blocked=false) {
+    const data=Array.from({length:103},(_,i)=>({code:"CD"+String(i).padStart(4,"0"),status:"unverified"}));
+    const events={},form={elements:{layout:{value:"classic"},browse:{value:"more"},pageSize:{value:"12"}},addEventListener:(t,fn)=>events[t]=fn};
+    const grid={children:[],replaceChildren(...items){this.children=items;},append(...items){this.children.push(...items);}};
+    const more={hidden:true},pager={hidden:true},resultCount={},moreButton={firstChild:{}},pageSelect={replaceChildren(...items){this.options=items;}},previousPage={},nextPage={},announcer={},searchInput={value:""},empty={};
+    const observed=[];
+    let saved=stored;
+    const localStorage={getItem(){if(blocked)throw Error("blocked");return saved;},setItem(k,v){if(blocked)throw Error("blocked");saved=v;}};
+    const context={codes:data,layout:"classic",browse:"more",pageIndex:0,matches:[],observer:undefined,viewKey:"muse.directory.view.v1",
+      preferences:{showModal(){},querySelector:()=>form,addEventListener(){}},viewButton:{addEventListener(){}},hero:null,localStorage,
+      applyLayout(){},grid,more,pager,resultCount,moreButton,pageSelect,previousPage,nextPage,announcer,searchInput,empty,
+      availabilityFilter:"not-exhausted",sourceFilter:"all",sortValue:"newest",features:{matchesAvailability:()=>true,compareCodes:(a,b)=>a.code.localeCompare(b.code)},
+      sourceInfo:()=>({handle:""}),updateTicket(){},createCard:item=>({code:item.code,focus(){},scrollIntoView(){}}),
+      document:{getElementById:()=>({})},el:()=>({}),loadFailed:false,
+      IntersectionObserver:class{constructor(cb){this.cb=cb;observed.push(this);}observe(){}disconnect(){this.disconnected=true;}}
+    };
+    const init = section("  const DEFAULT_PAGE_SIZE = 12;", "  let codes =");
+    const render = section("  function render(resetLimit", "  async function initialize()");
+    const controls = section("  function setupPreferences()", "  previousPage?.addEventListener");
+    runInNewContext(init+render+controls+"\nsetupPreferences(); render(); globalThis.api={render,appendCodes,goToPage};",context);
+    return {grid,more,pager,resultCount,moreButton,pageSelect,nextPage,previousPage,searchInput,observed,
+      saved:()=>saved,api:context.api,
+      change(name,value){form.elements[name].value=value;events.change({target:{name}});}};
+  }
+  const b=browser(JSON.stringify({layout:"classic",browse:"more",pageSize:24}));
+  assert.equal(b.grid.children.length,24);
+  assert.match(b.moreButton.firstChild.textContent,/Load 24 more/);
+  b.api.appendCodes(true);assert.equal(b.grid.children.length,48);
+  b.change("pageSize","48");assert.equal(b.grid.children.length,48);
+  assert.equal(JSON.parse(b.saved()).pageSize,48);
+  b.api.appendCodes(false);assert.equal(b.grid.children.length,96);
+  assert.match(b.moreButton.firstChild.textContent,/Load 7 more/);
+  b.api.appendCodes(false);assert.equal(b.grid.children.length,103);assert.equal(b.more.hidden,true);
+  assert.equal(new Set(b.grid.children.map(c=>c.code)).size,103);
+  b.change("browse","pages");assert.equal(b.grid.children.length,48);assert.equal(b.pager.hidden,false);
+  b.api.goToPage(2);assert.equal(b.grid.children.length,7);assert.equal(b.nextPage.disabled,true);
+  assert.equal(b.resultCount.textContent,"Showing 97–103 of 103 codes");
+  b.change("pageSize","24");assert.equal(b.pageSelect.value,"0");assert.equal(b.grid.children.length,24);
+  b.api.goToPage(4);assert.equal(b.grid.children.length,7);
+  b.searchInput.value="CD000";b.api.render(true);assert.equal(b.grid.children.length,10);assert.equal(b.pager.hidden,true);
+  b.searchInput.value="";b.api.render(true);
+  b.change("browse","auto");assert.equal(b.grid.children.length,24);
+  const observer=b.observed.at(-1);observer.cb([{isIntersecting:true}],observer);assert.equal(b.grid.children.length,48);
+  b.change("pageSize","96");assert.equal(b.grid.children.length,96);
+  observer.cb([{isIntersecting:true}],observer);assert.equal(b.grid.children.length,96,"stale observer cannot append");
+  const last=b.observed.at(-1);last.cb([{isIntersecting:true}],last);assert.equal(b.grid.children.length,103);
+  assert.equal(browser(b.saved()).grid.children.length,96);
+  for(const invalid of [0,10000,-1,"999","24.0",{},null]) assert.equal(browser(JSON.stringify({pageSize:invalid})).grid.children.length,12);
+  assert.equal(browser("{broken").grid.children.length,12);
+  const blocked=browser(null,true);blocked.change("pageSize","48");assert.equal(blocked.grid.children.length,48);
+});
+
+test("all interactive accent surfaces share the global palette, with semantic map colors intact", () => {
+  const main=css.split("/* Appearance: global dark palette")[0];
+  assert.doesNotMatch(main.slice(main.indexOf("\n*,*::before")),/#(?:a9c8ff|87baff|0057dd|d8e8ff|c7deff|248bff|0456ed)\b|rgba\(0,100,255,/i);
+  assert.match(css,/\.source-filter\[aria-pressed="true"\]\{background:var\(--blue-soft\);border-color:var\(--blue-line\);color:var\(--blue-hover\)/);
+  assert.match(css,/\.view-thumbnail::before\s*\{ background:linear-gradient\(115deg,var\(--primary-fill,var\(--blue\)\),var\(--primary-hover,var\(--blue-hover\)\)\)/);
+  assert.match(css,/\.ticket-face\s*\{[^}]*background:var\(--ticket-fill\)/s);
+  assert.doesNotMatch(css,/#codes\.ticket-layout\s*\{[^}]*--blue:/);
+  assert.match(css,/\.availability-disclosure>summary:focus-visible\{outline:3px solid var\(--blue\)/);
+  const map=read("assets/countries.css");
+  assert.match(map,/\.inspector-source\{[^}]*background:var\(--primary-fill,var\(--blue\)\)/);
+  assert.match(map,/\.map-land-confirmed\{fill:#71a9f3/);
+  assert.match(map,/\.map-land-reported\{fill:#f7d28b/);
+});
+
+test("ticket draws update in place without animation or repeating eligible codes", async () => {
+  const app=read("assets/app.js");
+  const block=app.slice(app.indexOf("  // The ticket is an enhancement."),app.indexOf("  function render(resetLimit"));
+  assert.ok(block.includes("function updateTicket"));
+  function browser({stored=null,reduced=true,blocked=false}={}) {
+    const timers=new Map();let nextTimer=0,history=stored;
+    const pending=[];
+    const nodes=[];
+    const el=(tag,className,textContent="")=>{
+      const classes=new Set(className.split(" ")),attrs=new Map(),listeners=new Map();
+      const node={tag,className,textContent,children:[],attrs,listeners,style:{},
+        replaceChildren(...children){this.children=children;children.forEach(c=>c.parent=this);},
+        classList:{add(...values){values.forEach(v=>classes.add(v));},remove(...values){values.forEach(v=>classes.delete(v));},contains(v){return classes.has(v);},toggle(v,on){if(on)classes.add(v);else classes.delete(v);}},
+        append(...children){this.children.push(...children);children.forEach(c=>c.parent=this);},
+        insertBefore(child,before){this.children.splice(this.children.indexOf(before),0,child);child.parent=this;},
+        remove(){if(this.parent)this.parent.children.splice(this.parent.children.indexOf(this),1);},
+        setAttribute(k,v){attrs.set(k,v);},removeAttribute(k){attrs.delete(k);},addEventListener(k,fn){listeners.set(k,fn);}};
+      nodes.push(node);return node;
+    };
+    const hero=el("div","hero");
+    const context={document:{querySelector:()=>hero,createTextNode:text=>({textContent:text})},el,icon:c=>el("i",c),
+      features:{isReportedExhausted:item=>item.exhausted},reportedRemaining:item=>item.remaining===undefined?null:{remaining:item.remaining},
+      sourceInfo:()=>({}),copyCode:(code,button,isCurrent)=>new Promise(resolve=>pending.push({code,finish(){if(isCurrent())button.replaceChildren({textContent:"Copied!"});resolve();}})),Math:Object.assign(Object.create(Math),{random:()=>0}),
+      window:{sessionStorage:{getItem(){if(blocked)throw Error("blocked");return history;},setItem(k,v){if(blocked)throw Error("blocked");history=v;}},
+        matchMedia:()=>({matches:reduced}),setTimeout(fn){const id=++nextTimer;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id)}};
+    runInNewContext(block+"\nglobalThis.api={updateTicket,shuffle,ticket,serial,stub,ticketCopy};",context);
+    const api=context.api;
+    return {api,timers,pending,history:()=>history,current:()=>api.serial.textContent,draw:()=>api.shuffle.listeners.get("click")(),copy:()=>api.ticketCopy.listeners.get("click")(),
+      update:(items,reset=false)=>api.updateTicket(items,reset),tick(){const [id,fn]=timers.entries().next().value;timers.delete(id);fn();}};
+  }
+  const items=["AAA001","AAA002","AAA003","AAA004"].map(code=>({code}));
+  const excluded=[{code:"BAD001",exhausted:true},{code:"BAD002",remaining:0}];
+  const b=browser();
+  b.update([...items,...excluded]);
+  const drawn=[b.current()];
+  for(let i=1;i<items.length;i++){b.draw();drawn.push(b.current());}
+  assert.equal(new Set(drawn).size,4);assert.deepEqual(drawn,items.map(i=>i.code));
+  b.draw();assert.notEqual(b.current(),drawn.at(-1));assert.equal(b.current(),"AAA001");
+  b.draw();assert.notEqual(b.current(),"AAA001");assert.notEqual(b.current(),"AAA004");
+  const first=browser();first.update(items);first.draw();
+  const resumed=browser({stored:first.history()});resumed.update(items);
+  assert.equal(resumed.current(),"AAA003","same tab reload skips prior draws");
+  resumed.draw();assert.equal(resumed.current(),"AAA004");
+  first.update([items[1],items[2],items[3]],true);assert.equal(first.current(),"AAA003");
+  first.draw();assert.equal(first.current(),"AAA004");
+  first.update([items[0]]);assert.equal(first.api.shuffle.hidden,true);
+  first.draw();assert.equal(first.current(),"AAA001");
+  first.update(excluded,true);assert.equal(first.api.ticket.hidden,true);
+  for(const invalid of ["{broken",JSON.stringify(["../bad","AAA001",42])]){
+    const safe=browser({stored:invalid});safe.update(items);assert.ok(items.some(i=>i.code===safe.current()));
+  }
+  const blocked=browser({blocked:true});blocked.update(items);blocked.draw();assert.equal(blocked.current(),"AAA002");
+  const instant=browser({reduced:false});instant.update(items);
+  const originalFace=instant.api.ticket.children[0], originalStub=instant.api.stub, originalCopy=instant.api.ticketCopy;
+  const initialCopyLabel=originalCopy.children[1].textContent;
+  instant.draw();assert.equal(instant.current(),"AAA002");
+  instant.draw();assert.equal(instant.current(),"AAA003");
+  assert.equal(instant.timers.size,0,"random never schedules animation or reveal timers");
+  assert.equal(instant.api.ticket.children.length,2);
+  assert.equal(instant.api.ticket.children[0],originalFace);
+  assert.equal(instant.api.ticket.children[1],originalStub);
+  assert.equal(instant.api.stub.children[1],originalCopy,"copy control stays mounted");
+  const copying=instant.copy();assert.equal(instant.pending[0].code,"AAA003");
+  instant.draw();assert.equal(instant.current(),"AAA004");
+  instant.pending[0].finish();await copying;
+  assert.equal(originalCopy.children[1].textContent,initialCopyLabel,"late copy result cannot relabel new code");
+  assert.equal(instant.timers.size,0);
+  const currentCopy=instant.copy();instant.pending[1].finish();await currentCopy;
+  assert.equal(originalCopy.children[0].textContent,"Copied!");
+  instant.draw();assert.equal(originalCopy.children[1].textContent,initialCopyLabel);
+  assert.equal(instant.timers.size,0,"old copy feedback timer is cleared when code changes");
+  assert.doesNotMatch(app,/ticketTransition|ticketOutgoing|is-tearing|is-revealing/);
+  assert.doesNotMatch(css,/ticket-tear|ticket-reveal|ticket-outgoing|is-tearing|is-revealing/);
+  assert.match(app,/if \(isCurrent\(\)\) button\.replaceChildren/);
 });
