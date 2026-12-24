@@ -336,9 +336,17 @@ test("dark theme uses contrast-safe text, accents and primary actions", () => {
     const channels=hex.slice(1).match(/../g).map(c=>parseInt(c,16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4);
     return channels[0]*.2126+channels[1]*.7152+channels[2]*.0722;
   }
-  const pairs=[["--ink","--surface"],["--text","--surface"],["--muted","--surface"],["--faint","--bg"],["--blue","--surface"],["--blue","--blue-soft"],["--green","--green-bg"],["--red","--red-bg"],["--amber","--amber-bg"],["#ffffff","--primary-fill"],["#ffffff","--primary-hover"]];
+  const pairs=[["--ink","--surface"],["--text","--surface"],["--muted","--surface"],["--faint","--bg"],["--blue","--surface"],["--blue","--blue-soft"],["--ink","--surface-raised"],["--text","--surface-raised"],["--muted","--surface-raised"],["--blue","--surface-raised"],["--ink","--contribute-highlight"],["--text","--contribute-highlight"],["--blue","--contribute-highlight"],["--green","--green-bg"],["--red","--red-bg"],["--amber","--amber-bg"],["#ffffff","--primary-fill"],["#ffffff","--primary-hover"]];
   for (const [fg,bg] of pairs) {
     const a=luminance(palette[fg]||fg),b=luminance(palette[bg]||bg);
     assert.ok((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5,fg+" on "+bg);
   }
+});
+
+test("dark contribution dialog separates cards, readable descriptions and accessible focus", () => {
+  assert.match(css,/\[data-theme="dark"\]\) \.contribute-dialog\{border-color:var\(--line\)/);
+  assert.match(css,/\[data-theme="dark"\]\) \.contribute-option\{background:var\(--surface-raised\);border-color:var\(--contribute-border\)/);
+  assert.match(css,/\[data-theme="dark"\]\) \.contribute-option-telegram\{background:var\(--contribute-highlight\)/);
+  assert.match(css,/\[data-theme="dark"\]\) \.contribute-option>span>span\{color:var\(--text\);font-size:12px/);
+  assert.match(css,/\[data-theme="dark"\]\) \.contribute-dialog-close:focus-visible\{outline:2px solid var\(--blue\)/);
 });
