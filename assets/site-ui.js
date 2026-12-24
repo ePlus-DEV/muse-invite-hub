@@ -2,12 +2,13 @@
 (() => {
   "use strict";
 
+  const normalize = value => value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f'’]/g, "");
+
   function setupMarketSearch(panel) {
     const field = panel.querySelector(".market-search input");
     if (!field) return;
     const result = panel.querySelector(".market-results");
     const members = panel.querySelector("[data-members]")?.dataset.members || "";
-    const normalize = value => value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     const markets = Array.from(panel.querySelectorAll("li[data-country]"), row => {
       const code = row.dataset.country;
       const aliases = { EU: members, GB: "UK Britain", US: "USA America", AE: "UAE", KR: "Korea" };
@@ -31,7 +32,396 @@
     filter();
   }
 
+  // IANA zone.tab, grouped by territory. A device time zone is only a hint.
+  const zones = {
+    AD: "Europe/Andorra",
+    AE: "Asia/Dubai",
+    AF: "Asia/Kabul",
+    AG: "America/Antigua",
+    AI: "America/Anguilla",
+    AL: "Europe/Tirane",
+    AM: "Asia/Yerevan",
+    AO: "Africa/Luanda",
+    AQ: "Antarctica/McMurdo Antarctica/Casey Antarctica/Davis Antarctica/DumontDUrville Antarctica/Mawson Antarctica/Palmer Antarctica/Rothera Antarctica/Syowa Antarctica/Troll Antarctica/Vostok Antarctica/South_Pole",
+    AR: "America/Argentina/Buenos_Aires America/Argentina/Cordoba America/Argentina/Salta America/Argentina/Jujuy America/Argentina/Tucuman America/Argentina/Catamarca America/Argentina/La_Rioja America/Argentina/San_Juan America/Argentina/Mendoza America/Argentina/San_Luis America/Argentina/Rio_Gallegos America/Argentina/Ushuaia America/Buenos_Aires America/Catamarca America/Cordoba America/Jujuy America/Mendoza America/Argentina/ComodRivadavia America/Rosario",
+    AS: "Pacific/Pago_Pago US/Samoa Pacific/Samoa",
+    AT: "Europe/Vienna",
+    AU: "Australia/Lord_Howe Antarctica/Macquarie Australia/Hobart Australia/Melbourne Australia/Sydney Australia/Broken_Hill Australia/Brisbane Australia/Lindeman Australia/Adelaide Australia/Darwin Australia/Perth Australia/Eucla Australia/ACT Australia/LHI Australia/NSW Australia/North Australia/Queensland Australia/South Australia/Tasmania Australia/Victoria Australia/West Australia/Yancowinna Australia/Canberra Australia/Currie",
+    AW: "America/Aruba",
+    AX: "Europe/Mariehamn",
+    AZ: "Asia/Baku",
+    BA: "Europe/Sarajevo",
+    BB: "America/Barbados",
+    BD: "Asia/Dhaka Asia/Dacca",
+    BE: "Europe/Brussels",
+    BF: "Africa/Ouagadougou",
+    BG: "Europe/Sofia",
+    BH: "Asia/Bahrain",
+    BI: "Africa/Bujumbura",
+    BJ: "Africa/Porto-Novo",
+    BL: "America/St_Barthelemy",
+    BM: "Atlantic/Bermuda",
+    BN: "Asia/Brunei",
+    BO: "America/La_Paz",
+    BQ: "America/Kralendijk",
+    BR: "America/Noronha America/Belem America/Fortaleza America/Recife America/Araguaina America/Maceio America/Bahia America/Sao_Paulo America/Campo_Grande America/Cuiaba America/Santarem America/Porto_Velho America/Boa_Vista America/Manaus America/Eirunepe America/Rio_Branco Brazil/Acre Brazil/DeNoronha Brazil/East Brazil/West America/Porto_Acre",
+    BS: "America/Nassau",
+    BT: "Asia/Thimphu Asia/Thimbu",
+    BW: "Africa/Gaborone",
+    BY: "Europe/Minsk",
+    BZ: "America/Belize",
+    CA: "America/St_Johns America/Halifax America/Glace_Bay America/Moncton America/Goose_Bay America/Blanc-Sablon America/Toronto America/Iqaluit America/Atikokan America/Winnipeg America/Resolute America/Rankin_Inlet America/Regina America/Swift_Current America/Edmonton America/Cambridge_Bay America/Inuvik America/Vancouver America/Creston America/Dawson_Creek America/Fort_Nelson America/Whitehorse America/Dawson Canada/Atlantic Canada/Central Canada/Eastern Canada/Mountain Canada/Newfoundland Canada/Pacific Canada/Saskatchewan Canada/Yukon America/Montreal America/Nipigon America/Pangnirtung America/Rainy_River America/Thunder_Bay America/Yellowknife America/Coral_Harbour",
+    CC: "Indian/Cocos",
+    CD: "Africa/Kinshasa Africa/Lubumbashi",
+    CF: "Africa/Bangui",
+    CG: "Africa/Brazzaville",
+    CH: "Europe/Zurich Europe/Busingen",
+    CI: "Africa/Abidjan",
+    CK: "Pacific/Rarotonga",
+    CL: "America/Santiago America/Coyhaique America/Punta_Arenas Pacific/Easter Chile/Continental Chile/EasterIsland",
+    CM: "Africa/Douala",
+    CN: "Asia/Shanghai Asia/Urumqi Asia/Chongqing Asia/Harbin Asia/Kashgar Asia/Chungking",
+    CO: "America/Bogota",
+    CR: "America/Costa_Rica",
+    CU: "America/Havana",
+    CV: "Atlantic/Cape_Verde",
+    CW: "America/Curacao America/Kralendijk America/Lower_Princes",
+    CX: "Indian/Christmas",
+    CY: "Asia/Nicosia Asia/Famagusta Europe/Nicosia",
+    CZ: "Europe/Prague Europe/Bratislava",
+    DE: "Europe/Berlin Europe/Busingen",
+    DJ: "Africa/Djibouti",
+    DK: "Europe/Copenhagen",
+    DM: "America/Dominica",
+    DO: "America/Santo_Domingo",
+    DZ: "Africa/Algiers",
+    EC: "America/Guayaquil Pacific/Galapagos",
+    EE: "Europe/Tallinn",
+    EG: "Africa/Cairo",
+    EH: "Africa/El_Aaiun",
+    ER: "Africa/Asmara Africa/Asmera",
+    ES: "Europe/Madrid Africa/Ceuta Atlantic/Canary",
+    ET: "Africa/Addis_Ababa",
+    FI: "Europe/Helsinki Europe/Mariehamn",
+    FJ: "Pacific/Fiji",
+    FK: "Atlantic/Stanley",
+    FM: "Pacific/Chuuk Pacific/Pohnpei Pacific/Kosrae Pacific/Truk Pacific/Yap Pacific/Ponape",
+    FO: "Atlantic/Faroe Atlantic/Faeroe",
+    FR: "Europe/Paris",
+    GA: "Africa/Libreville",
+    GB: "Europe/London Europe/Belfast",
+    GD: "America/Grenada",
+    GE: "Asia/Tbilisi",
+    GF: "America/Cayenne",
+    GG: "Europe/Guernsey",
+    GH: "Africa/Accra",
+    GI: "Europe/Gibraltar",
+    GL: "America/Nuuk America/Danmarkshavn America/Scoresbysund America/Thule America/Godthab",
+    GM: "Africa/Banjul",
+    GN: "Africa/Conakry",
+    GP: "America/Guadeloupe",
+    GQ: "Africa/Malabo",
+    GR: "Europe/Athens",
+    GS: "Atlantic/South_Georgia",
+    GT: "America/Guatemala",
+    GU: "Pacific/Guam",
+    GW: "Africa/Bissau",
+    GY: "America/Guyana",
+    HK: "Asia/Hong_Kong",
+    HN: "America/Tegucigalpa",
+    HR: "Europe/Zagreb",
+    HT: "America/Port-au-Prince",
+    HU: "Europe/Budapest",
+    ID: "Asia/Jakarta Asia/Pontianak Asia/Makassar Asia/Jayapura Asia/Ujung_Pandang",
+    IE: "Europe/Dublin",
+    IL: "Asia/Jerusalem Asia/Tel_Aviv",
+    IM: "Europe/Isle_of_Man",
+    IN: "Asia/Kolkata Asia/Calcutta",
+    IO: "Indian/Chagos",
+    IQ: "Asia/Baghdad",
+    IR: "Asia/Tehran",
+    IS: "Atlantic/Reykjavik",
+    IT: "Europe/Rome Europe/San_Marino Europe/Vatican",
+    JE: "Europe/Jersey",
+    JM: "America/Jamaica",
+    JO: "Asia/Amman",
+    JP: "Asia/Tokyo",
+    KE: "Africa/Nairobi",
+    KG: "Asia/Bishkek",
+    KH: "Asia/Phnom_Penh",
+    KI: "Pacific/Tarawa Pacific/Kanton Pacific/Kiritimati Pacific/Enderbury",
+    KM: "Indian/Comoro",
+    KN: "America/St_Kitts",
+    KP: "Asia/Pyongyang",
+    KR: "Asia/Seoul",
+    KW: "Asia/Kuwait",
+    KY: "America/Cayman",
+    KZ: "Asia/Almaty Asia/Qyzylorda Asia/Qostanay Asia/Aqtobe Asia/Aqtau Asia/Atyrau Asia/Oral",
+    LA: "Asia/Vientiane",
+    LB: "Asia/Beirut",
+    LC: "America/St_Lucia",
+    LI: "Europe/Vaduz",
+    LK: "Asia/Colombo",
+    LR: "Africa/Monrovia",
+    LS: "Africa/Maseru",
+    LT: "Europe/Vilnius",
+    LU: "Europe/Luxembourg",
+    LV: "Europe/Riga",
+    LY: "Africa/Tripoli",
+    MA: "Africa/Casablanca",
+    MC: "Europe/Monaco",
+    MD: "Europe/Chisinau Europe/Tiraspol",
+    ME: "Europe/Podgorica",
+    MF: "America/Marigot",
+    MG: "Indian/Antananarivo",
+    MH: "Pacific/Majuro Pacific/Kwajalein",
+    MK: "Europe/Skopje",
+    ML: "Africa/Bamako Africa/Timbuktu",
+    MM: "Asia/Yangon Asia/Rangoon",
+    MN: "Asia/Ulaanbaatar Asia/Hovd Asia/Choibalsan Asia/Ulan_Bator",
+    MO: "Asia/Macau Asia/Macao",
+    MP: "Pacific/Saipan",
+    MQ: "America/Martinique",
+    MR: "Africa/Nouakchott",
+    MS: "America/Montserrat",
+    MT: "Europe/Malta",
+    MU: "Indian/Mauritius",
+    MV: "Indian/Maldives",
+    MW: "Africa/Blantyre",
+    MX: "America/Mexico_City America/Cancun America/Merida America/Monterrey America/Matamoros America/Chihuahua America/Ciudad_Juarez America/Ojinaga America/Mazatlan America/Bahia_Banderas America/Hermosillo America/Tijuana Mexico/BajaNorte Mexico/BajaSur Mexico/General America/Ensenada America/Santa_Isabel",
+    MY: "Asia/Kuala_Lumpur Asia/Kuching",
+    MZ: "Africa/Maputo",
+    NA: "Africa/Windhoek",
+    NC: "Pacific/Noumea",
+    NE: "Africa/Niamey",
+    NF: "Pacific/Norfolk",
+    NG: "Africa/Lagos",
+    NI: "America/Managua",
+    NL: "Europe/Amsterdam",
+    NO: "Europe/Oslo Arctic/Longyearbyen Atlantic/Jan_Mayen",
+    NP: "Asia/Kathmandu Asia/Katmandu",
+    NR: "Pacific/Nauru",
+    NU: "Pacific/Niue",
+    NZ: "Pacific/Auckland Pacific/Chatham",
+    OM: "Asia/Muscat",
+    PA: "America/Panama",
+    PE: "America/Lima",
+    PF: "Pacific/Tahiti Pacific/Marquesas Pacific/Gambier",
+    PG: "Pacific/Port_Moresby Pacific/Bougainville",
+    PH: "Asia/Manila",
+    PK: "Asia/Karachi",
+    PL: "Europe/Warsaw",
+    PM: "America/Miquelon",
+    PN: "Pacific/Pitcairn",
+    PR: "America/Puerto_Rico",
+    PS: "Asia/Gaza Asia/Hebron",
+    PT: "Europe/Lisbon Atlantic/Madeira Atlantic/Azores",
+    PW: "Pacific/Palau",
+    PY: "America/Asuncion",
+    QA: "Asia/Qatar",
+    RE: "Indian/Reunion",
+    RO: "Europe/Bucharest",
+    RS: "Europe/Belgrade Europe/Podgorica",
+    RU: "Europe/Kaliningrad Europe/Moscow Europe/Kirov Europe/Volgograd Europe/Astrakhan Europe/Saratov Europe/Ulyanovsk Europe/Samara Asia/Yekaterinburg Asia/Omsk Asia/Novosibirsk Asia/Barnaul Asia/Tomsk Asia/Novokuznetsk Asia/Krasnoyarsk Asia/Irkutsk Asia/Chita Asia/Yakutsk Asia/Khandyga Asia/Vladivostok Asia/Ust-Nera Asia/Magadan Asia/Sakhalin Asia/Srednekolymsk Asia/Kamchatka Asia/Anadyr",
+    UA: "Europe/Simferopol Europe/Kyiv Europe/Uzhgorod Europe/Zaporozhye Europe/Kiev",
+    RW: "Africa/Kigali",
+    SA: "Asia/Riyadh",
+    SB: "Pacific/Guadalcanal",
+    SC: "Indian/Mahe",
+    SD: "Africa/Khartoum",
+    SE: "Europe/Stockholm",
+    SG: "Asia/Singapore",
+    SH: "Atlantic/St_Helena",
+    SI: "Europe/Ljubljana",
+    SJ: "Arctic/Longyearbyen",
+    SK: "Europe/Bratislava",
+    SL: "Africa/Freetown",
+    SM: "Europe/San_Marino",
+    SN: "Africa/Dakar",
+    SO: "Africa/Mogadishu",
+    SR: "America/Paramaribo",
+    SS: "Africa/Juba",
+    ST: "Africa/Sao_Tome",
+    SV: "America/El_Salvador",
+    SX: "America/Lower_Princes",
+    SY: "Asia/Damascus",
+    SZ: "Africa/Mbabane",
+    TC: "America/Grand_Turk",
+    TD: "Africa/Ndjamena",
+    TF: "Indian/Kerguelen",
+    TG: "Africa/Lome",
+    TH: "Asia/Bangkok",
+    TJ: "Asia/Dushanbe",
+    TK: "Pacific/Fakaofo",
+    TL: "Asia/Dili",
+    TM: "Asia/Ashgabat Asia/Ashkhabad",
+    TN: "Africa/Tunis",
+    TO: "Pacific/Tongatapu",
+    TR: "Europe/Istanbul Asia/Istanbul",
+    TT: "America/Port_of_Spain America/Marigot America/St_Barthelemy",
+    TV: "Pacific/Funafuti",
+    TW: "Asia/Taipei",
+    TZ: "Africa/Dar_es_Salaam",
+    UG: "Africa/Kampala",
+    UM: "Pacific/Midway Pacific/Wake",
+    US: "America/New_York America/Detroit America/Kentucky/Louisville America/Kentucky/Monticello America/Indiana/Indianapolis America/Indiana/Vincennes America/Indiana/Winamac America/Indiana/Marengo America/Indiana/Petersburg America/Indiana/Vevay America/Chicago America/Indiana/Tell_City America/Indiana/Knox America/Menominee America/North_Dakota/Center America/North_Dakota/New_Salem America/North_Dakota/Beulah America/Denver America/Boise America/Phoenix America/Los_Angeles America/Anchorage America/Juneau America/Sitka America/Metlakatla America/Yakutat America/Nome America/Adak Pacific/Honolulu US/Alaska US/Aleutian US/Arizona US/Central US/East-Indiana US/Eastern US/Hawaii US/Indiana-Starke US/Michigan US/Mountain US/Pacific America/Indianapolis America/Knox_IN America/Louisville America/Atka America/Fort_Wayne America/Shiprock Pacific/Johnston",
+    UY: "America/Montevideo",
+    UZ: "Asia/Samarkand Asia/Tashkent",
+    VA: "Europe/Vatican",
+    VC: "America/St_Vincent",
+    VE: "America/Caracas",
+    VG: "America/Tortola",
+    VI: "America/St_Thomas America/Virgin",
+    VN: "Asia/Ho_Chi_Minh Asia/Saigon",
+    VU: "Pacific/Efate",
+    WF: "Pacific/Wallis",
+    WS: "Pacific/Apia",
+    YE: "Asia/Aden",
+    YT: "Indian/Mayotte",
+    ZA: "Africa/Johannesburg",
+    ZM: "Africa/Lusaka",
+    ZW: "Africa/Harare",
+  };
+
+  function setupVisitorCountry() {
+    const intro = document.querySelector(".hero-intro, .detail-page-intro, .countries-lead");
+    if (!intro || !Intl.DisplayNames) return;
+    const markets = new Set(Array.from(document.querySelectorAll(
+      "li[data-country], .country-card:not(.reported-card)[data-code]"
+    ), row => row.dataset.country || row.dataset.code));
+    if (!markets.size) return;
+    const eu = new Set("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE".split(" "));
+    const names = new Intl.DisplayNames(["en"], { type: "region" });
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "visitor-country";
+    trigger.setAttribute("aria-haspopup", "dialog");
+    const panel = document.createElement("dialog");
+    if (!panel.showModal) return;
+    panel.className = "market-picker";
+    panel.setAttribute("aria-labelledby", "market-picker-title");
+    panel.innerHTML = `
+      <header><strong id="market-picker-title">Muse availability</strong>
+        <button type="button" aria-label="Close">×</button></header>
+      <small></small>
+      <p role="status"></p>
+      <input type="search" aria-label="Search countries or regions" placeholder="Search countries or regions" autocomplete="off">
+      <div class="market-options" role="group" aria-label="Countries and regions"></div>
+      <p class="market-empty" role="status" hidden>No countries found.</p>`;
+    const search = panel.querySelector("input");
+    const list = panel.querySelector(".market-options");
+    const result = panel.querySelector("[role=status]");
+    const caption = panel.querySelector("small");
+    const empty = panel.querySelector(".market-empty");
+    const codes = [...Object.keys(zones), "BV", "HM", "XK"];
+    codes.sort((a, b) => names.of(a).localeCompare(names.of(b), "en"));
+    const flag = code => String.fromCodePoint(...Array.from(code, c => 127397 + c.charCodeAt(0)));
+    const detailHint = document.createElement("small");
+    detailHint.className = "market-eligibility";
+    let selected = "";
+    let manual = false;
+
+    function show(code, source) {
+      selected = code;
+      const regional = markets.has("EU") && eu.has(code);
+      const listed = regional || markets.has(code);
+      detailHint.textContent = !code ? "" : listed
+        ? "Account eligibility may vary." : "An invite can’t bypass regional restrictions.";
+      const name = code && names.of(code);
+      const status = regional ? "EU rollout · 18+" : listed ? "Rollout announced" : "Not listed";
+      trigger.textContent = code ? flag(code) + " " + name + " · " + status : "Check availability";
+      trigger.setAttribute("aria-label", trigger.textContent + ". Choose country or region");
+      caption.textContent = code ? source + " · " + name : "Choose a country or region";
+      result.textContent = !code ? "" : listed
+        ? (regional ? "EU rollout announced for adults (18+)." : "Muse rollout announced.") + " Account eligibility may vary."
+        : "No verified Muse launch announcement for " + name + ". An invite can’t bypass regional restrictions.";
+    }
+
+    function filter() {
+      const query = normalize(search.value);
+      let count = 0;
+      for (const option of list.children) {
+        option.hidden = !normalize(option.textContent).includes(query) && option.value.toLowerCase() !== query;
+        if (!option.hidden) count++;
+      }
+      list.scrollTop = 0;
+      empty.hidden = count > 0;
+      list.hidden = count === 0;
+    }
+    search.addEventListener("input", filter);
+    list.addEventListener("click", event => {
+      const option = event.target.closest("button");
+      if (!option) return;
+      manual = true;
+      show(option.value, "Selected country or region");
+      panel.close();
+    });
+    panel.querySelector("button").addEventListener("click", () => panel.close());
+    panel.addEventListener("click", event => {
+      if (event.target !== panel) return;
+      const r = panel.getBoundingClientRect();
+      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) panel.close();
+    });
+    const desktop = matchMedia("(min-width: 641px)");
+    function positionPicker() {
+      if (!desktop.matches) return;
+      const rect = trigger.getBoundingClientRect();
+      panel.style.left = Math.max(12, Math.min(rect.left, innerWidth - panel.offsetWidth - 12)) + "px";
+      panel.style.top = Math.max(12, Math.min(rect.bottom + 6, innerHeight - panel.offsetHeight - 12)) + "px";
+    }
+    panel.addEventListener("close", () => window.removeEventListener("resize", positionPicker));
+    trigger.addEventListener("click", () => {
+      search.value = "";
+      list.replaceChildren();
+      const ordered = selected ? [selected, ...codes.filter(code => code !== selected)] : codes;
+      for (const code of ordered) {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.value = code;
+        option.textContent = flag(code) + "  " + names.of(code);
+        option.setAttribute("aria-pressed", String(code === selected));
+        list.append(option);
+      }
+      filter();
+      panel.showModal();
+      positionPicker();
+      window.addEventListener("resize", positionPicker);
+      if (desktop.matches) search.focus();
+    });
+
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    // A territory's own zone takes precedence over aliases in neighboring entries.
+    const guess = zone && (codes.find(code => zones[code]?.split(" ")[0] === zone) ||
+      codes.find(code => zones[code]?.split(" ").includes(zone)));
+    show(guess || "", guess ? "Estimated from time zone" : "Check Muse availability");
+    document.body.append(panel);
+    const eyebrow = document.querySelector(".hero-content .eyebrow");
+    if (eyebrow) {
+      const row = document.createElement("div");
+      row.className = "hero-market";
+      eyebrow.before(row);
+      row.append(eyebrow, trigger);
+    } else if (intro.matches(".detail-page-intro")) {
+      intro.append(trigger, detailHint);
+    } else {
+      intro.after(trigger);
+    }
+
+    // Only the custom domain may expose Cloudflare's same-origin trace.
+    if (location.hostname !== "muse.eplus.dev" || !globalThis.AbortSignal?.timeout) return;
+    fetch("/cdn-cgi/trace", {
+      credentials: "omit", cache: "no-store", redirect: "error",
+      referrerPolicy: "no-referrer", signal: AbortSignal.timeout(2500)
+    }).then(response => response.ok ? response.text() : "").then(body => {
+      const country = /^loc=([A-Z]{2})$/m.exec(body)?.[1];
+      if (!manual && !panel.open && codes.includes(country)) {
+        show(country, "Estimated from IP");
+      }
+    }).catch(() => { /* Keep the local estimate or manual picker. */ });
+  }
+
   function initialize() {
+    try { setupVisitorCountry(); } catch { /* Keep navigation usable on older browsers. */ }
     document.querySelectorAll?.(".availability-content").forEach(setupMarketSearch);
     const about = document.getElementById("about");
     const aboutDisclosure = about?.querySelector("details.help-disclosure");
