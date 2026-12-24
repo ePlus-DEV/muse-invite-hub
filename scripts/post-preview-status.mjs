@@ -5,7 +5,8 @@ const REPO = process.env.GITHUB_REPOSITORY;
 const ORIGIN = "https://muse.eplus.dev";
 const MARKER = "<!-- muse-invite-hub-pr-preview -->";
 if (REPO !== "ePlus-DEV/muse-invite-hub" || !TOKEN) throw Error("Trusted GitHub Pages environment required");
-const manifest = JSON.parse(readFileSync("_site/pr-preview/manifest.json", "utf8"));
+const failedDeploy = process.argv.includes("--deploy-failed");
+const manifest = failedDeploy ? {previews:[]} : JSON.parse(readFileSync("_site/pr-preview/manifest.json", "utf8"));
 const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function api(path, { method = "GET", body } = {}) {
@@ -43,6 +44,35 @@ async function botComment(number, body, allowNew = true, expectedHead = null) {
     await api("repos/" + REPO + "/issues/" + number + "/comments", { method: "POST", body: { body } });
   }
 }
+const runUrl = "https://github.com/" + REPO + "/actions/runs/" + process.env.GITHUB_RUN_ID;
+function statusEligible(pr, head) {
+  return pr?.state === "open" && pr.base?.ref === "main" && pr.head?.repo?.full_name === REPO &&
+    pr.head?.sha === head && /^[0-9a-f]{40}$/.test(head) && pr.user?.login === "hoangsvit" &&
+    typeof pr.head.ref === "string" && !pr.head.ref.startsWith("auto/");
+}
+async function setPreviewStatus(number, head, state, description, url = runUrl) {
+  const current = await api("repos/" + REPO + "/pulls/" + number);
+  if (!statusEligible(current, head)) return;
+  await api("repos/" + REPO + "/statuses/" + head, {method:"POST",body:{
+    context:"Preview deployment",state,description,target_url:url
+  }});
+}
+if (failedDeploy) {
+  const run = event.workflow_run;
+  if (run?.event === "pull_request" && run.head_repository?.full_name === REPO &&
+      run.actor?.login === "hoangsvit" && /^[0-9a-f]{40}$/.test(run.head_sha ?? "") &&
+      typeof run.head_branch === "string" && !run.head_branch.startsWith("auto/")) {
+    const prs = await api("repos/" + REPO + "/pulls?state=open&base=main&head=" +
+      encodeURIComponent("ePlus-DEV:" + run.head_branch) + "&per_page=100");
+    const matches = prs.filter(pr=>statusEligible(pr,run.head_sha) && pr.head.ref === run.head_branch);
+    if (matches.length === 1) {
+      const pr=matches[0];
+      await setPreviewStatus(pr.number,run.head_sha,"failure","Preview Pages workflow failed");
+      await botComment(pr.number,[MARKER,"### Muse Invite Hub — PR #"+pr.number+" preview","",
+        "❌ **Preview deployment failed.** [View Pages workflow]("+runUrl+").",""].join("\n"),true,run.head_sha);
+    }
+  }
+}
 async function verifyLive(record) {
   const root = ORIGIN + "/pr-preview/pr-" + record.number + "/";
   for (let attempt = 1; attempt <= 6; attempt++) {
@@ -58,7 +88,7 @@ async function verifyLive(record) {
       }));
       const meta = await results[0].json();
       const html = await results[1].text();
-      if (meta.head_sha !== record.head_sha || meta.pr_number !== record.number) throw Error("Stale preview metadata");
+      if (meta.head_sha !== record.head_sha || meta.pr_number !== record.number || meta.merge_sha !== record.merge_sha) throw Error("Stale preview metadata");
       if (!html.includes('name="robots" content="noindex,nofollow,noarchive"') ||
           !html.includes('muse-preview-head" content="' + record.head_sha + '"')) throw Error("Missing noindex or correct commit");
       const list = await results[4].json();
@@ -106,14 +136,16 @@ for (const record of manifest.previews) {
   const current = await api("repos/" + REPO + "/pulls/" + record.number);
   if (current.state !== "open" || current.head.sha !== record.head_sha || current.base.ref !== "main") continue;
   let status;
+  let verification = false;
   if (record.status === "ready") {
     const verified = await verifyLive(record);
+    verification = verified;
     status = verified
       ? "**[Open live preview](" + ORIGIN + "/pr-preview/pr-" + record.number + "/)**\n\n" +
         "Published PR head: " + record.head_sha.slice(0, 12) + ". Preview pages are noindex and isolated from production."
       : "⚠️ **Preview build succeeded, but the public URL was not verified yet.** No live link is posted until homepage, data and nested detail routes (where present) respond correctly.";
   } else {
-    status = "⏳ **Preview unavailable until this PR passes the validate check and can be merged cleanly into main.**" +
+    status = (record.status === "checks-not-passing" ? "⏳ **Waiting for exact-head PR validation.**" : "⚠️ **Exact-head preview unavailable.**") +
       (record.reason ? "\n\nBuild reason: " + record.reason.replace(/[\r\n]/g, " ") : "");
   }
   const message = [MARKER, "### Muse Invite Hub — PR #" + record.number + " preview", "", status, "",
@@ -122,6 +154,11 @@ for (const record of manifest.previews) {
   // Live verification may take several attempts. Never republish an older
   // preview comment if a newer head arrived or the PR was closed meanwhile.
   await botComment(record.number, message, true, record.head_sha);
+  if (record.status === "ready" || record.status === "unavailable") {
+    await setPreviewStatus(record.number,record.head_sha,verification ? "success" : "failure",
+      verification ? "Exact PR preview deployed and verified" : "Preview build or URL verification failed",
+      verification ? ORIGIN + "/pr-preview/pr-" + record.number + "/" : runUrl);
+  }
 }
 if (process.env.GITHUB_EVENT_NAME === "pull_request_target" &&
     event.action === "closed" && Number.isSafeInteger(event.pull_request?.number)) {
