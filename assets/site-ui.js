@@ -402,7 +402,7 @@
       eyebrow.before(row);
       row.append(eyebrow, trigger);
     } else if (intro.matches(".detail-page-intro")) {
-      intro.after(trigger, detailHint);
+      intro.append(trigger, detailHint);
     } else {
       intro.after(trigger);
     }

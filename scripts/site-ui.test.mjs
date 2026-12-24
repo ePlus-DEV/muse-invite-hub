@@ -215,7 +215,7 @@ test("country hint respects EU scope, manual selection and missing IP data", asy
     const resize = new Set();
     const document = {
       readyState: "loading", addEventListener() {}, body: element(),
-      querySelector: key => key.startsWith(".hero-intro") ? { matches: () => true, after(button, note) { trigger = button; hint = note; } } : null,
+      querySelector: key => key.startsWith(".hero-intro") ? { matches: () => true, append(button, note) { trigger = button; hint = note; } } : null,
       querySelectorAll: () => ["US", "EU"].map(country => ({ dataset: { country } })),
       createElement: element
     };
