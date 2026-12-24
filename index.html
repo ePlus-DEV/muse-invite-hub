@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f6f9">
+  <script>(()=>{let theme;try{theme=localStorage.getItem("muse.theme.v1")}catch{}if(theme!=="light"&&theme!=="dark")theme=window.matchMedia?.("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",theme);document.querySelector('meta[name="theme-color"]')?.setAttribute("content",theme==="dark"?"#101827":"#f4f6f9")})()</script>
   <script>document.documentElement.classList.add("is-page-loading");window.setTimeout(() => document.documentElement.classList.remove("is-page-loading"), 9000);</script>
   <meta name="description" content="Explore community-shared Muse invite codes. Copy a code, report feedback, or contribute your own through GitHub Issues. Independent, free and open source.">
   <link rel="canonical" href="https://muse.eplus.dev/">
@@ -55,6 +56,7 @@
         <a class="nav-mobile-share" href="https://github.com/ePlus-DEV/muse-invite-hub/issues/new?template=share-code.yml" data-contribute-trigger aria-haspopup="dialog"><i class="fa-solid fa-plus" aria-hidden="true"></i> Share code</a>
       </nav>
       <a class="button button-primary nav-share" href="https://github.com/ePlus-DEV/muse-invite-hub/issues/new?template=share-code.yml" data-contribute-trigger aria-haspopup="dialog"><i class="fa-solid fa-plus" aria-hidden="true"></i> Share code</a>
+      <button class="view-button" id="view-button" type="button" aria-label="Appearance" title="Appearance" aria-haspopup="dialog" aria-controls="view-dialog" data-nav-dialog-trigger hidden><i class="fa-solid fa-sliders" aria-hidden="true"></i></button>
       <button class="nav-toggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="site-nav"><i class="fa-solid fa-bars" aria-hidden="true"></i></button>
     </div>
   </header>
@@ -107,6 +109,14 @@
             <button type="submit" aria-label="Close">×</button>
           </div>
           <fieldset>
+            <legend>Theme</legend>
+            <div class="theme-options">
+              <label><input type="radio" name="theme" value="light"><i class="fa-solid fa-sun" aria-hidden="true"></i> Light</label>
+              <label><input type="radio" name="theme" value="dark"><i class="fa-solid fa-moon" aria-hidden="true"></i> Dark</label>
+              <label><input type="radio" name="theme" value="system" checked><i class="fa-solid fa-display" aria-hidden="true"></i> System</label>
+            </div>
+          </fieldset>
+          <fieldset>
             <legend>Layout</legend>
             <div class="view-options">
               <label><span class="view-thumbnail classic-thumb" aria-hidden="true"></span>
@@ -128,7 +138,6 @@
         </form>
       </dialog>
       <div class="directory-heading">
-        <button class="view-button button button-outlined" id="view-button" type="button" aria-haspopup="dialog" aria-controls="view-dialog" hidden><i class="fa-solid fa-sliders" aria-hidden="true"></i> Appearance</button>
         <div><p class="section-kicker">THE DIRECTORY</p><h2 id="directory-title">Find your invitation<span class="heading-period">.</span></h2></div>
         <span class="results-count" id="result-count">Loading invitations…</span>
       </div>

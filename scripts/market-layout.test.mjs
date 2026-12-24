@@ -82,3 +82,12 @@ test("every homepage flag and Meta confirmation is present exactly once in the d
     assert.equal(detail.split('href="'+url+'"').length-1,1);
   }
 });
+
+
+test("directory heading stays independent of the Appearance navigation control",()=>{
+  const heading=home.match(/<div class="directory-heading">([\s\S]*?)\n      <\/div>/)?.[1];
+  assert.ok(heading);
+  assert.match(heading, /id="directory-title"[\s\S]*?id="result-count"/);
+  assert.doesNotMatch(heading, /view-button/);
+  assert.match(css, /@media\(max-width:620px\)\s*\{\s*\.directory-heading\s*\{[^}]*flex-wrap:wrap/);
+});

@@ -27,6 +27,12 @@ button{cursor:pointer}
 .nav-links a[aria-current="page"],.nav-links a:hover,.footer-links a:hover{color:var(--blue)}
 .nav-share{flex:none}
 .nav-links .nav-mobile-share{display:none}
+.nav-shell>.view-button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;min-height:44px;padding:0;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--ink);font-size:16px;cursor:pointer}
+.nav-shell>.view-button:hover,.nav-shell>.view-button:focus-visible{background:var(--blue-soft);border-color:var(--blue-line);color:var(--blue)}
+@media(min-width:801px) and (max-width:1000px){
+  .nav-shell:has(.view-button){gap:16px}
+  .nav-shell:has(.view-button) .nav-links{gap:12px}
+}
 .nav-toggle{display:none;flex:none;width:42px;height:42px;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--ink);font-size:17px}
 .nav-toggle:hover,.nav-toggle[aria-expanded="true"]{background:var(--blue-soft);color:var(--blue);border-color:var(--blue-line)}
 .button{border:1px solid transparent;border-radius:12px;padding:11px 18px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:9px;font-size:13px;font-weight:800;transition:background .16s,border-color .16s,box-shadow .16s,transform .16s}
@@ -197,6 +203,8 @@ button{cursor:pointer}
   .nav-links .nav-mobile-share{display:flex;color:var(--blue);border-top:1px solid var(--line);border-radius:0}
   .nav-share{display:none}
   .nav-toggle{margin-left:auto}
+  .nav-shell>.view-button{margin-left:auto}
+  .nav-shell>.view-button:not([hidden])+.nav-toggle{margin-left:0;width:44px;height:44px}
   .hero{display:block;padding-top:27px;padding-bottom:24px}
   .hero-art{display:none}
   .eyebrow{font-size:10px;margin-bottom:13px}
@@ -237,6 +245,7 @@ button{cursor:pointer}
   .back-to-top{right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));min-height:44px}
 }
 @media(max-width:390px){.card-copy,.card-open-invite{font-size:11.5px}}
+@media(max-width:360px){.nav-shell:has(>.view-button:not([hidden])){gap:6px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* Invite detail pages — shares the home site's light design language. */
@@ -1151,8 +1160,7 @@ body:has(.hero.has-ticket) { background:#faf9f6 }
 }
 
 #codes:not(.ticket-layout) .invite-meter { display:none }
-.directory-heading { flex-wrap:wrap; align-items:center }
-.directory-heading .view-button { order:2; min-height:42px; padding:9px 14px; font-size:14px }
+.directory-heading > div { min-width:0 }
 .directory-heading .results-count { margin-left:auto }
 .view-dialog {
   width:min(450px,94vw);
@@ -1188,8 +1196,164 @@ body:has(.hero.has-ticket) { background:#faf9f6 }
 .directory-pages button { font-size:26px }
 .directory-pages button:disabled { opacity:.4; cursor:default }
 #code-grid .code-card { scroll-margin-top:96px }
-@media(max-width:650px) {
-  .directory-heading { gap:8px }
-  .directory-heading .view-button { order:0; margin-left:auto; font-size:12px; padding:8px }
-  .directory-heading .results-count { order:3; width:100% }
+@media(max-width:620px) {
+  .directory-heading { flex-wrap:wrap; gap:6px 12px }
+  .directory-heading > div { flex:0 0 100% }
+  .directory-heading .results-count { margin-left:0; text-align:left; padding-bottom:0; font-size:12px }
 }
+
+/* Appearance: global dark palette; keep the original light theme unchanged. */
+.theme-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.view-dialog .theme-options label{position:relative;min-width:0;flex-wrap:wrap;justify-content:center;gap:5px;padding:7px 4px;border:1px solid var(--line);border-radius:10px;font-size:12px;font-weight:700;color:var(--muted)}
+.view-dialog .theme-options label:has(:checked){border-color:var(--blue);background:var(--blue-soft);color:var(--blue)}
+.view-dialog .theme-options input{width:15px;height:15px;flex:none}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#101827;--surface:#1d2531;--ink:#f7f9fc;--text:#e6ecf5;--muted:#c4cedd;--faint:#a7b4c7;--line:#46566b;
+  --blue:#9dccff;--blue-hover:#c6e3ff;--blue-soft:#273e5a;--blue-line:#577da9;
+  --green:#72dfa8;--green-bg:#173c31;--green-line:#32674e;
+  --red:#ff9e9e;--red-bg:#462932;--red-line:#77424b;
+  --amber:#f4ca81;--amber-bg:#3c3024;--amber-line:#705536;
+  --primary-fill:#1559ca;--primary-hover:#1248a5;--surface-raised:#2a3545;--surface-subtle:#24303f;
+  --contribute-highlight:#263c54;--contribute-border:#586a82;
+  --shadow-sm:0 4px 20px #0003;--shadow-md:0 16px 36px #0005;
+}
+:where(html[data-theme="dark"]) body{background:radial-gradient(ellipse 42% 28% at 93% 3%,#172333 0,transparent 100%),radial-gradient(ellipse 45% 28% at 4% 2%,#192533 0,transparent 100%),var(--bg)}
+:where(html[data-theme="dark"]) body:has(.hero.has-ticket){background:var(--bg)}
+:where(html[data-theme="dark"]) .site-header,
+:where(html[data-theme="dark"]) .skel-site-header{background:#1d2531f5}
+:where(html[data-theme="dark"]) .overview-shell,
+:where(html[data-theme="dark"]) .code-card,
+:where(html[data-theme="dark"]) .help-disclosure,
+:where(html[data-theme="dark"]) .site-footer,
+:where(html[data-theme="dark"]) .sort-menu,
+:where(html[data-theme="dark"]) .loading-card,
+:where(html[data-theme="dark"]) .empty-state,
+:where(html[data-theme="dark"]) .detail-info-card,
+:where(html[data-theme="dark"]) .detail-instructions,
+:where(html[data-theme="dark"]) .detail-instructions.detail-mobile-fold,
+:where(html[data-theme="dark"]) .availability-disclosure,
+:where(html[data-theme="dark"]) .skel-stats,
+:where(html[data-theme="dark"]) .skel-card,
+:where(html[data-theme="dark"]) .skel-instructions,
+:where(html[data-theme="dark"]) .skel-side-card,
+:where(html[data-theme="dark"]) .skel-site-footer,
+:where(html[data-theme="dark"]) .feedback-dialog,
+:where(html[data-theme="dark"]) .view-dialog{background:var(--surface)}
+:where(html[data-theme="dark"]) .button-outlined,
+:where(html[data-theme="dark"]) .button-light,
+:where(html[data-theme="dark"]) .search-field,
+:where(html[data-theme="dark"]) .sort-field,
+:where(html[data-theme="dark"]) .source-filter,
+:where(html[data-theme="dark"]) .saved-filter,
+:where(html[data-theme="dark"]) .card-open-invite,
+:where(html[data-theme="dark"]) .card-save,
+:where(html[data-theme="dark"]) .detail-quick-feedback,
+:where(html[data-theme="dark"]) .detail-code-heading .detail-save,
+:where(html[data-theme="dark"]) .detail-action-row #detail-copy,
+:where(html[data-theme="dark"]) .detail-copy-inline,
+:where(html[data-theme="dark"]) .feedback-count-fields input,
+:where(html[data-theme="dark"]) .directory-pages :is(button,select){background:var(--surface);border-color:var(--line)}
+:where(html[data-theme="dark"]) .button-primary,
+:where(html[data-theme="dark"]) .card-copy,
+:where(html[data-theme="dark"]) .back-to-top,
+:where(html[data-theme="dark"]) .detail-status,
+:where(html[data-theme="dark"]) .card-count-updates,
+:where(html[data-theme="dark"]) .detail-action-row .detail-open-invite,
+:where(html[data-theme="dark"]) .detail-action-row>a[href^="https://muse.ai/invite/"]{background:var(--primary-fill);border-color:var(--primary-fill);color:#fff}
+:where(html[data-theme="dark"]) .button-primary:hover,
+:where(html[data-theme="dark"]) .card-copy:hover,
+:where(html[data-theme="dark"]) .code-card-featured .card-copy:hover,
+:where(html[data-theme="dark"]) .back-to-top:hover,
+:where(html[data-theme="dark"]) .detail-action-row .detail-open-invite:hover,
+:where(html[data-theme="dark"]) .detail-action-row .detail-open-invite:focus-visible,
+:where(html[data-theme="dark"]) .detail-action-row>a[href^="https://muse.ai/invite/"]:hover,
+:where(html[data-theme="dark"]) .detail-action-row>a[href^="https://muse.ai/invite/"]:focus-visible{background:var(--primary-hover);border-color:var(--primary-hover);color:#fff}
+:where(html[data-theme="dark"]) .skip-link{background:var(--ink);color:var(--bg)}
+:where(html[data-theme="dark"]) .button-outlined:hover,
+:where(html[data-theme="dark"]) .card-open-invite:hover,
+:where(html[data-theme="dark"]) .detail-action-row #detail-copy:hover,
+:where(html[data-theme="dark"]) .detail-copy-inline:hover{background:var(--blue-soft);border-color:var(--blue-line);color:var(--blue)}
+:where(html[data-theme="dark"]) .code-card-featured,
+:where(html[data-theme="dark"]) .skel-card:first-child{background:linear-gradient(160deg,var(--blue-soft),var(--surface) 78%);border-color:var(--blue-line)}
+:where(html[data-theme="dark"]) .status-badge:not(.status-featured):not(.status-owner-verified):not(.status-reported-working):not(.status-reported-not-working),
+:where(html[data-theme="dark"]) .saved-count{background:var(--surface-raised);color:var(--muted)}
+:where(html[data-theme="dark"]) .source-filter[aria-pressed="true"],
+:where(html[data-theme="dark"]) .saved-filter[aria-pressed="true"],
+:where(html[data-theme="dark"]) .saved-filter[aria-pressed="true"] .saved-count,
+:where(html[data-theme="dark"]) .code-card-copied .card-copy:hover,
+:where(html[data-theme="dark"]) .code-card-copied .card-copy:focus-visible,
+:where(html[data-theme="dark"]) .detail-code-panel-copied #detail-copy:hover,
+:where(html[data-theme="dark"]) .detail-code-panel-copied #detail-copy:focus-visible,
+:where(html[data-theme="dark"]) .detail-code-panel-copied .detail-action-row #detail-copy:hover,
+:where(html[data-theme="dark"]) .detail-code-panel-copied .detail-action-row #detail-copy:focus-visible{background:var(--blue-soft);border-color:var(--blue-line);color:var(--blue)}
+:where(html[data-theme="dark"]) .detail-owner-confirmed{color:var(--blue)}
+:where(html[data-theme="dark"]) .detail-code-panel,
+:where(html[data-theme="dark"]) .detail-hero-unified,
+:where(html[data-theme="dark"]) .detail-code-panel.detail-code-panel-copied,
+:where(html[data-theme="dark"]) .skel-detail-code{background:linear-gradient(135deg,var(--blue-soft),var(--surface) 85%)}
+:where(html[data-theme="dark"]) .detail-hero-unified .detail-stats,
+:where(html[data-theme="dark"]) .detail-hero-unified .detail-availability-inline,
+:where(html[data-theme="dark"]) .detail-hero-unified .detail-note,
+:where(html[data-theme="dark"]) .feedback-count-extra,
+:where(html[data-theme="dark"]) .feedback-dialog textarea,
+:where(html[data-theme="dark"]) .detail-owner-count,
+:where(html[data-theme="dark"]) .detail-feedback>a:not(.detail-owner-count),
+:where(html[data-theme="dark"]) .footer-links a,
+:where(html[data-theme="dark"]) .contribute-option-telegram,
+:where(html[data-theme="dark"]) .contribute-dialog-qr,
+:where(html[data-theme="dark"]) .availability-market-list li,
+:where(html[data-theme="dark"]) .view-thumbnail{background:var(--surface-subtle);border-color:var(--line)}
+:where(html[data-theme="dark"]) .availability-disclosure>summary:hover,
+:where(html[data-theme="dark"]) .availability-market-list li:hover,
+:where(html[data-theme="dark"]) .availability-market-list li:focus-within,
+:where(html[data-theme="dark"]) .market-options button:hover,
+:where(html[data-theme="dark"]) .market-picker header button:hover,
+:where(html[data-theme="dark"]) .detail-quick-feedback:hover,
+:where(html[data-theme="dark"]) .detail-quick-feedback:focus-visible,
+:where(html[data-theme="dark"]) .contribute-option-telegram:hover,
+:where(html[data-theme="dark"]) .contribute-option-telegram:focus-visible{background:var(--blue-soft);border-color:var(--blue-line)}
+:where(html[data-theme="dark"]) .feedback-dialog textarea,
+:where(html[data-theme="dark"]) .feedback-count-fields input,
+:where(html[data-theme="dark"]) .market-picker input{border-color:var(--line);color:var(--ink)}
+:where(html[data-theme="dark"]) .detail-feedback-actions .detail-quick-feedback:first-child:not([data-feedback-outcome]){background:var(--surface);border-color:var(--blue-line);color:var(--ink)}
+:where(html[data-theme="dark"]) .detail-feedback-actions .detail-quick-feedback[data-feedback-outcome="worked"]{background:var(--green-bg);border-color:var(--green-line)}
+:where(html[data-theme="dark"]) .detail-feedback-actions .detail-quick-feedback[data-feedback-outcome="failed"]{background:var(--red-bg);border-color:var(--red-line)}
+:where(html[data-theme="dark"]) .availability-reported{background:var(--amber-bg);border-color:var(--amber-line);color:var(--amber)}
+:where(html[data-theme="dark"]) .availability-reported-label,
+:where(html[data-theme="dark"]) .availability-reported a,
+:where(html[data-theme="dark"]) .availability-reported a:hover{color:var(--amber)}
+:where(html[data-theme="dark"]) .skel-shimmer{background:linear-gradient(105deg,#24334a 15%,#34465e 42%,#293950 64%,#24334a 88%);background-size:210% 100%}
+:where(html[data-theme="dark"]) .market-picker::backdrop,
+:where(html[data-theme="dark"]) .view-dialog::backdrop,
+:where(html[data-theme="dark"]) .feedback-dialog::backdrop,
+:where(html[data-theme="dark"]) .contribute-dialog::backdrop{background:#0009}
+:where(html[data-theme="dark"]) .classic-thumb::after{background:repeating-linear-gradient(90deg,#415675 0 30%,transparent 30% 35%)}
+:where(html[data-theme="dark"]) .ticket-thumb::after{background:repeating-linear-gradient(#5d497c 0 6px,transparent 6px 10px)}
+:where(html[data-theme="dark"]) #codes.ticket-layout{--blue:#c7a4ff;--blue-hover:#dcc5ff;--blue-soft:#302346;--blue-line:#644d84;--primary-fill:#6d28bc;--primary-hover:#591c9c}
+:where(html[data-theme="dark"]) .ticket-layout #code-grid .code-card{background:transparent}
+:where(html[data-theme="dark"]) .ticket-layout #code-grid .code-card:hover,
+:where(html[data-theme="dark"]) .ticket-layout #code-grid .code-card:focus-within{background:var(--surface)}
+:where(html[data-theme="dark"]) .ticket-layout #code-grid .code-card-featured{background:var(--blue-soft)}
+:where(html[data-theme="dark"]) .ticket-stub::before,
+:where(html[data-theme="dark"]) .ticket-stub::after{background:var(--bg)}
+:where(html[data-theme="dark"]) .invite-meter::-webkit-progress-bar{background:var(--blue-line)}
+@media(prefers-reduced-motion:reduce){:where(html[data-theme="dark"]) .skel-shimmer{background:#24334a}}
+
+/* Dark contribution dialog: clear hierarchy and accessible action labels. */
+:where(html[data-theme="dark"]) .contribute-dialog{border-color:var(--line);box-shadow:0 24px 80px #0008}
+:where(html[data-theme="dark"]) .contribute-option{background:var(--surface-raised);border-color:var(--contribute-border)}
+:where(html[data-theme="dark"]) .contribute-option-telegram{background:var(--contribute-highlight);border-color:var(--blue-line)}
+:where(html[data-theme="dark"]) .contribute-option:hover,
+:where(html[data-theme="dark"]) .contribute-option:focus-visible{background:var(--blue-soft);border-color:var(--blue)}
+:where(html[data-theme="dark"]) .contribute-option>i:first-child{background:var(--blue-soft);color:var(--blue)}
+:where(html[data-theme="dark"]) .contribute-option strong{font-size:14px}
+:where(html[data-theme="dark"]) .contribute-option>span>span{color:var(--text);font-size:12px;line-height:1.55}
+:where(html[data-theme="dark"]) .contribute-option em{color:var(--blue);font-size:12px}
+:where(html[data-theme="dark"]) .contribute-dialog-intro,
+:where(html[data-theme="dark"]) .contribute-dialog-safety{color:var(--muted)}
+:where(html[data-theme="dark"]) .contribute-dialog-safety{font-size:11.5px}
+:where(html[data-theme="dark"]) .contribute-dialog-close{background:var(--surface-raised);color:var(--ink)}
+:where(html[data-theme="dark"]) .contribute-dialog-close:hover{background:var(--blue-soft);color:var(--blue)}
+:where(html[data-theme="dark"]) .contribute-dialog-close:focus-visible{outline:2px solid var(--blue);outline-offset:2px;color:var(--ink);background:var(--surface-raised);border-color:var(--contribute-border)}
+:where(html[data-theme="dark"]) .contribute-dialog::backdrop{background:#000a;backdrop-filter:blur(2px)}
