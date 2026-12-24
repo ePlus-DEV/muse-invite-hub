@@ -428,6 +428,8 @@ test("Appearance keeps Done and Close visible while only settings scroll", () =>
   const body=dialog.indexOf('class="view-body"');
   const footer=dialog.indexOf('class="view-heading view-actions"');
   assert.ok(header>=0&&header<body&&body<footer);
+  assert.match(dialog.slice(header,body),/<button type="submit" aria-label="Close">×<\/button>/);
+  assert.match(css,/\.view-heading button\[aria-label\]:focus-visible\{outline:2px solid var\(--blue\)/);
   const scrolling=dialog.slice(body,dialog.lastIndexOf("<div",footer));
   assert.equal((scrolling.match(/<fieldset>/g)||[]).length,4);
   assert.match(scrolling,/name="pageSize"/);
@@ -441,6 +443,17 @@ test("Appearance keeps Done and Close visible while only settings scroll", () =>
   assert.match(css,/\.view-dialog \.view-actions\{justify-content:flex-end;border-top:1px solid var\(--line\)/);
   assert.match(css,/@media\(max-width:640px\)\{\.view-dialog \.view-actions \.button\{width:100%;min-height:44px/);
   assert.match(read("assets/app.js"),/form\.addEventListener\("change"[\s\S]*?localStorage\.setItem\(viewKey/);
+});
+
+test("Browse codes offers three compact, accessible accent-aware cards in one row", () => {
+  const browse=home.match(/<div class="browse-options">([\s\S]*?)<\/div>/)?.[1];
+  assert.ok(browse);
+  const labels=[...browse.matchAll(/<label><input type="radio" name="browse" value="(more|pages|auto)"( checked)?><i class="fa-solid fa-[\w-]+" aria-hidden="true"><\/i><span>([^<]+)<\/span><\/label>/g)];
+  assert.deepEqual(labels.map(m=>[m[1],Boolean(m[2]),m[3]]),[["more",true,"Load more"],["pages",false,"Pagination"],["auto",false,"Auto-scroll"]]);
+  assert.match(css,/\.browse-options\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(css,/\.view-dialog \.browse-options label\{[^}]*min-height:60px/);
+  assert.match(css,/\.view-dialog \.browse-options label:has\(:checked\)\{border-color:var\(--blue\);background:var\(--blue-soft\);color:var\(--blue\)/);
+  assert.match(css,/\.view-dialog \.browse-options label:has\(:focus-visible\)\{outline:2px solid var\(--blue\)/);
 });
 
 test("Appearance offers bounded batch sizes without changing default or SEO", () => {
