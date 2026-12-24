@@ -474,8 +474,49 @@
     apply();
   }
 
+  // Keep the tab rail outside the scroll region. Progressive enhancement:
+  // if the tab controls are unavailable, both settings groups remain visible.
+  function setupAppearanceTabs() {
+    const dialog = document.getElementById("view-dialog");
+    const list = dialog?.querySelector(".view-tabs");
+    const body = dialog?.querySelector(".view-body");
+    if (!list || !body) return;
+    const tabs = Array.from(list.querySelectorAll('[role="tab"]'));
+    const panels = tabs.map(tab => document.getElementById(tab.getAttribute("aria-controls")));
+    if (tabs.length < 2 || panels.some(panel => !panel || !body.contains(panel))) return;
+
+    function activate(index, focus = false) {
+      tabs.forEach((tab, i) => {
+        const selected = i === index;
+        tab.setAttribute("aria-selected", String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+        panels[i].hidden = !selected;
+      });
+      body.scrollTop = 0;
+      if (focus) tabs[index].focus({ preventScroll: true });
+    }
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => activate(index));
+      tab.addEventListener("keydown", event => {
+        let next;
+        if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+        else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+        else if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = tabs.length - 1;
+        else return;
+        event.preventDefault();
+        activate(next, true);
+      });
+    });
+    dialog.addEventListener("close", () => activate(0));
+    activate(0);
+    list.hidden = false;
+  }
+
   function initialize() {
     setupTheme();
+    setupAppearanceTabs();
     try { setupVisitorCountry(); } catch { /* Keep navigation usable on older browsers. */ }
     document.querySelectorAll?.(".availability-content").forEach(setupMarketSearch);
     const about = document.getElementById("about");

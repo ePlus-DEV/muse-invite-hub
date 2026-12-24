@@ -72,6 +72,9 @@ test("status-only workflow runs trusted main with least privileges; publish keep
   assert.match(status,/pull_request_target:\s*types: \[opened, reopened, synchronize\]/);
   assert.match(status,/workflow_run:/);
   assert.match(status,/ref: main/);
+  assert.match(status,/^  pull-requests: write$/m);
+  assert.match(status,/^  issues: write$/m);
+  assert.match(status,/^  contents: read$/m);
   assert.doesNotMatch(status,/actions\/deploy-pages|pages: write|id-token: write|head\.sha.*ref:/);
   assert.match(pages,/group: muse-invite-hub-pages-publish/);
   assert.match(status,/types: \[in_progress, completed\]/);
