@@ -425,24 +425,76 @@ test("Appearance keeps Done and Close visible while only settings scroll", () =>
   const dialog=home.match(/<dialog class="view-dialog"[^>]*>([\s\S]*?)<\/dialog>/)?.[1];
   assert.ok(dialog);
   const header=dialog.indexOf('class="view-heading"');
+  const tabs=dialog.indexOf('class="view-tabs"');
   const body=dialog.indexOf('class="view-body"');
   const footer=dialog.indexOf('class="view-heading view-actions"');
-  assert.ok(header>=0&&header<body&&body<footer);
-  assert.match(dialog.slice(header,body),/<button type="submit" aria-label="Close">×<\/button>/);
+  assert.ok(header>=0&&header<tabs&&tabs<body&&body<footer);
+  assert.match(dialog.slice(header,tabs),/<button type="submit" aria-label="Close">×<\/button>/);
   assert.match(css,/\.view-heading button\[aria-label\]:focus-visible\{outline:2px solid var\(--blue\)/);
   const scrolling=dialog.slice(body,dialog.lastIndexOf("<div",footer));
   assert.equal((scrolling.match(/<fieldset>/g)||[]).length,4);
   assert.match(scrolling,/name="pageSize"/);
   assert.doesNotMatch(scrolling,/>Done<|aria-label="Close"/);
-  assert.match(scrolling,/<\/fieldset>\s*<\/div>\s*$/,"body closes before the footer");
+  assert.match(scrolling,/<\/fieldset>\s*<\/div>\s*<\/div>\s*$/,"body closes before the footer");
   assert.match(dialog.slice(footer),/<button type="submit" class="button button-primary">Done<\/button>/);
-  assert.match(css,/\.view-dialog\s*\{[^}]*max-height:90dvh;[^}]*overflow:hidden/s);
-  assert.match(css,/\.view-dialog>form\{display:flex;flex-direction:column;min-height:0;max-height:inherit;[^}]*overflow:hidden/);
+  assert.match(css,/\.view-dialog\s*\{[^}]*max-height:calc\(100dvh - 24px\);[^}]*overflow:hidden/s);
+  assert.match(css,/\.view-dialog>form\{display:flex;flex-direction:column;min-height:0;max-height:calc\(100vh - 24px\);max-height:calc\(100dvh - 24px\);[^}]*overflow:hidden/);
   assert.match(css,/\.view-dialog>form>\.view-heading\{flex:none;[^}]*background:var\(--surface\)/);
   assert.match(css,/\.view-dialog \.view-body\{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior-y:contain/);
   assert.match(css,/\.view-dialog \.view-actions\{justify-content:flex-end;border-top:1px solid var\(--line\)/);
   assert.match(css,/@media\(max-width:640px\)\{\.view-dialog \.view-actions \.button\{width:100%;min-height:44px/);
   assert.match(read("assets/app.js"),/form\.addEventListener\("change"[\s\S]*?localStorage\.setItem\(viewKey/);
+});
+
+test("Appearance tabs split settings without removing form fields or scrolling the tab rail", () => {
+  assert.match(home,/<div class="view-tabs" role="tablist" aria-label="Appearance settings" hidden>/);
+  const style=home.slice(home.indexOf('id="view-panel-style" role="tabpanel"'),home.indexOf('id="view-panel-browse" role="tabpanel"'));
+  const browse=home.slice(home.indexOf('id="view-panel-browse" role="tabpanel"'),home.indexOf('class="view-heading view-actions"'));
+  assert.deepEqual([...style.matchAll(/<legend>([^<]+)<\/legend>/g)].map(m=>m[1]),["Theme","Accent color","Layout"]);
+  assert.deepEqual([...browse.matchAll(/<legend>([^<]+)<\/legend>/g)].map(m=>m[1]),["Browse codes"]);
+  assert.match(browse,/name="pageSize"/);
+  assert.doesNotMatch(style,/\bname="browse"|name="pageSize"/);
+  assert.match(css,/\.view-dialog \.view-tabs\{flex:none;display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(css,/\.view-tabs button\[aria-selected="true"\]\{color:var\(--blue\)/);
+  assert.match(css,/\.view-tabs button:focus-visible\{outline:2px solid var\(--blue\)/);
+  assert.match(css,/html:has\(\.view-dialog\[open\]\),body:has\(\.view-dialog\[open\]\)\{overflow:hidden/);
+});
+
+test("Appearance tab controls support click, arrow keys, Home/End, close reset and incomplete markup fallback", () => {
+  const code=source.slice(source.indexOf("  function setupAppearanceTabs()"),source.indexOf("  function initialize()"));
+  function harness(incomplete=false) {
+    const events={},panels=[{hidden:false},{hidden:false}];
+    const tabs=panels.map((_,i)=>({
+      attrs:{"aria-controls":"panel"+i},events:{},
+      getAttribute(k){return this.attrs[k]},setAttribute(k,v){this.attrs[k]=v},
+      addEventListener(k,fn){this.events[k]=fn},focus(opts){this.focused=opts}
+    }));
+    const list={hidden:true,querySelectorAll(){return tabs}};
+    const body={scrollTop:80,contains(p){return panels.includes(p)}};
+    const dialog={querySelector(s){return s===".view-tabs"?list:body},addEventListener(k,fn){events[k]=fn}};
+    runInNewContext(code+"\nsetupAppearanceTabs();",{document:{getElementById(id){return id==="view-dialog"?dialog:id==="panel0"?panels[0]:incomplete?null:panels[1]}}});
+    return {tabs,panels,list,body,events};
+  }
+  const h=harness(), {tabs,panels,list,body,events}=h;
+  const state=()=>[tabs.map(t=>t.attrs["aria-selected"]),tabs.map(t=>t.tabIndex),panels.map(p=>p.hidden)];
+  assert.equal(list.hidden,false);
+  assert.deepEqual(state(),[["true","false"],[0,-1],[false,true]]);
+  body.scrollTop=80;
+  tabs[1].events.click();assert.deepEqual(state(),[["false","true"],[-1,0],[true,false]]);
+  assert.equal(body.scrollTop,0);
+  let prevented=false;
+  tabs[1].events.keydown({key:"ArrowRight",preventDefault(){prevented=true}});
+  assert.ok(prevented);assert.equal(tabs[0].focused.preventScroll,true);
+  assert.deepEqual(state(),[["true","false"],[0,-1],[false,true]]);
+  tabs[0].events.keydown({key:"End",preventDefault(){}});
+  assert.deepEqual(state(),[["false","true"],[-1,0],[true,false]]);
+  tabs[1].events.keydown({key:"Home",preventDefault(){}});
+  assert.deepEqual(state(),[["true","false"],[0,-1],[false,true]]);
+  tabs[0].events.keydown({key:"ArrowLeft",preventDefault(){}});
+  assert.deepEqual(state(),[["false","true"],[-1,0],[true,false]]);
+  events.close();assert.deepEqual(state(),[["true","false"],[0,-1],[false,true]]);
+  const fallback=harness(true);
+  assert.equal(fallback.list.hidden,true);assert.deepEqual(fallback.panels.map(p=>p.hidden),[false,false]);
 });
 
 test("Browse codes offers three compact, accessible accent-aware cards in one row", () => {
