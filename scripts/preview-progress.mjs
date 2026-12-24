@@ -61,7 +61,7 @@ async function currentPR(api, event, eventName) {
   const matches = prs.filter(pr => eligible(pr) && pr.head.sha === run.head_sha && pr.head.ref === run.head_branch);
   return matches.length === 1 ? matches[0] : null;
 }
-export async function reportProgress({api, event, eventName, runId}) {
+export async function reportProgress({api, event, eventName, runId, reportStatus = async()=>{}}) {
   const pr = await currentPR(api, event, eventName);
   if (!pr) return false;
   const head = pr.head.sha;
@@ -94,6 +94,7 @@ export async function reportProgress({api, event, eventName, runId}) {
     await api("issues/comments/" + previous.id, {method:"PATCH", body:{body}});
   }
   else await api("issues/" + pr.number + "/comments", {method:"POST", body:{body}});
+  await reportStatus({head, stage, runId:workflowRunId, number:pr.number});
   return true;
 }
 
@@ -111,5 +112,12 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     return response.json();
   }
   await reportProgress({api, event, eventName:process.env.GITHUB_EVENT_NAME,
-    runId:Number(process.env.GITHUB_RUN_ID)});
+    runId:Number(process.env.GITHUB_RUN_ID), reportStatus:async({head,stage,runId})=>{
+      await api("statuses/" + head, {method:"POST",body:{
+        context:"Preview deployment", state:stage === "validation_failed" ? "failure" : "pending",
+        description:stage === "validation_failed" ? "PR validation failed" :
+          stage === "queued" ? "CI passed; awaiting Pages deployment" : "Waiting for PR preview build",
+        target_url:"https://github.com/" + REPO + "/actions/runs/" + runId
+      }});
+    }});
 }
