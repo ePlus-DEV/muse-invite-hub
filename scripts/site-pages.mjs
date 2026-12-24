@@ -184,7 +184,7 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     '  <meta charset="utf-8">\n' +
     '  <meta name="viewport" content="width=device-width, initial-scale=1">\n' +
     '  <meta name="theme-color" content="#f4f6f9">\n' +
-    '  <script>(()=>{let theme;try{theme=localStorage.getItem("muse.theme.v1")}catch{}if(theme==="system")theme=window.matchMedia?.("(prefers-color-scheme: dark)").matches?"dark":"light";else if(theme!=="dark")theme="light";document.documentElement.setAttribute("data-theme",theme);document.querySelector(\'meta[name="theme-color"]\')?.setAttribute("content",theme==="dark"?"#101827":"#f4f6f9")})()</script>\n' +
+    '  <script>(()=>{let theme;try{theme=localStorage.getItem("muse.theme.v1")}catch{}if(theme==="system")theme=window.matchMedia?.("(prefers-color-scheme: dark)").matches?"dark":"light";else if(theme!=="dark")theme="light";document.documentElement.setAttribute("data-theme",theme);let accent;try{accent=localStorage.getItem("muse.accent.v1")}catch{}document.documentElement.setAttribute("data-accent",["blue","violet","teal","rose","orange","indigo"].includes(accent)?accent:"blue");document.querySelector(\'meta[name="theme-color"]\')?.setAttribute("content",theme==="dark"?"#101827":"#f4f6f9")})()</script>\n' +
     '  <script>document.documentElement.classList.add("is-page-loading");window.setTimeout(() => document.documentElement.classList.remove("is-page-loading"), 9000);document.addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("is-page-loading"), { once: true });</script>\n' +
     '  <title>' + escapeHtml(title) + '</title>\n' +
     '  <meta name="description" content="' + escapeHtml(description) + '">\n' +
