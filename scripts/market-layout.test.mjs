@@ -84,16 +84,10 @@ test("every homepage flag and Meta confirmation is present exactly once in the d
 });
 
 
-test("appearance follows the directory title and shares the mobile count row",()=>{
+test("directory heading stays independent of the Appearance navigation control",()=>{
   const heading=home.match(/<div class="directory-heading">([\s\S]*?)\n      <\/div>/)?.[1];
   assert.ok(heading);
-  assert.match(heading, /id="directory-title"[\s\S]*?id="result-count"[\s\S]*?id="view-button"/);
-  assert.equal((home.match(/id="view-button"/g)||[]).length,1);
-  assert.match(heading, /id="view-button" type="button" aria-haspopup="dialog" aria-controls="view-dialog" hidden/);
-  assert.match(css, /\.directory-heading \.view-button\s*\{[^}]*flex:none;[^}]*min-height:44px;[^}]*white-space:nowrap/);
-  const mobile=css.match(/@media\(max-width:760px\)\s*\{\s*\.directory-heading\s*\{[^}]*\}[\s\S]*?\n\}/)?.[0];
-  assert.ok(mobile, "Directory header switches to two rows at narrow widths");
-  assert.match(mobile, /\.directory-heading > div\s*\{\s*flex:0 0 100%/);
-  assert.match(mobile, /\.directory-heading \.results-count\s*\{[^}]*flex:1 1 0;[^}]*text-align:left/);
-  assert.doesNotMatch(mobile, /\border\s*:/, "Visual order should follow DOM order");
+  assert.match(heading, /id="directory-title"[\s\S]*?id="result-count"/);
+  assert.doesNotMatch(heading, /view-button/);
+  assert.match(css, /@media\(max-width:620px\)\s*\{\s*\.directory-heading\s*\{[^}]*flex-wrap:wrap/);
 });
