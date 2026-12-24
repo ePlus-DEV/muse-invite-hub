@@ -426,10 +426,10 @@
     if (!root?.setAttribute) return;
     const key = "muse.theme.v1";
     const system = window.matchMedia?.("(prefers-color-scheme: dark)");
-    const valid = value => ["light", "dark", "system"].includes(value) ? value : "system";
+    const valid = value => ["light", "dark", "system"].includes(value) ? value : "light";
     const read = () => {
       try { return valid(window.localStorage.getItem(key)); }
-      catch { return "system"; }
+      catch { return "light"; }
     };
     const choices = Array.from(document.querySelectorAll?.('input[name="theme"]') || []);
     let preference = read();
