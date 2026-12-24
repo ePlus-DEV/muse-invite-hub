@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { writeContributors } from "./contributors.mjs";
 import { runInNewContext } from "node:vm";
 import { renderDetailPage } from "./site-pages.mjs";
-import { renderSiteHeader } from "./site-navigation.mjs";
+import { renderSiteHeader, renderAppearanceDialog } from "./site-navigation.mjs";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const sample = {
@@ -11,10 +14,17 @@ const sample = {
   addedAt: "2026-11-11", submittedBy: "hoangsvit",
   ownerConfirmed: true, featured: true
 };
+const tmp = mkdtempSync(join(tmpdir(), "muse-contributors-nav-"));
+let contributorHtml;
+try {
+  writeContributors(tmp,{people:[],images:new Map(),updated:null,commitsAt:null});
+  contributorHtml = readFileSync(join(tmp,"contributors/index.html"),"utf8");
+} finally { rmSync(tmp,{recursive:true,force:true}); }
 const variants = [
   {name: "home", html: read("index.html"), prefix: "./", current: "home"},
   {name: "country map", html: read("countries/index.html"), prefix: "../", current: "countries"},
-  {name: "invite detail", html: renderDetailPage(sample), prefix: "../../", current: "detail"}
+  {name: "invite detail", html: renderDetailPage(sample), prefix: "../../", current: "detail"},
+  {name: "contributors", html: contributorHtml, prefix:"../", current:"contributors"}
 ];
 
 test("home, country map and generated details share canonical, identical navigation", () => {
@@ -29,18 +39,26 @@ test("home, country map and generated details share canonical, identical navigat
     assert.match(actual, /<i class="fa-solid fa-house" aria-hidden="true"><\/i> Home/);
     assert.match(actual, /<i class="fa-regular fa-circle-question" aria-hidden="true"><\/i> About/);
     assert.match(html, /assets\/site-ui\.js(?:\?v=[A-Za-z0-9-]+)?" defer/);
+    assert.match(html, /assets\/appearance\.js(?:\?v=[A-Za-z0-9-]+)?" defer/);
   }
   const primary = variants.map(({html}) => html.match(/<nav class="nav-links"[\s\S]*?<\/nav>/)?.[0]);
   const visibleLabels = menu => [...menu.matchAll(/<\/i>\s*(Home|Country map|About|GitHub|Share code)<\/a>/g)].map(m => m[1]);
   assert.deepEqual(visibleLabels(primary[0]), ["Home", "Country map", "About", "GitHub", "Share code"]);
   for (const menu of primary.slice(1)) assert.deepEqual(visibleLabels(menu), visibleLabels(primary[0]));
-  // Appearance controls the homepage directory only; never expose an inert dialog trigger elsewhere.
-  const homeHeader=variants[0].html.match(/<header class="site-header">[\s\S]*?<\/header>/)?.[0];
-  assert.match(homeHeader, /<\/nav>[\s\S]*?id="view-button" type="button" aria-label="Appearance" title="Appearance" aria-haspopup="dialog" aria-controls="view-dialog" data-nav-dialog-trigger hidden><i class="fa-solid fa-sliders" aria-hidden="true"><\/i><\/button>\s*<button class="nav-toggle"/);
-  assert.equal((variants[0].html.match(/id="view-button"/g)||[]).length,1);
-  assert.match(variants[0].html, /<dialog class="view-dialog" id="view-dialog"/);
+  // Every page uses an actual, identical dialog, outside the hamburger menu.
+  for (const {html,name} of variants) {
+    const header=html.match(/<header class="site-header">[\s\S]*?<\/header>/)?.[0];
+    assert.match(header, /<\/nav>[\s\S]*?id="view-button" type="button" aria-label="Appearance" title="Appearance" aria-haspopup="dialog" aria-controls="view-dialog" data-nav-dialog-trigger hidden><i class="fa-solid fa-sliders" aria-hidden="true"><\/i><\/button>\s*<button class="nav-toggle"/);
+    assert.equal((html.match(/id="view-button"/g)||[]).length,1,name);
+    assert.equal((html.match(/id="view-dialog"/g)||[]).length,1,name);
+    const dialog=html.match(/<dialog class="view-dialog"[\s\S]*?<\/dialog>/)?.[0];
+    const normalize=value=>value.trim().split("\n").map(line=>line.trim()).join("\n");
+    assert.equal(normalize(dialog),normalize(renderAppearanceDialog()),name+" dialog drift");
+  }
   for (const menu of primary) assert.doesNotMatch(menu, /id="view-button"/);
-  for (const {html} of variants.slice(1)) assert.doesNotMatch(html, /id="view-button"/);
+  assert.match(contributorHtml,/muse\.theme\.v1/);
+  assert.match(contributorHtml,/href="\.\.\/assets\/styles\.css"/);
+
 });
 
 test("mobile dropdown is progressive, keyboard accessible and closes on navigation/outside/resize", () => {
@@ -118,4 +136,39 @@ test("mobile dropdown is progressive, keyboard accessible and closes on navigati
   window.innerWidth = 1200;
   winCallbacks.resize();
   assert.ok(!navClass.contains("is-open"));
+});
+
+test("appearance on other pages opens, restores focus and saves preferences for Home",()=>{
+  const source=read("assets/appearance.js");
+  const code=source.slice(source.indexOf("  function setupOtherPageAppearance()"),source.indexOf("  setupOtherPageAppearance();"));
+  function harness(initial,blocked=false,onHome=false) {
+    let stored=initial, opened=0,focused=0;
+    const button={hidden:true,addEventListener(k,fn){this[k]=fn},focus(opts){if(opts.preventScroll)focused++}};
+    const form={elements:{layout:{},browse:{},pageSize:{dispatchEvent(){form.dispatched=true}}},addEventListener(k,fn){this[k]=fn}};
+    const dialog={open:false,querySelector:()=>form,showModal(){opened++;this.open=true},addEventListener(k,fn){this[k]=fn}};
+    const window={localStorage:{getItem(){if(blocked)throw Error("blocked");return stored},setItem(k,v){if(blocked)throw Error("blocked");stored=v}},addEventListener(k,fn){this[k]=fn}};
+    const document={getElementById(id){return id==="view-dialog"?dialog:id==="view-button"?button:id==="code-grid"&&onHome?{}:null}};
+    runInNewContext(code+"\nsetupOtherPageAppearance();",{window,document,Event:class{}});
+    return {button,form,dialog,window,opened:()=>opened,focused:()=>focused,stored:()=>stored,
+      change(name,value){form.elements[name].value=value;form.change({target:{name}});}};
+  }
+  const h=harness(JSON.stringify({layout:"ticket",browse:"pages",pageSize:48}));
+  assert.equal(h.button.hidden,false);
+  h.button.click();assert.equal(h.opened(),1);
+  assert.equal(h.form.elements.layout.value,"ticket");
+  assert.equal(h.form.elements.browse.value,"pages");
+  assert.equal(h.form.elements.pageSize.value,"48");
+  h.change("pageSize","96");
+  assert.deepEqual(JSON.parse(h.stored()),{layout:"ticket",browse:"pages",pageSize:96});
+  h.change("layout","classic");
+  assert.deepEqual(JSON.parse(h.stored()),{layout:"classic",browse:"pages",pageSize:96});
+  h.dialog.close();assert.equal(h.focused(),1);
+  const invalid=harness("{bad");assert.equal(invalid.form.elements.pageSize.value,"12");
+  const blocked=harness(null,true);blocked.change("pageSize","24");blocked.button.click();
+  assert.equal(blocked.form.elements.pageSize.value,"24");
+  const home=harness(JSON.stringify({layout:"ticket",browse:"pages",pageSize:48}),false,true);
+  assert.equal(home.button.hidden,true,"Home retains its own directory controller");
+  home.window.storage({key:"muse.directory.view.v1"});
+  assert.equal(home.form.elements.pageSize.value,"48");
+  assert.equal(home.form.dispatched,true);
 });
