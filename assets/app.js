@@ -597,8 +597,6 @@
   shuffle.type = "button";
   shuffle.setAttribute("aria-label", "Try another code");
   shuffle.append(icon("fa-solid fa-shuffle"));
-  face.setAttribute("aria-live", "polite");
-  face.setAttribute("aria-atomic", "true");
   face.append(el("span", "ticket-brand", "✦  Muse  /  Community invite"), serial, caption);
   stub.append(el("span", "ticket-barcode", "Muse Invite Hub"), ticketCopy, shuffle);
   ticket.append(face, stub);
@@ -711,6 +709,9 @@
       }
       showTicket(next);
       finishTicketScramble();
+      // An explicit live-region text change announces the settled code even
+      // when the caption is identical. Decorative glyphs stay aria-hidden.
+      announcer.textContent = "New invite code: " + pool[next].code.split("").join(" ");
     };
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
       settle();
