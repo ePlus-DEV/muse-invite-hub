@@ -1,5 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { renderSiteHeader, renderAppearanceDialog } from "./site-navigation.mjs";
+import { renderContributionDialog } from "./contribution-dialog.mjs";
 
 const positive = n => Number.isSafeInteger(n) && n > 0;
 export function account(user) {
@@ -65,20 +67,37 @@ export function writeContributors(root, data, preview = false) {
   writeFileSync(join(dir,"badge.svg"),svg(166,24,`<rect width="166" height="24" rx="5" fill="#196757"/><path fill="#273348" d="M0 0h108v24H0z"/><g fill="white" font-size="12"><text x="54" y="16">Contributors</text><text x="137" y="16">${people.length}</text></g>`));
   const rows = people.map((p,i) => `<tr><td>${i+1}</td><th scope="row">${p.login ? `<a href="https://github.com/${p.login}">@${p.login}</a>` : `GitHub #${p.id}`}</th>${["issues","prs","merged","codes","feedback","commits"].map(k=>`<td>${k==="commits" && !commitsAt ? "—" : p[k]}</td>`).join("")}</tr>`);
   writeFileSync(join(dir,"index.html"),`<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f4f6f9">
+  <script>(()=>{let theme;try{theme=localStorage.getItem("muse.theme.v1")}catch{}if(theme==="system")theme=window.matchMedia?.("(prefers-color-scheme: dark)").matches?"dark":"light";else if(theme!=="dark")theme="light";document.documentElement.setAttribute("data-theme",theme);let accent;try{accent=localStorage.getItem("muse.accent.v1")}catch{}document.documentElement.setAttribute("data-accent",["blue","violet","teal","rose","orange","indigo"].includes(accent)?accent:"blue");document.querySelector('meta[name="theme-color"]')?.setAttribute("content",theme==="dark"?"#101827":"#f4f6f9")})()</script>
 ${preview ? '<meta name="robots" content="noindex,nofollow">' : '<link rel="canonical" href="https://muse.eplus.dev/contributors/">'}
 <title>Community contributors · Muse Invite Hub</title>
+<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<link rel="stylesheet" href="../assets/styles.css">
+<script src="../assets/site-ui.js" defer></script>
+<script src="../assets/appearance.js" defer></script>
 <style>
-:root{color-scheme:light dark;font:16px/1.55 system-ui;--accent:light-dark(#146954,#78e4c5)}
-main{max-width:58rem;margin:auto;padding:2rem 1rem}a{color:var(--accent)}h1{line-height:1.1;letter-spacing:-.04em;font-size:clamp(2rem,6vw,3.5rem)}
-img{display:block;max-width:100%;margin:2rem auto}div{overflow:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-th,td{padding:.65rem;text-align:right;border-bottom:1px solid #8895aa55}tbody th{text-align:left}tbody tr:hover{background:#8597ae18}small{opacity:.85}
-</style><main><a href="../">← Muse Invite Hub</a>
-<h1>${people.length} community contributors</h1>
+.contributors-page{max-width:58rem;margin:auto;padding:2rem 1rem}
+.contributors-page a{color:var(--blue)}.contributors-page h1{line-height:1.1;letter-spacing:-.04em;font-size:clamp(2rem,6vw,3.5rem)}
+.contributors-page .contributors-wall{display:block;max-width:100%;margin:2rem auto}
+.contributors-page .contributors-table{overflow:auto}
+.contributors-page table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.contributors-page th,.contributors-page td{padding:.65rem;text-align:right;border-bottom:1px solid var(--line)}
+.contributors-page tbody th{text-align:left}.contributors-page tbody tr:hover{background:var(--blue-soft)}
+.contributors-page small{color:var(--muted)}
+</style></head><body>
+  <a class="skip-link" href="#contributors-title">Skip to contributors</a>
+${renderSiteHeader({prefix:"../",current:"contributors"})}
+${renderAppearanceDialog()}
+<main class="container contributors-page">
+<h1 id="contributors-title">${people.length} community contributors</h1>
 <p>${updated ? "Thanks to everyone who opened issues, proposed changes, committed code or shared reviewed feedback." : "Catalog preview only. GitHub activity is available on the production site."}</p>
-<img src="wall.svg" alt="Contributor portraits in ranking order">
+<img class="contributors-wall" src="wall.svg" alt="Contributor portraits in ranking order">
 <h2>Contributions by GitHub account</h2>
 <p>Ranked by issues, pull requests, commits and reviewed feedback combined. Merged PRs and published codes are shown separately to avoid counting them twice.</p>
-<div tabindex="0" role="region" aria-label="Contributor statistics"><table><thead><tr><th>#</th><th>Account</th><th>Issues</th><th>PRs</th><th>Merged</th><th>Codes</th><th>Feedback</th><th>Commits</th></tr></thead><tbody>${rows.join("\n")}</tbody></table></div>
-<p><small>${updated ? "Updated "+updated+" · Commits "+(commitsAt ?? "unavailable")+" · " : ""}<a href="contributors.json">JSON</a></small></p></main></html>`);
+<div class="contributors-table" tabindex="0" role="region" aria-label="Contributor statistics"><table><thead><tr><th>#</th><th>Account</th><th>Issues</th><th>PRs</th><th>Merged</th><th>Codes</th><th>Feedback</th><th>Commits</th></tr></thead><tbody>${rows.join("\n")}</tbody></table></div>
+<p><small>${updated ? "Updated "+updated+" · Commits "+(commitsAt ?? "unavailable")+" · " : ""}<a href="contributors.json">JSON</a></small></p></main>
+${renderContributionDialog("../")}
+</body></html>`);
 }
