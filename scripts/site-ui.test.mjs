@@ -500,17 +500,18 @@ test("all interactive accent surfaces share the global palette, with semantic ma
   assert.match(map,/\.map-land-reported\{fill:#f7d28b/);
 });
 
-test("ticket draw history never repeats an eligible code until the current pool is exhausted", () => {
+test("ticket draws update in place without animation or repeating eligible codes", async () => {
   const app=read("assets/app.js");
   const block=app.slice(app.indexOf("  // The ticket is an enhancement."),app.indexOf("  function render(resetLimit"));
   assert.ok(block.includes("function updateTicket"));
   function browser({stored=null,reduced=true,blocked=false}={}) {
     const timers=new Map();let nextTimer=0,history=stored;
+    const pending=[];
     const nodes=[];
     const el=(tag,className,textContent="")=>{
       const classes=new Set(className.split(" ")),attrs=new Map(),listeners=new Map();
       const node={tag,className,textContent,children:[],attrs,listeners,style:{},
-        cloneNode(deep){const clone=el(tag,className,this.textContent);if(deep)clone.append(...this.children.map(c=>c.cloneNode?c.cloneNode(true):{...c}));return clone;},
+        replaceChildren(...children){this.children=children;children.forEach(c=>c.parent=this);},
         classList:{add(...values){values.forEach(v=>classes.add(v));},remove(...values){values.forEach(v=>classes.delete(v));},contains(v){return classes.has(v);},toggle(v,on){if(on)classes.add(v);else classes.delete(v);}},
         append(...children){this.children.push(...children);children.forEach(c=>c.parent=this);},
         insertBefore(child,before){this.children.splice(this.children.indexOf(before),0,child);child.parent=this;},
@@ -521,12 +522,12 @@ test("ticket draw history never repeats an eligible code until the current pool 
     const hero=el("div","hero");
     const context={document:{querySelector:()=>hero,createTextNode:text=>({textContent:text})},el,icon:c=>el("i",c),
       features:{isReportedExhausted:item=>item.exhausted},reportedRemaining:item=>item.remaining===undefined?null:{remaining:item.remaining},
-      sourceInfo:()=>({}),copyCode:async()=>{},Math:Object.assign(Object.create(Math),{random:()=>0}),
+      sourceInfo:()=>({}),copyCode:(code,button,isCurrent)=>new Promise(resolve=>pending.push({code,finish(){if(isCurrent())button.replaceChildren({textContent:"Copied!"});resolve();}})),Math:Object.assign(Object.create(Math),{random:()=>0}),
       window:{sessionStorage:{getItem(){if(blocked)throw Error("blocked");return history;},setItem(k,v){if(blocked)throw Error("blocked");history=v;}},
         matchMedia:()=>({matches:reduced}),setTimeout(fn){const id=++nextTimer;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id)}};
-    runInNewContext(block+"\nglobalThis.api={updateTicket,shuffle,ticket,serial,stub};",context);
+    runInNewContext(block+"\nglobalThis.api={updateTicket,shuffle,ticket,serial,stub,ticketCopy};",context);
     const api=context.api;
-    return {api,timers,history:()=>history,current:()=>api.serial.textContent,draw:()=>api.shuffle.listeners.get("click")(),
+    return {api,timers,pending,history:()=>history,current:()=>api.serial.textContent,draw:()=>api.shuffle.listeners.get("click")(),copy:()=>api.ticketCopy.listeners.get("click")(),
       update:(items,reset=false)=>api.updateTicket(items,reset),tick(){const [id,fn]=timers.entries().next().value;timers.delete(id);fn();}};
   }
   const items=["AAA001","AAA002","AAA003","AAA004"].map(code=>({code}));
@@ -551,35 +552,26 @@ test("ticket draw history never repeats an eligible code until the current pool 
     const safe=browser({stored:invalid});safe.update(items);assert.ok(items.some(i=>i.code===safe.current()));
   }
   const blocked=browser({blocked:true});blocked.update(items);blocked.draw();assert.equal(blocked.current(),"AAA002");
-  const animated=browser({reduced:false});animated.update(items);
-  animated.draw();animated.draw();assert.equal(animated.timers.size,1);
-  assert.equal(animated.api.ticket.classList.contains("is-tearing"),true);
-  assert.equal(animated.api.shuffle.attrs.get("aria-disabled"),"true");
-  assert.equal(animated.current(),"AAA001");
-  const outgoing=animated.api.ticket.children.find(c=>c.className==="ticket-outgoing");
-  assert.ok(outgoing,"old ticket remains mounted as a separate snapshot during the tear");
-  assert.equal(outgoing.attrs.get("aria-hidden"),"true");
-  assert.equal(outgoing.attrs.has("inert"),true);
-  assert.equal(outgoing.children[0].children[1].textContent,"AAA001");
-  animated.tick();assert.equal(animated.current(),"AAA002");
-  assert.ok(animated.api.ticket.children.includes(outgoing),"new ticket appears behind old snapshot");
-  assert.equal(animated.api.ticket.classList.contains("is-revealing"),true);
-  animated.draw();assert.equal(animated.timers.size,1);
-  animated.tick();assert.equal(animated.timers.size,0);assert.equal(animated.api.shuffle.attrs.has("aria-disabled"),false);
-  assert.equal(animated.api.ticket.children.some(c=>c.className==="ticket-outgoing"),false);
-  animated.draw();animated.update([items[3]],true);
-  assert.equal(animated.timers.size,0);assert.equal(animated.current(),"AAA004");
-  assert.equal(animated.api.ticket.classList.contains("is-tearing"),false);
-  assert.equal(animated.api.ticket.children.some(c=>c.className==="ticket-outgoing"),false);
-  assert.match(css,/\.ticket-outgoing>\.ticket-face\{[^}]*animation:ticket-tear-face 780ms/);
-  assert.match(css,/@media\(max-width:650px\)\{\s*\.ticket-outgoing>\.ticket-face\{[^}]*animation-name:ticket-tear-face-mobile/);
-  assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{\s*\.ticket-outgoing\{display:none\}/);
-  for(const effect of ["ticket-tear-face","ticket-tear-stub","ticket-tear-face-mobile","ticket-tear-stub-mobile"]){
-    const keyframes=css.split("@keyframes "+effect+"{")[1]?.split("\n}")[0];
-    assert.ok(keyframes);
-    assert.doesNotMatch(keyframes,/opacity:0(?:[;}])/,"outgoing pieces remain opaque until they leave");
-    assert.match(keyframes,/52%\{transform:translate[XY]\(-?\d+px\) rotate\(/);
-    assert.match(keyframes,/100%\{transform:translate[XY]\(-?1\d\d%\)/);
-  }
-  assert.match(css,/@keyframes ticket-reveal\{from\{[^}]*opacity:\.92\}/);
+  const instant=browser({reduced:false});instant.update(items);
+  const originalFace=instant.api.ticket.children[0], originalStub=instant.api.stub, originalCopy=instant.api.ticketCopy;
+  const initialCopyLabel=originalCopy.children[1].textContent;
+  instant.draw();assert.equal(instant.current(),"AAA002");
+  instant.draw();assert.equal(instant.current(),"AAA003");
+  assert.equal(instant.timers.size,0,"random never schedules animation or reveal timers");
+  assert.equal(instant.api.ticket.children.length,2);
+  assert.equal(instant.api.ticket.children[0],originalFace);
+  assert.equal(instant.api.ticket.children[1],originalStub);
+  assert.equal(instant.api.stub.children[1],originalCopy,"copy control stays mounted");
+  const copying=instant.copy();assert.equal(instant.pending[0].code,"AAA003");
+  instant.draw();assert.equal(instant.current(),"AAA004");
+  instant.pending[0].finish();await copying;
+  assert.equal(originalCopy.children[1].textContent,initialCopyLabel,"late copy result cannot relabel new code");
+  assert.equal(instant.timers.size,0);
+  const currentCopy=instant.copy();instant.pending[1].finish();await currentCopy;
+  assert.equal(originalCopy.children[0].textContent,"Copied!");
+  instant.draw();assert.equal(originalCopy.children[1].textContent,initialCopyLabel);
+  assert.equal(instant.timers.size,0,"old copy feedback timer is cleared when code changes");
+  assert.doesNotMatch(app,/ticketTransition|ticketOutgoing|is-tearing|is-revealing/);
+  assert.doesNotMatch(css,/ticket-tear|ticket-reveal|ticket-outgoing|is-tearing|is-revealing/);
+  assert.match(app,/if \(isCurrent\(\)\) button\.replaceChildren/);
 });
