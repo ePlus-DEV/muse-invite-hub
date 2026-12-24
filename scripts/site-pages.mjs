@@ -204,6 +204,7 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     '  <script type="application/ld+json">' + jsonLd(graph) + '</script>\n' +
     '  <script src="../../assets/directory-features.js" defer></script>\n' +
     '  <script src="../../assets/site-ui.js" defer></script>\n' +
+    '  <script src="../../assets/appearance.js" defer></script>\n' +
     '  <script src="../../assets/detail.js" defer></script>\n' +
     '</head>\n<body>\n' +
     '  <a class="skip-link" href="#detail-title">Skip to invite details</a>\n' +
