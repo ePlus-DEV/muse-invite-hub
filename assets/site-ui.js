@@ -14,15 +14,35 @@
       const aliases = { EU: members, GB: "UK Britain", US: "USA America", AE: "UAE", KR: "Korea" };
       return { row, code: code.toLowerCase(), name: normalize(row.querySelector(".availability-market").textContent + " " + (aliases[code] || "")) };
     });
+    const toggle = panel.querySelector(".market-list-toggle");
+    const mobile = toggle && window.matchMedia?.("(max-width: 620px)");
+    const compactLimit = 6;
+    let expanded = false;
     function filter() {
       const query = normalize(field.value);
       const exactCode = markets.some(market => market.code === query);
+      const canCompact = Boolean(mobile?.matches && markets.length > compactLimit);
       let count = 0;
       for (const market of markets) {
-        market.row.hidden = exactCode ? market.code !== query : !market.name.includes(query);
-        if (!market.row.hidden) count++;
+        const matches = exactCode ? market.code === query : market.name.includes(query);
+        if (matches) count++;
+        market.row.hidden = !matches || (canCompact && !query && !expanded && count > compactLimit);
       }
       result.textContent = !query ? "" : count ? count + " of " + markets.length : "No matches";
+      if (toggle) {
+        toggle.hidden = !canCompact || Boolean(query);
+        toggle.setAttribute("aria-expanded", String(expanded));
+        toggle.textContent = expanded ? "Show fewer markets" : "Show all " + markets.length + " markets";
+      }
+    }
+    if (toggle && mobile) {
+      toggle.addEventListener("click", () => {
+        expanded = !expanded;
+        filter();
+        if (!expanded) toggle.scrollIntoView?.({block: "nearest"});
+      });
+      if (mobile.addEventListener) mobile.addEventListener("change", filter);
+      else mobile.addListener?.(filter);
     }
     field.addEventListener("input", filter);
     field.addEventListener("keydown", event => {
