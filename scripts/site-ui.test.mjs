@@ -274,7 +274,7 @@ test("theme bootstrap is identical and precedes styles on home, map and generate
   });
   assert.equal(scripts[0], scripts[1]);
   assert.equal(scripts[0], scripts[2]);
-  for (const [stored, systemDark, expected] of [["dark",false,"dark"],["light",true,"light"],["system",true,"dark"],["invalid",false,"light"],[null,true,"dark"]]) {
+  for (const [stored, systemDark, expected] of [["dark",false,"dark"],["light",true,"light"],["system",true,"dark"],["system",false,"light"],["invalid",true,"light"],[null,true,"light"]]) {
     let theme, bar;
     runInNewContext(scripts[0],{
       localStorage:{getItem:()=>stored},
@@ -306,21 +306,24 @@ test("theme preferences persist, track system changes, sync tabs and tolerate bl
     };
   }
   const b=browser(null,true);
-  assert.equal(b.theme(),"dark");
-  assert.equal(b.choices.find(c=>c.checked).value,"system");
+  assert.equal(b.theme(),"light");
+  assert.equal(b.choices.find(c=>c.checked).value,"light");
   b.select("light");assert.equal(b.theme(),"light");assert.equal(b.stored(),"light");
   b.system(true);assert.equal(b.theme(),"light");
   b.select("dark");assert.equal(b.theme(),"dark");assert.equal(b.bar(),"#101827");
   assert.equal(browser(b.stored(),false).theme(),"dark");
   b.select("system");b.system(false);assert.equal(b.theme(),"light");b.system(true);assert.equal(b.theme(),"dark");
   b.storage("light");assert.equal(b.theme(),"light");assert.equal(b.choices.find(c=>c.checked).value,"light");
-  b.storage("invalid");assert.equal(b.theme(),"dark");assert.equal(b.choices.find(c=>c.checked).value,"system");
-  const blocked=browser("dark",false,true);assert.equal(blocked.theme(),"light");
+  b.storage("invalid");assert.equal(b.theme(),"light");assert.equal(b.choices.find(c=>c.checked).value,"light");
+  b.storage(null);assert.equal(b.theme(),"light");
+  const blocked=browser("dark",true,true);assert.equal(blocked.theme(),"light");
   blocked.select("dark");assert.equal(blocked.theme(),"dark");
 });
 
 test("theme controls are independent of directory browsing and cover shared dark surfaces", () => {
   for (const theme of ["light","dark","system"]) assert.match(home,new RegExp('name="theme" value="'+theme+'"'));
+  assert.match(home,/name="theme" value="light" checked/);
+  assert.doesNotMatch(home,/name="theme" value="(?:dark|system)" checked/);
   assert.match(read("assets/app.js"),/if \(event\.target\.name === "theme"\) return;/);
   assert.match(css,/:root\[data-theme="dark"\]\{\s*color-scheme:dark/);
   assert.match(css,/\[data-theme="dark"\]\) \.view-dialog/);
