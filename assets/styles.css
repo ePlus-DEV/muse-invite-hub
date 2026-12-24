@@ -1384,21 +1384,49 @@ html[data-accent] .ticket-face .ticket-code:focus-visible{outline-color:#fff}
 .view-page-size select:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .view-dialog .view-actions{justify-content:flex-end}
 
-/* Tear along the perforation without changing the ticket's layout or selected palette. */
-.invite-ticket.is-tearing .ticket-face{animation:ticket-tear-face 240ms cubic-bezier(.4,0,.7,1) both;pointer-events:none}
-.invite-ticket.is-tearing .ticket-stub{animation:ticket-tear-stub 240ms cubic-bezier(.4,0,.7,1) both}
-.invite-ticket.is-revealing .ticket-face,.invite-ticket.is-revealing .ticket-stub{animation:ticket-reveal 160ms ease-out both}
+/* A layered tear: hold the old paper, separate at the perforation, then let it slide off the new ticket. */
+.invite-ticket{position:relative}
+.ticket-outgoing{position:absolute;inset:0;z-index:3;display:grid;grid-template-columns:inherit;grid-template-rows:inherit;pointer-events:none;user-select:none}
+.ticket-outgoing>.ticket-face,.ticket-outgoing>.ticket-stub{box-shadow:0 5px 16px #0003;will-change:transform}
+.invite-ticket.is-tearing>.ticket-face,.invite-ticket.is-tearing>.ticket-stub{opacity:0;pointer-events:none}
+.ticket-outgoing>.ticket-face{transform-origin:right center;animation:ticket-tear-face 780ms cubic-bezier(.45,0,.3,1) both}
+.ticket-outgoing>.ticket-stub{transform-origin:left center;animation:ticket-tear-stub 780ms cubic-bezier(.45,0,.3,1) both}
+.invite-ticket.is-revealing>.ticket-face,.invite-ticket.is-revealing>.ticket-stub{animation:ticket-reveal 500ms cubic-bezier(.16,1,.3,1) both}
 .ticket-next[aria-disabled="true"],.ticket-copy:disabled{cursor:wait}
-@keyframes ticket-tear-face{0%{transform:translateX(0);opacity:1}40%{transform:translateX(-4px);opacity:1}100%{transform:translateX(-18px) rotate(-.7deg);opacity:0}}
-@keyframes ticket-tear-stub{0%{transform:translateX(0);opacity:1}40%{transform:translateX(4px);opacity:1}100%{transform:translateX(20px) rotate(1deg);opacity:0}}
-@keyframes ticket-reveal{from{opacity:0;transform:scale(.985)}to{opacity:1;transform:scale(1)}}
-@media(max-width:650px){
-  .invite-ticket.is-tearing .ticket-face{animation-name:ticket-tear-face-mobile}
-  .invite-ticket.is-tearing .ticket-stub{animation-name:ticket-tear-stub-mobile}
+@keyframes ticket-tear-face{
+  0%,12%{transform:translateX(0) rotate(0);opacity:1}
+  32%{transform:translateX(-9px) rotate(-.8deg);opacity:1}
+  52%{transform:translateX(-22px) rotate(-2deg);opacity:1}
+  100%{transform:translateX(-108%) rotate(-4deg);opacity:1}
 }
-@keyframes ticket-tear-face-mobile{0%{transform:translateY(0);opacity:1}40%{transform:translateY(-4px);opacity:1}100%{transform:translateY(-16px) rotate(-.5deg);opacity:0}}
-@keyframes ticket-tear-stub-mobile{0%{transform:translateY(0);opacity:1}40%{transform:translateY(4px);opacity:1}100%{transform:translateY(18px) rotate(.6deg);opacity:0}}
+@keyframes ticket-tear-stub{
+  0%{transform:translateX(0) rotate(0);opacity:1}
+  12%{transform:translateX(3px) rotate(1deg);opacity:1}
+  32%{transform:translateX(24px) rotate(4deg);opacity:1}
+  52%{transform:translateX(54px) rotate(8deg);opacity:1}
+  100%{transform:translateX(145%) rotate(10deg);opacity:1}
+}
+@keyframes ticket-reveal{from{transform:translateY(8px) scale(.985);opacity:.92}to{transform:translateY(0) scale(1);opacity:1}}
+@media(max-width:650px){
+  .ticket-outgoing>.ticket-face{transform-origin:center bottom;animation-name:ticket-tear-face-mobile}
+  .ticket-outgoing>.ticket-stub{transform-origin:center top;animation-name:ticket-tear-stub-mobile}
+}
+@keyframes ticket-tear-face-mobile{
+  0%,12%{transform:translateY(0) rotate(0);opacity:1}
+  32%{transform:translateY(-8px) rotate(-.6deg);opacity:1}
+  52%{transform:translateY(-25px) rotate(-1.6deg);opacity:1}
+  100%{transform:translateY(-115%) rotate(-3deg);opacity:1}
+}
+@keyframes ticket-tear-stub-mobile{
+  0%{transform:translateY(0) rotate(0);opacity:1}
+  12%{transform:translateY(3px) rotate(.8deg);opacity:1}
+  32%{transform:translateY(24px) rotate(3deg);opacity:1}
+  52%{transform:translateY(54px) rotate(6deg);opacity:1}
+  100%{transform:translateY(165%) rotate(8deg);opacity:1}
+}
 @media(prefers-reduced-motion:reduce){
-  .invite-ticket.is-tearing .ticket-face,.invite-ticket.is-tearing .ticket-stub,
-  .invite-ticket.is-revealing .ticket-face,.invite-ticket.is-revealing .ticket-stub{animation:none}
+  .ticket-outgoing{display:none}
+  .invite-ticket.is-tearing>.ticket-face,.invite-ticket.is-tearing>.ticket-stub{opacity:1}
+  .ticket-outgoing>.ticket-face,.ticket-outgoing>.ticket-stub,
+  .invite-ticket.is-revealing>.ticket-face,.invite-ticket.is-revealing>.ticket-stub{animation:none}
 }
