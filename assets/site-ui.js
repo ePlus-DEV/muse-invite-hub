@@ -385,7 +385,9 @@
     });
 
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const guess = codes.find(code => zones[code]?.split(" ").includes(zone));
+    // A territory's own zone takes precedence over aliases in neighboring entries.
+    const guess = zone && (codes.find(code => zones[code]?.split(" ")[0] === zone) ||
+      codes.find(code => zones[code]?.split(" ").includes(zone)));
     show(guess || "", guess ? "Estimated from time zone" : "Check Muse availability");
     document.body.append(panel);
     const eyebrow = document.querySelector(".hero-content .eyebrow");

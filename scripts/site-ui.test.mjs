@@ -242,6 +242,10 @@ test("country hint respects EU scope, manual selection and missing IP data", asy
     return [trigger.textContent, parts.get("[role=status]").textContent];
   }
   assert.deepEqual(await visit("UTC", "loc=XX"), ["Check availability", ""]);
+  for (const [zone, name] of [["Europe/Vatican","Vatican City"], ["Europe/Bratislava","Slovakia"],
+    ["Asia/Ho_Chi_Minh","Vietnam"], ["Asia/Saigon","Vietnam"]]) {
+    assert.ok((await visit(zone, ""))[0].includes(name), zone);
+  }
   assert.match((await visit("Asia/Saigon", ""))[1], /No verified Muse launch announcement for Vietnam/);
   assert.match((await visit("Asia/Ho_Chi_Minh", "loc=US\n"))[1], /Muse rollout announced/);
   assert.match((await visit("UTC", "loc=US", "FR"))[1], /EU rollout/);
