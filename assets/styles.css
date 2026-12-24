@@ -1388,3 +1388,9 @@ html[data-accent] .ticket-face .ticket-code:focus-visible{outline-color:#fff}
 .ticket-next{-webkit-tap-highlight-color:transparent}
 .ticket-caption{min-block-size:3.1em}
 @media(max-width:650px){.ticket-caption{min-block-size:4.65em}}
+
+/* Stable character cells: only the glyph content changes, never the ticket itself. */
+.ticket-code-visual{display:inline-grid;grid-template-columns:repeat(6,1ch);column-gap:.02em;font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;letter-spacing:0;font-variant-numeric:tabular-nums}
+.ticket-code-glyph{display:block;text-align:center}
+.ticket-code.is-scrambling{pointer-events:none;user-select:none;-webkit-user-select:none}
+.ticket-copy:disabled,.ticket-next[aria-disabled="true"]{cursor:wait}
