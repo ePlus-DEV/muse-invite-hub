@@ -900,6 +900,9 @@
       preferences.showModal();
     });
     preferences.addEventListener("close", () => {
+      // The mobile navigation is collapsed while the modal is open.
+      // Restore focus to its visible toggle instead of the hidden opener.
+      if (!viewButton.getClientRects().length) document.querySelector(".nav-toggle")?.focus({ preventScroll: true });
       if (layout !== openingLayout) hero?.scrollIntoView({ block: "start" });
     });
     form.addEventListener("change", () => {
