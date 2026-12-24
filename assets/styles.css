@@ -1151,8 +1151,9 @@ body:has(.hero.has-ticket) { background:#faf9f6 }
 }
 
 #codes:not(.ticket-layout) .invite-meter { display:none }
-.directory-heading { flex-wrap:wrap; align-items:center }
-.directory-heading .view-button { order:2; min-height:42px; padding:9px 14px; font-size:14px }
+.directory-heading { align-items:center }
+.directory-heading > div { min-width:0 }
+.directory-heading .view-button { flex:none; min-height:44px; padding:9px 14px; font-size:14px; white-space:nowrap }
 .directory-heading .results-count { margin-left:auto }
 .view-dialog {
   width:min(450px,94vw);
@@ -1188,8 +1189,9 @@ body:has(.hero.has-ticket) { background:#faf9f6 }
 .directory-pages button { font-size:26px }
 .directory-pages button:disabled { opacity:.4; cursor:default }
 #code-grid .code-card { scroll-margin-top:96px }
-@media(max-width:650px) {
-  .directory-heading { gap:8px }
-  .directory-heading .view-button { order:0; margin-left:auto; font-size:12px; padding:8px }
-  .directory-heading .results-count { order:3; width:100% }
+@media(max-width:760px) {
+  .directory-heading { flex-wrap:wrap; gap:8px 12px }
+  .directory-heading > div { flex:0 0 100% }
+  .directory-heading .results-count { flex:1 1 0; min-width:0; margin-left:0; text-align:left; padding-bottom:0; font-size:12px }
+  .directory-heading .view-button { font-size:12px; padding:8px 12px }
 }
