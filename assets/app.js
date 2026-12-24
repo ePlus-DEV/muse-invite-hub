@@ -583,6 +583,11 @@
   const ticket = el("div", "invite-ticket");
   const face = el("div", "ticket-face");
   const serial = el("a", "ticket-code");
+  const serialVisual = el("span", "ticket-code-visual");
+  serialVisual.setAttribute("aria-hidden", "true");
+  const serialGlyphs = Array.from({ length: 6 }, () => el("span", "ticket-code-glyph"));
+  serialVisual.append(...serialGlyphs);
+  serial.append(serialVisual);
   const caption = el("p", "ticket-caption");
   const stub = el("div", "ticket-stub");
   const ticketCopy = el("button", "ticket-copy");
@@ -604,6 +609,9 @@
   let ticketCopyRevision = 0;
   let ticketCopyTimer = null;
   let ticketCopyHasFeedback = false;
+  let displayedTicketCode = "";
+  let ticketScrambling = false;
+  let ticketScrambleTimer = null;
   // One tab's draw history survives reloads, but never changes invite status.
   const ticketHistoryKey = "muse.ticket.seen.v1";
   const seenTickets = new Set();
@@ -634,11 +642,11 @@
 
   ticketCopy.addEventListener("click", async () => {
     const item = pool[current];
-    if (!item || ticket.hidden) return;
+    if (!item || ticket.hidden || ticketScrambling) return;
     const revision = ++ticketCopyRevision;
     if (ticketCopyTimer !== null) window.clearTimeout(ticketCopyTimer);
     ticketCopyTimer = null;
-    const isCurrent = () => ticketCopyRevision === revision && !ticket.hidden && pool[current]?.code === item.code;
+    const isCurrent = () => ticketCopyRevision === revision && !ticket.hidden && !ticketScrambling && pool[current]?.code === item.code;
     await copyCode(item.code, ticketCopy, isCurrent);
     if (!isCurrent()) return;
     ticketCopyHasFeedback = true;
@@ -647,18 +655,36 @@
     }, 2200);
   });
 
+  function paintTicketCode(code) {
+    for (let i = 0; i < serialGlyphs.length; i++) {
+      const glyph = code[i] || "";
+      if (serialGlyphs[i].textContent !== glyph) serialGlyphs[i].textContent = glyph;
+    }
+  }
+
+  function finishTicketScramble() {
+    if (ticketScrambleTimer !== null) window.clearTimeout(ticketScrambleTimer);
+    ticketScrambleTimer = null;
+    ticketScrambling = false;
+    ticketCopy.disabled = false;
+    shuffle.removeAttribute("aria-disabled");
+    serial.removeAttribute("aria-disabled");
+    serial.classList.remove("is-scrambling");
+    face.removeAttribute("aria-busy");
+  }
+
   function showTicket(index) {
     const item = pool[index];
     current = index;
     rememberTicket(item.code);
     const quota = reportedRemaining(item);
     const source = sourceInfo(item);
-    // Change only the content, not the ticket or its controls. No transition or redraw.
-    if (serial.textContent !== item.code) {
-      resetTicketCopy();
-      serial.textContent = item.code;
-      serial.href = "./codes/" + encodeURIComponent(item.code) + "/";
-    }
+    // Only settled codes are accessible as real invitation links.
+    if (displayedTicketCode !== item.code) resetTicketCopy();
+    displayedTicketCode = item.code;
+    paintTicketCode(item.code);
+    serial.setAttribute("href", "./codes/" + encodeURIComponent(item.code) + "/");
+    serial.setAttribute("aria-label", "Invite code " + item.code);
     const balance = quota?.date && quota.basis !== "default"
       ? quota.remaining + (quota.basis === "reported-remaining" ? "" : " of " + quota.total) +
         " left · Reported " + quota.date + " · Not live"
@@ -669,7 +695,7 @@
   }
 
   shuffle.addEventListener("click", () => {
-    if (pool.length < 2) return;
+    if (pool.length < 2 || ticketScrambling) return;
     const currentCode = pool[current]?.code;
     const alternatives = pool.map((item, index) => ({ item, index })).filter(({item}) => item.code !== currentCode);
     const unseen = alternatives.filter(({item}) => !seenTickets.has(item.code));
@@ -678,21 +704,66 @@
     const candidates = restart ? alternatives : unseen;
     if (!candidates.length) return;
     const next = candidates[Math.floor(Math.random() * candidates.length)].index;
-    if (restart) {
-      for (const item of pool) seenTickets.delete(item.code);
-      if (currentCode) seenTickets.add(currentCode);
+    const settle = () => {
+      if (restart) {
+        for (const item of pool) seenTickets.delete(item.code);
+        if (currentCode) seenTickets.add(currentCode);
+      }
+      showTicket(next);
+      finishTicketScramble();
+    };
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+      settle();
+      return;
     }
-    showTicket(next);
+    // The temporary glyphs are decorative only: no URL, clipboard or live announcement.
+    const target = pool[next].code;
+    resetTicketCopy();
+    ticketScrambling = true;
+    ticketCopy.disabled = true;
+    shuffle.setAttribute("aria-disabled", "true");
+    face.setAttribute("aria-busy", "true");
+    serial.removeAttribute("href");
+    serial.setAttribute("aria-label", "Selecting another code");
+    serial.setAttribute("aria-disabled", "true");
+    serial.classList.add("is-scrambling");
+
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    const frames = 10;
+    let frame = 0;
+    function tick() {
+      if (frame >= frames) {
+        settle();
+        return;
+      }
+      const locked = Math.floor(frame * serialGlyphs.length / frames);
+      let visual = "";
+      for (let i = 0; i < serialGlyphs.length; i++) {
+        const randomIndex = Math.floor(Math.random() * alphabet.length);
+        // Unlocked positions should visibly differ from their final glyph.
+        const randomGlyph = alphabet[randomIndex] === target[i]
+          ? alphabet[(randomIndex + 1) % alphabet.length] : alphabet[randomIndex];
+        visual += i < locked ? target[i] : randomGlyph;
+      }
+      paintTicketCode(visual);
+      frame++;
+      ticketScrambleTimer = window.setTimeout(tick, 60);
+    }
+    tick();
   });
 
   function updateTicket(visible, reset) {
     if (!hero) return;
     const previous = pool[current];
+    // A filter, page or layout change cancels the unfinished visual draw.
+    finishTicketScramble();
     pool = visible.filter(item => !features.isReportedExhausted(item) && reportedRemaining(item)?.remaining !== 0);
     ticket.hidden = !pool.length;
     hero.classList.toggle("has-ticket", !ticket.hidden);
     if (ticket.hidden) {
       resetTicketCopy();
+      serial.removeAttribute("href");
+      displayedTicketCode = "";
       current = -1;
       return;
     }
