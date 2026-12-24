@@ -499,3 +499,70 @@ test("all interactive accent surfaces share the global palette, with semantic ma
   assert.match(map,/\.map-land-confirmed\{fill:#71a9f3/);
   assert.match(map,/\.map-land-reported\{fill:#f7d28b/);
 });
+
+test("ticket draw history never repeats an eligible code until the current pool is exhausted", () => {
+  const app=read("assets/app.js");
+  const block=app.slice(app.indexOf("  // The ticket is an enhancement."),app.indexOf("  function render(resetLimit"));
+  assert.ok(block.includes("function updateTicket"));
+  function browser({stored=null,reduced=true,blocked=false}={}) {
+    const timers=new Map();let nextTimer=0,history=stored;
+    const nodes=[];
+    const el=(tag,className,textContent="")=>{
+      const classes=new Set(className.split(" ")),attrs=new Map(),listeners=new Map();
+      const node={tag,className,textContent,children:[],attrs,listeners,
+        classList:{add(...values){values.forEach(v=>classes.add(v));},remove(...values){values.forEach(v=>classes.delete(v));},contains(v){return classes.has(v);},toggle(v,on){if(on)classes.add(v);else classes.delete(v);}},
+        append(...children){this.children.push(...children);children.forEach(c=>c.parent=this);},
+        insertBefore(child,before){this.children.splice(this.children.indexOf(before),0,child);child.parent=this;},
+        remove(){if(this.parent)this.parent.children.splice(this.parent.children.indexOf(this),1);},
+        setAttribute(k,v){attrs.set(k,v);},removeAttribute(k){attrs.delete(k);},addEventListener(k,fn){listeners.set(k,fn);}};
+      nodes.push(node);return node;
+    };
+    const hero=el("div","hero");
+    const context={document:{querySelector:()=>hero,createTextNode:text=>({textContent:text})},el,icon:c=>el("i",c),
+      features:{isReportedExhausted:item=>item.exhausted},reportedRemaining:item=>item.remaining===undefined?null:{remaining:item.remaining},
+      sourceInfo:()=>({}),copyCode:async()=>{},Math:Object.assign(Object.create(Math),{random:()=>0}),
+      window:{sessionStorage:{getItem(){if(blocked)throw Error("blocked");return history;},setItem(k,v){if(blocked)throw Error("blocked");history=v;}},
+        matchMedia:()=>({matches:reduced}),setTimeout(fn){const id=++nextTimer;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id)}};
+    runInNewContext(block+"\nglobalThis.api={updateTicket,shuffle,ticket,serial,stub};",context);
+    const api=context.api;
+    return {api,timers,history:()=>history,current:()=>api.serial.textContent,draw:()=>api.shuffle.listeners.get("click")(),
+      update:(items,reset=false)=>api.updateTicket(items,reset),tick(){const [id,fn]=timers.entries().next().value;timers.delete(id);fn();}};
+  }
+  const items=["AAA001","AAA002","AAA003","AAA004"].map(code=>({code}));
+  const excluded=[{code:"BAD001",exhausted:true},{code:"BAD002",remaining:0}];
+  const b=browser();
+  b.update([...items,...excluded]);
+  const drawn=[b.current()];
+  for(let i=1;i<items.length;i++){b.draw();drawn.push(b.current());}
+  assert.equal(new Set(drawn).size,4);assert.deepEqual(drawn,items.map(i=>i.code));
+  b.draw();assert.notEqual(b.current(),drawn.at(-1));assert.equal(b.current(),"AAA001");
+  b.draw();assert.notEqual(b.current(),"AAA001");assert.notEqual(b.current(),"AAA004");
+  const first=browser();first.update(items);first.draw();
+  const resumed=browser({stored:first.history()});resumed.update(items);
+  assert.equal(resumed.current(),"AAA003","same tab reload skips prior draws");
+  resumed.draw();assert.equal(resumed.current(),"AAA004");
+  first.update([items[1],items[2],items[3]],true);assert.equal(first.current(),"AAA003");
+  first.draw();assert.equal(first.current(),"AAA004");
+  first.update([items[0]]);assert.equal(first.api.shuffle.hidden,true);
+  first.draw();assert.equal(first.current(),"AAA001");
+  first.update(excluded,true);assert.equal(first.api.ticket.hidden,true);
+  for(const invalid of ["{broken",JSON.stringify(["../bad","AAA001",42])]){
+    const safe=browser({stored:invalid});safe.update(items);assert.ok(items.some(i=>i.code===safe.current()));
+  }
+  const blocked=browser({blocked:true});blocked.update(items);blocked.draw();assert.equal(blocked.current(),"AAA002");
+  const animated=browser({reduced:false});animated.update(items);
+  animated.draw();animated.draw();assert.equal(animated.timers.size,1);
+  assert.equal(animated.api.ticket.classList.contains("is-tearing"),true);
+  assert.equal(animated.api.shuffle.attrs.get("aria-disabled"),"true");
+  assert.equal(animated.current(),"AAA001");
+  animated.tick();assert.equal(animated.current(),"AAA002");
+  assert.equal(animated.api.ticket.classList.contains("is-revealing"),true);
+  animated.draw();assert.equal(animated.timers.size,1);
+  animated.tick();assert.equal(animated.timers.size,0);assert.equal(animated.api.shuffle.attrs.has("aria-disabled"),false);
+  animated.draw();animated.update([items[3]],true);
+  assert.equal(animated.timers.size,0);assert.equal(animated.current(),"AAA004");
+  assert.equal(animated.api.ticket.classList.contains("is-tearing"),false);
+  assert.match(css,/\.invite-ticket\.is-tearing \.ticket-face\{animation:ticket-tear-face 240ms/);
+  assert.match(css,/@media\(max-width:650px\)\{\s*\.invite-ticket\.is-tearing \.ticket-face\{animation-name:ticket-tear-face-mobile/);
+  assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{\s*\.invite-ticket\.is-tearing[\s\S]*?animation:none/);
+});
