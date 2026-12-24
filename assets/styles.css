@@ -1357,3 +1357,43 @@ body:has(.hero.has-ticket) { background:#faf9f6 }
 :where(html[data-theme="dark"]) .contribute-dialog-close:hover{background:var(--blue-soft);color:var(--blue)}
 :where(html[data-theme="dark"]) .contribute-dialog-close:focus-visible{outline:2px solid var(--blue);outline-offset:2px;color:var(--ink);background:var(--surface-raised);border-color:var(--contribute-border)}
 :where(html[data-theme="dark"]) .contribute-dialog::backdrop{background:#000a;backdrop-filter:blur(2px)}
+
+/* Accent preferences: neutral surfaces and report/map status colors stay independent. */
+.accent-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.view-dialog .accent-options label{justify-content:center;gap:6px;padding:7px 3px;min-width:0;border:1px solid var(--line);border-radius:10px;color:var(--ink);font-size:12px;font-weight:700}
+.view-dialog .accent-options label:has(:checked){border-color:var(--blue);background:var(--blue-soft)}
+.view-dialog .accent-options input{position:absolute;width:1px;height:1px;opacity:0}
+.view-dialog .accent-options label:has(:focus-visible){outline:2px solid var(--blue);outline-offset:2px}
+.accent-swatch{width:16px;height:16px;flex:none;border-radius:50%;background:var(--swatch);border:1px solid #fff6}
+.accent-options label:has(:checked) .accent-swatch{outline:2px solid var(--blue);outline-offset:2px}
+.accent-swatch[data-color="blue"]{--swatch:#0064ff}
+.accent-swatch[data-color="violet"]{--swatch:#6d28d9}
+:root[data-accent="violet"]{--blue:#6d28d9;--blue-hover:#5b21b6;--blue-soft:#f3e8ff;--blue-line:#d8b4fe;}
+:root[data-theme="dark"][data-accent="violet"]{--blue:#d0b2ff;--blue-hover:#e4d3ff;--blue-soft:#382950;--blue-line:#8865b5;--primary-fill:#6d28d9;--primary-hover:#5b21b6;--contribute-highlight:#382950;}
+.accent-swatch[data-color="teal"]{--swatch:#0f766e}
+:root[data-accent="teal"]{--blue:#0f766e;--blue-hover:#115e59;--blue-soft:#e0f5f1;--blue-line:#99e2d5;}
+:root[data-theme="dark"][data-accent="teal"]{--blue:#75e8d6;--blue-hover:#a6f4e7;--blue-soft:#203f3d;--blue-line:#438e82;--primary-fill:#0f766e;--primary-hover:#115e59;--contribute-highlight:#203f3d;}
+.accent-swatch[data-color="rose"]{--swatch:#be185d}
+:root[data-accent="rose"]{--blue:#be185d;--blue-hover:#9d174d;--blue-soft:#fce7f3;--blue-line:#f9a8d4;}
+:root[data-theme="dark"][data-accent="rose"]{--blue:#ffb1d2;--blue-hover:#ffd5e9;--blue-soft:#492d40;--blue-line:#a65d85;--primary-fill:#be185d;--primary-hover:#9d174d;--contribute-highlight:#492d40;}
+.accent-swatch[data-color="orange"]{--swatch:#a3450b}
+:root[data-accent="orange"]{--blue:#a3450b;--blue-hover:#893509;--blue-soft:#fff1e3;--blue-line:#fed1a8;}
+:root[data-theme="dark"][data-accent="orange"]{--blue:#ffbd8d;--blue-hover:#ffdbc0;--blue-soft:#493727;--blue-line:#ab7750;--primary-fill:#a3450b;--primary-hover:#893509;--contribute-highlight:#493727;}
+.accent-swatch[data-color="indigo"]{--swatch:#4338ca}
+:root[data-accent="indigo"]{--blue:#4338ca;--blue-hover:#3730a3;--blue-soft:#e9eaff;--blue-line:#bfc5ff;}
+:root[data-theme="dark"][data-accent="indigo"]{--blue:#b7bfff;--blue-hover:#d8dcff;--blue-soft:#303957;--blue-line:#6d7cb7;--primary-fill:#4338ca;--primary-hover:#3730a3;--contribute-highlight:#303957;}
+/* The default ticket keeps its signature purple; an alternate accent takes precedence in directory controls. */
+html[data-accent]:not([data-accent="blue"]) #codes.ticket-layout{--blue:inherit;--blue-hover:inherit;--blue-soft:inherit;--blue-line:inherit;--primary-fill:inherit;--primary-hover:inherit}
+html[data-accent]:not([data-accent="blue"]) :is(.source-filter,.saved-filter)[aria-pressed="true"]{color:var(--blue-hover);border-color:var(--blue-line)}
+html[data-accent]:not([data-accent="blue"]) .saved-filter[aria-pressed="true"] .saved-count{color:var(--blue-hover);background:var(--blue-soft)}
+html[data-accent]:not([data-accent="blue"]) :is(.search-field,.sort-field,.code-card-featured,.code-card:hover){border-color:var(--blue-line)}
+html[data-accent]:not([data-accent="blue"]) :is(.search-field,.sort-field):focus-within{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
+html[data-accent]:not([data-accent="blue"]) .detail-owner-confirmed{color:var(--blue)}
+html[data-accent]:not([data-accent="blue"]) :is(.detail-code-panel-copied #detail-copy,.code-card-copied .card-copy):is(:hover,:focus-visible){background:var(--blue-soft);color:var(--blue-hover)}
+html[data-accent]:not([data-accent="blue"]) :focus-visible{outline-color:var(--blue)}
+html[data-accent]:not([data-accent="blue"]) .hero-art::before{background:var(--blue-line)}
+html[data-accent]:not([data-accent="blue"]) .art-star{color:var(--blue)}
+html[data-accent]:not([data-accent="blue"]) .classic-thumb::before{background:linear-gradient(115deg,var(--blue),var(--blue-hover))}
+html[data-accent]:not([data-accent="blue"],[data-theme="dark"]) body:not(:has(.hero.has-ticket)){background:radial-gradient(ellipse 42% 28% at 93% 3%,var(--blue-soft) 0,transparent 100%),radial-gradient(ellipse 45% 28% at 4% 2%,var(--blue-soft) 0,transparent 100%),var(--bg)}
+html[data-accent]:not([data-accent="blue"],[data-theme="dark"]) :is(.code-card-featured,.skel-card:first-child,.detail-code-panel,.detail-hero-unified,.skel-detail-code){background:linear-gradient(135deg,var(--blue-soft),var(--surface) 85%)}
+html[data-accent]:not([data-accent="blue"],[data-theme="dark"]) :is(.contribute-option-telegram,.contribute-dialog-qr,.detail-hero-unified .detail-note){background:var(--blue-soft)}
