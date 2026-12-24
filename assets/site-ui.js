@@ -432,13 +432,23 @@
       catch { return "light"; }
     };
     const choices = Array.from(document.querySelectorAll?.('input[name="theme"]') || []);
+    const accentKey = "muse.accent.v1";
+    const validAccent = value => ["blue", "violet", "teal", "rose", "orange", "indigo"].includes(value) ? value : "blue";
+    const readAccent = () => {
+      try { return validAccent(window.localStorage.getItem(accentKey)); }
+      catch { return "blue"; }
+    };
+    const accents = Array.from(document.querySelectorAll?.('input[name="accent"]') || []);
+    let accent = readAccent();
     let preference = read();
     function apply() {
       const resolved = preference === "system" ? (system?.matches ? "dark" : "light") : preference;
       root.setAttribute("data-theme", resolved);
       document.querySelector('meta[name="theme-color"]')?.setAttribute("content",
         resolved === "dark" ? "#101827" : "#f4f6f9");
+      root.setAttribute("data-accent", accent);
       for (const choice of choices) choice.checked = choice.value === preference;
+      for (const choice of accents) choice.checked = choice.value === accent;
     }
     for (const choice of choices) choice.addEventListener("change", () => {
       if (!choice.checked) return;
@@ -446,12 +456,19 @@
       try { window.localStorage.setItem(key, preference); } catch { /* Session-only setting. */ }
       apply();
     });
+    for (const choice of accents) choice.addEventListener("change", () => {
+      if (!choice.checked) return;
+      accent = validAccent(choice.value);
+      try { window.localStorage.setItem(accentKey, accent); } catch { /* Session-only setting. */ }
+      apply();
+    });
     const systemChanged = () => { if (preference === "system") apply(); };
     if (system?.addEventListener) system.addEventListener("change", systemChanged);
     else system?.addListener?.(systemChanged);
     window.addEventListener("storage", event => {
-      if (event.key !== key && event.key !== null) return;
-      preference = event.key === null ? read() : valid(event.newValue);
+      if (event.key !== key && event.key !== accentKey && event.key !== null) return;
+      if (event.key === null || event.key === key) preference = event.key === null ? read() : valid(event.newValue);
+      if (event.key === null || event.key === accentKey) accent = event.key === null ? readAccent() : validAccent(event.newValue);
       apply();
     });
     apply();
