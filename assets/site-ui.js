@@ -420,7 +420,45 @@
     }).catch(() => { /* Keep the local estimate or manual picker. */ });
   }
 
+  // Theme is global to the origin; directory layout and browsing remain independent.
+  function setupTheme() {
+    const root = document.documentElement;
+    if (!root?.setAttribute) return;
+    const key = "muse.theme.v1";
+    const system = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const valid = value => ["light", "dark", "system"].includes(value) ? value : "system";
+    const read = () => {
+      try { return valid(window.localStorage.getItem(key)); }
+      catch { return "system"; }
+    };
+    const choices = Array.from(document.querySelectorAll?.('input[name="theme"]') || []);
+    let preference = read();
+    function apply() {
+      const resolved = preference === "system" ? (system?.matches ? "dark" : "light") : preference;
+      root.setAttribute("data-theme", resolved);
+      document.querySelector('meta[name="theme-color"]')?.setAttribute("content",
+        resolved === "dark" ? "#101827" : "#f4f6f9");
+      for (const choice of choices) choice.checked = choice.value === preference;
+    }
+    for (const choice of choices) choice.addEventListener("change", () => {
+      if (!choice.checked) return;
+      preference = valid(choice.value);
+      try { window.localStorage.setItem(key, preference); } catch { /* Session-only setting. */ }
+      apply();
+    });
+    const systemChanged = () => { if (preference === "system") apply(); };
+    if (system?.addEventListener) system.addEventListener("change", systemChanged);
+    else system?.addListener?.(systemChanged);
+    window.addEventListener("storage", event => {
+      if (event.key !== key && event.key !== null) return;
+      preference = event.key === null ? read() : valid(event.newValue);
+      apply();
+    });
+    apply();
+  }
+
   function initialize() {
+    setupTheme();
     try { setupVisitorCountry(); } catch { /* Keep navigation usable on older browsers. */ }
     document.querySelectorAll?.(".availability-content").forEach(setupMarketSearch);
     const about = document.getElementById("about");
