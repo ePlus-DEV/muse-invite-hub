@@ -93,3 +93,13 @@ test("a preview published between progress lookup and write is not downgraded", 
   assert.equal(await reportProgress({api,event:{action:"completed",workflow_run:run},eventName:"workflow_run"}),false);
   assert.equal(h.writes.length,0);
 });
+
+test("progress status is reported only for the exact current PR head",async()=>{
+  const h=harness();
+  const statuses=[];
+  assert.ok(await reportProgress({...h,event:{action:"completed",workflow_run:run},eventName:"workflow_run",runId:99,reportStatus:async record=>statuses.push(record)}));
+  assert.deepEqual(statuses,[{head,stage:"queued",runId:99,number:5429}]);
+  const stale=harness({current:{...pr,head:{...pr.head,sha:next}}});
+  assert.equal(await reportProgress({...stale,event:{action:"completed",workflow_run:run},eventName:"workflow_run",runId:99,reportStatus:async record=>statuses.push(record)}),false);
+  assert.equal(statuses.length,1);
+});
