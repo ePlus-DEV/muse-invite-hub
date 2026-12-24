@@ -1209,18 +1209,19 @@ body:has(.hero.has-ticket) { background:#faf9f6 }
 .view-dialog .theme-options input{width:15px;height:15px;flex:none}
 :root[data-theme="dark"]{
   color-scheme:dark;
-  --bg:#101827;--surface:#182336;--ink:#f3f6fc;--text:#dce5f1;--muted:#a8b6c9;--faint:#94a5bb;--line:#34435a;
-  --blue:#88baff;--blue-hover:#b4d3ff;--blue-soft:#20395a;--blue-line:#41628c;
+  --bg:#101827;--surface:#1d2531;--ink:#f7f9fc;--text:#e6ecf5;--muted:#c4cedd;--faint:#a7b4c7;--line:#46566b;
+  --blue:#9dccff;--blue-hover:#c6e3ff;--blue-soft:#273e5a;--blue-line:#577da9;
   --green:#72dfa8;--green-bg:#173c31;--green-line:#32674e;
   --red:#ff9e9e;--red-bg:#462932;--red-line:#77424b;
   --amber:#f4ca81;--amber-bg:#3c3024;--amber-line:#705536;
-  --primary-fill:#1559ca;--primary-hover:#1248a5;--surface-raised:#1d2c42;--surface-subtle:#1b293d;
+  --primary-fill:#1559ca;--primary-hover:#1248a5;--surface-raised:#2a3545;--surface-subtle:#24303f;
+  --contribute-highlight:#263c54;--contribute-border:#586a82;
   --shadow-sm:0 4px 20px #0003;--shadow-md:0 16px 36px #0005;
 }
-:where(html[data-theme="dark"]) body{background:radial-gradient(ellipse 42% 28% at 93% 3%,#192c45 0,transparent 100%),radial-gradient(ellipse 45% 28% at 4% 2%,#1a2b42 0,transparent 100%),var(--bg)}
+:where(html[data-theme="dark"]) body{background:radial-gradient(ellipse 42% 28% at 93% 3%,#172333 0,transparent 100%),radial-gradient(ellipse 45% 28% at 4% 2%,#192533 0,transparent 100%),var(--bg)}
 :where(html[data-theme="dark"]) body:has(.hero.has-ticket){background:var(--bg)}
 :where(html[data-theme="dark"]) .site-header,
-:where(html[data-theme="dark"]) .skel-site-header{background:#182336f2}
+:where(html[data-theme="dark"]) .skel-site-header{background:#1d2531f5}
 :where(html[data-theme="dark"]) .overview-shell,
 :where(html[data-theme="dark"]) .code-card,
 :where(html[data-theme="dark"]) .help-disclosure,
@@ -1338,3 +1339,21 @@ body:has(.hero.has-ticket) { background:#faf9f6 }
 :where(html[data-theme="dark"]) .ticket-stub::after{background:var(--bg)}
 :where(html[data-theme="dark"]) .invite-meter::-webkit-progress-bar{background:var(--blue-line)}
 @media(prefers-reduced-motion:reduce){:where(html[data-theme="dark"]) .skel-shimmer{background:#24334a}}
+
+/* Dark contribution dialog: clear hierarchy and accessible action labels. */
+:where(html[data-theme="dark"]) .contribute-dialog{border-color:var(--line);box-shadow:0 24px 80px #0008}
+:where(html[data-theme="dark"]) .contribute-option{background:var(--surface-raised);border-color:var(--contribute-border)}
+:where(html[data-theme="dark"]) .contribute-option-telegram{background:var(--contribute-highlight);border-color:var(--blue-line)}
+:where(html[data-theme="dark"]) .contribute-option:hover,
+:where(html[data-theme="dark"]) .contribute-option:focus-visible{background:var(--blue-soft);border-color:var(--blue)}
+:where(html[data-theme="dark"]) .contribute-option>i:first-child{background:var(--blue-soft);color:var(--blue)}
+:where(html[data-theme="dark"]) .contribute-option strong{font-size:14px}
+:where(html[data-theme="dark"]) .contribute-option>span>span{color:var(--text);font-size:12px;line-height:1.55}
+:where(html[data-theme="dark"]) .contribute-option em{color:var(--blue);font-size:12px}
+:where(html[data-theme="dark"]) .contribute-dialog-intro,
+:where(html[data-theme="dark"]) .contribute-dialog-safety{color:var(--muted)}
+:where(html[data-theme="dark"]) .contribute-dialog-safety{font-size:11.5px}
+:where(html[data-theme="dark"]) .contribute-dialog-close{background:var(--surface-raised);color:var(--ink)}
+:where(html[data-theme="dark"]) .contribute-dialog-close:hover{background:var(--blue-soft);color:var(--blue)}
+:where(html[data-theme="dark"]) .contribute-dialog-close:focus-visible{outline:2px solid var(--blue);outline-offset:2px;color:var(--ink);background:var(--surface-raised);border-color:var(--contribute-border)}
+:where(html[data-theme="dark"]) .contribute-dialog::backdrop{background:#000a;backdrop-filter:blur(2px)}
