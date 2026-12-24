@@ -1,0 +1,93 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {eligible, validatedRun, progressBody, shouldUpdate, reportProgress} from "./preview-progress.mjs";
+
+const repo = "ePlus-DEV/muse-invite-hub", head = "a".repeat(40), next = "b".repeat(40);
+const pr = {number:5429,state:"open",user:{login:"hoangsvit"},
+  base:{ref:"main",repo:{full_name:repo}},head:{ref:"fix/appearance",sha:head,repo:{full_name:repo}}};
+const run = {event:"pull_request",name:"Validate website and invite catalog",conclusion:"success",
+  head_sha:head,head_branch:pr.head.ref,actor:{login:"hoangsvit"},head_repository:{full_name:repo}};
+const read = path => readFileSync(new URL("../"+path,import.meta.url),"utf8");
+
+test("progress is limited to open same-repository maintainer PRs and exact validation runs", () => {
+  assert.ok(eligible(pr)); assert.ok(validatedRun(run));
+  for (const other of [
+    {...pr,state:"closed"},{...pr,user:{login:"another"}},{...pr,base:{...pr.base,ref:"other"}},
+    {...pr,head:{...pr.head,ref:"auto/issue-123"}},{...pr,head:{...pr.head,repo:{full_name:"fork/repo"}}},
+    {...pr,head:{...pr.head,sha:"bad"}}
+  ]) assert.equal(eligible(other),false);
+  assert.equal(validatedRun({...run,event:"push"}),false);
+  assert.equal(validatedRun({...run,head_repository:{full_name:"fork/repo"}}),false);
+  assert.equal(validatedRun({...run,actor:{login:"another"}}),false);
+});
+test("published exact head cannot be downgraded; older heads and retries update correctly", () => {
+  const ready="**[Open live preview](https://muse.eplus.dev/pr-preview/pr-5429/)**\nPublished PR head: "+head.slice(0,12)+".";
+  assert.equal(shouldUpdate(ready,head,"waiting"),false);
+  assert.equal(shouldUpdate(ready,next,"waiting"),true);
+  assert.equal(shouldUpdate(progressBody(5429,head,"building"),head,"queued"),false);
+  assert.equal(shouldUpdate(progressBody(5429,head,"build_failed"),head,"building"),true);
+  assert.equal(shouldUpdate(progressBody(5429,head,"validation_failed"),head,"queued"),true);
+});
+function harness({previous=null, current=pr, listed=pr}={}) {
+  const writes=[];
+  const api=async(path,{method="GET",body}={})=>{
+    if(method!=="GET"){writes.push({path,method,body:body.body});return {};}
+    if(path.startsWith("pulls?")) return [listed];
+    if(path==="pulls/5429") return current;
+    if(path.startsWith("issues/5429/comments?")) return previous ? [previous] : [];
+    if(path==="issues/comments/42") return previous;
+    throw Error("Unexpected API path "+path);
+  };
+  return {api,writes};
+}
+test("new commits invalidate stale links without posting an unverified URL", async () => {
+  const old={id:42,user:{login:"github-actions[bot]"},body:"<!-- muse-invite-hub-pr-preview -->\n**[Open live preview](old)**\nPublished PR head: "+next.slice(0,12)+"."};
+  const h=harness({previous:old});
+  assert.ok(await reportProgress({...h,event:{action:"synchronize",pull_request:pr},eventName:"pull_request_target",runId:99}));
+  assert.equal(h.writes[0].method,"PATCH");
+  assert.match(h.writes[0].body,/Waiting for CI validation/);
+  assert.match(h.writes[0].body,new RegExp(head.slice(0,12)));
+  assert.doesNotMatch(h.writes[0].body,/Open live preview/);
+  assert.match(h.writes[0].body,/actions\/runs\/99/);
+});
+test("validation and Pages statuses are distinct; superseded head and foreign events do not write", async () => {
+  for (const [mode,conclusion,expected] of [
+    ["event","success","CI passed — preview queued"],["event","failure","Validation did not pass"],
+    ["building","success","Building and deploying preview"],["build_failed","success","Preview build or deployment did not complete"]
+  ]) {
+    const h=harness();
+    assert.ok(await reportProgress({...h,event:{workflow_run:{...run,conclusion}},eventName:"workflow_run",mode}));
+    assert.ok(h.writes[0].body.includes(expected));
+    assert.doesNotMatch(h.writes[0].body,/Open live preview/);
+  }
+  const h=harness({current:{...pr,head:{...pr.head,sha:next}}});
+  assert.equal(await reportProgress({...h,event:{workflow_run:run},eventName:"workflow_run",mode:"building"}),false);
+  assert.equal(h.writes.length,0);
+  const foreign=harness();
+  assert.equal(await reportProgress({...foreign,event:{workflow_run:{...run,actor:{login:"another"}}},eventName:"workflow_run"}),false);
+  assert.equal(foreign.writes.length,0);
+});
+test("status-only workflow runs trusted main with least privileges; publish keeps independent lock and live verification", () => {
+  const status=read(".github/workflows/preview-progress.yml"), pages=read(".github/workflows/pages.yml");
+  assert.match(status,/pull_request_target:\s*types: \[opened, reopened, synchronize\]/);
+  assert.match(status,/workflow_run:/);
+  assert.match(status,/ref: main/);
+  assert.doesNotMatch(status,/actions\/deploy-pages|pages: write|id-token: write|head\.sha.*ref:/);
+  assert.match(pages,/group: muse-invite-hub-pages-publish/);
+  assert.match(pages,/node scripts\/preview-progress\.mjs building[\s\S]*?Build main site and eligible PR previews/);
+  assert.match(pages,/node scripts\/preview-progress\.mjs build_failed/);
+  assert.match(pages,/Post preview links only after live asset checks/);
+  assert.match(read("scripts/post-preview-status.mjs"),/latest\.head\.sha !== expectedHead/);
+});
+
+test("a preview published between progress lookup and write is not downgraded", async () => {
+  const stale={id:42,user:{login:"github-actions[bot]"},body:progressBody(5429,head,"queued")};
+  const h=harness({previous:stale});
+  const api=async(path,options)=>{
+    if(path==="issues/comments/42" && !options) return {...stale,body:"<!-- muse-invite-hub-pr-preview -->\n**[Open live preview](url)**\nPublished PR head: "+head.slice(0,12)+"."};
+    return h.api(path,options);
+  };
+  assert.equal(await reportProgress({api,event:{workflow_run:run},eventName:"workflow_run",mode:"building"}),false);
+  assert.equal(h.writes.length,0);
+});
