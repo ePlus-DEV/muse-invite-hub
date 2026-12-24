@@ -42,8 +42,10 @@ export function verifyDataProposal({pr,issue,comment,catalog,files,fileContents,
   }else if (update) {
     const original = catalog.find(row=>row.code===plan.code);
     const author = source.comment ? comment.user : issue.user;
-    if (!original || original.reporterOnly || original.sourceUrl ||
-        (source.comment && original.feedbackIssueNumber !== issue.number) ||
+    if (source.comment) {
+      if (original?.feedbackIssueNumber !== issue.number ||
+          !eligibleSelfReportedOwnerIssue(issue,original,comment)) return false;
+    } else if (!original || original.reporterOnly || original.sourceUrl ||
         (original.submittedById ? original.submittedById !== author.id :
           original.submittedBy?.toLowerCase() !== author.login.toLowerCase())) return false;
   } else {

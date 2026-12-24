@@ -3,7 +3,8 @@
 import {MAX_INVITES_PER_CODE} from "./invite-quota-policy.mjs";
 import {parseScreenExhaustionProse} from "./confirmed-owner-prose.mjs";
 import {issueCodes,originalIssueNumber} from "./code-issue-map.mjs";
-import {readIssueFields} from "./issue-to-pr.mjs";
+import {confirmsOwnerScreen} from "./owner-screen-confirmation.mjs";
+import {parsePublicSource} from "./source-platform.mjs";
 
 export function hasBoundGitHubOwner(record, comment) {
   return Boolean(record && !record.reporterOnly && !record.sourceUrl &&
@@ -15,15 +16,27 @@ export function hasBoundGitHubOwner(record, comment) {
     comment.user.login!=="eplus-bot");
 }
 
+// The original Issue binds the submitter even when the catalog attributes
+// the code to a social post. This grants count updates only, never ownership.
 export function eligibleSelfReportedOwnerIssue(issue, record, comment) {
-  if(!hasBoundGitHubOwner(record,comment) || issue?.user?.id!==record.submittedById ||
-    issue.pull_request || originalIssueNumber(record)!==issue.number ||
-    issueCodes(issue).length!==1 || issueCodes(issue)[0]!==record.code) return false;
-  const f=readIssueFields(issue.body);
-  // Only a canonical GitHub own-code submission without social provenance.
-  return f["Code source"]==="GitHub (my own code)" &&
-    !Object.entries(f).some(([key,value])=>/^(?:Social post or profile URL|Threads public post)/.test(key)&&value) &&
-    !/https?:\/\/(?:[a-z0-9-]+\.)*(?:x\.com|twitter\.com|threads\.(?:com|net)|facebook\.com|fb\.com|fb\.watch|t\.me|telegram\.me)\//i.test(issue.body||"");
+  const author=comment?.user;
+  if(!record || !Number.isSafeInteger(author?.id) || author.id<=0 ||
+     !author.login || author.type==="Bot" || author.login.endsWith("[bot]") ||
+     author.login==="eplus-bot" || issue?.user?.id!==author.id ||
+     issue.pull_request || !Number.isSafeInteger(issue.number) || issue.number<=0 ||
+     originalIssueNumber(record)!==issue.number) return false;
+  const codes=issueCodes(issue);
+  if(codes.length!==1 || codes[0]!==record.code)return false;
+
+  if(record.reporterOnly || record.sourceUrl) {
+    // Exclude generated feedback threads and inconsistent attribution.
+    if(record.id!=="community-issue-"+issue.number ||
+       record.feedbackIssueNumber!==issue.number || record.submittedById!==undefined)return false;
+    return record.reporterOnly
+      ? !record.sourceUrl && record.submittedBy===author.login
+      : !record.submittedBy && Boolean(parsePublicSource(record.sourceUrl));
+  }
+  return hasBoundGitHubOwner(record,comment);
 }
 
 const count = /^(0|[1-9]\d?)$/;
@@ -53,6 +66,17 @@ export function parseSelfReportedOwnerCount(comment, code) {
   const exhausted=parseScreenExhaustionProse(comment,code);
   if(exhausted)return {...exhausted,date};
 
+  // A command or localized count is accepted only as a complete report.
+  const command=/^\/remaining (0|[1-9]\d?)(?:\r?\n\r?\nUpdate (\w{3} \d{1,2}, \d{4}): ([A-Z0-9]{6}) now has (0|[1-9]\d?) uses left\.(?: Disclosure: owner's own referral code, posted by their Muse assistant at their request; owner also receives 1 billion tokens if redeemed, both sides get 1 billion per Muse's invite terms\. Redeem within 48 hours of joining in Settings\. Codes are free, never pay anyone, never share your password\. Please comment after redeeming\.)?)?$/.exec(text);
+  if(command && (!command[2] || (englishDate(command[2])===date &&
+      command[3]===code && command[4]===command[1])))return result(command[1]);
+  const chinese=/^更新（(\d{4}-\d{2}-\d{2})）：邀请码 ([A-Z0-9]{6}) 剩余 (0|[1-9]\d?) 次，欢迎使用。$/.exec(text);
+  if(chinese && chinese[2]===code && (chinese[1]===date ||
+     reportDate(comment.created_at,chinese[1],8)))return result(chinese[3]);
+  const spots=/^Update: \*\*(0|[1-9]\d?) of ([1-9]\d?) spots still left\*\* for \*\*([A-Z0-9]{6})\*\* — only (0|[1-9]\d?) redeemed so far\.(?: Join at https:\/\/muse\.ai\/join and redeem within 48 hours in Settings → Redeem referral code \(opening the link alone is not enough, you must enter the code\)\. Both sides get 1B bonus tokens, shown as "Never expires"\.)?$/.exec(text);
+  if(spots && spots[3]===code && whole(spots[2]) &&
+      Number(spots[1])+Number(spots[4])===Number(spots[2]))return result(spots[1]);
+
   // Preferred form: exact one-number report. Confirmation is optional, not
   // silently added. Ambiguous extra text or conflicting labels fail closed.
   const rows=text.split(/\r?\n/).map(row=>row.trim()).filter(Boolean);
@@ -60,7 +84,8 @@ export function parseSelfReportedOwnerCount(comment, code) {
     const hit=/^Remaining invites:\s*(0|[1-9]\d?)$/.exec(rows[2]||"");
     if(hit&&rows.length===3)return result(hit[1]);
     if(hit&&rows.length===4){
-      if(rows[3]==="Owner confirmation: I confirm this report.")return result(hit[1]);
+      if(rows[3]==="Owner confirmation: I confirm this report." ||
+         (rows[3].startsWith("Owner confirmation: ") && confirmsOwnerScreen(rows[3].slice("Owner confirmation: ".length))))return result(hit[1]);
       const bilingual=/^Owner confirmation: I confirm this report\. Muse邀请码([A-Z0-9]{6})还剩(0|[1-9]\d?)次，需要的自取。$/.exec(rows[3]);
       if(bilingual&&bilingual[1]===code&&Number(bilingual[2])===Number(hit[1]))return result(hit[1]);
     }

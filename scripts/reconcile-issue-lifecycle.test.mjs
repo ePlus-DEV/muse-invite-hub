@@ -307,7 +307,7 @@ test("optional owner count closes only after exact reviewed live quota, carries 
   assert.equal(next.usageReportedAt,"2026-12-03");
   assert.equal(next.reportedRemaining,21);
   assert.equal(matchesPublishedQuota(report,next,{issue:root}),true);
-  assert.equal(matchesPublishedQuota(report,next,{issue:{...root,body:root.body+"\nhttps://x.com/source/status/12345"}}),false);
+  assert.equal(matchesPublishedQuota(report,next,{issue:{...root,body:root.body+"\nhttps://x.com/source/status/12345"}}),true);
   const ack={...comment,id:102,created_at:"2026-12-02T12:00:00Z",user:{login:"hoangsvit",id:11882322,type:"User"},
     body:"[ABC123](https://muse.eplus.dev/codes/ABC123/) is live after #4329. The public catalog and detail page now reflect your Dec 1 report of 23 remaining invites. This is a dated self-report. Future updates can be posted here."};
   const opts={issue:root,comments:[ack,report],catalog:[next]};
@@ -329,4 +329,36 @@ test("adding the existing invite code to a bare title preserves the reminder dea
     assert.equal(check(issue,{...comment,body:"Corrected report"}),"remind");
   }
   assert.notEqual(fingerprint(bare,[comment]),fingerprint(issue,[comment]));
+});
+
+test("original social and fallback contributors can revise counts without changing attribution",()=>{
+  const {submittedBy,submittedById,...base}=item;
+  const update={...comment,body:comment.body.replace("invites: 23","invites: 18")};
+  for(const row of [{...base,submittedBy,reporterOnly:true},
+      {...base,sourceUrl:"https://x.com/source/status/12345"}]){
+    const args={catalog:[row],live:[row],comments:[update]};
+    assert.equal(decide(args).kind,"recover-comment");
+    const next=planCommentProposal(issue,update,[row]).data[0];
+    assert.deepEqual(next,{...row,reportedRemaining:18,quotaUpdateCount:1});
+    assert.equal(decide({...args,catalog:[next]}).kind,"pending-publication");
+    assert.equal(decide({...args,catalog:[next],live:[next]}).kind,"complete");
+    const other={...update,user:{...update.user,id:99}};
+    assert.equal(matchesPublishedQuota(other,next,{issue}),false);
+    assert.notEqual(planCommentProposal(issue,other,[row]).action,"update quota");
+    assert.notEqual(planCommentProposal(issue,update,[{...row,id:"community-issue-123"}]).action,"update quota");
+  }
+});
+
+test("localized and command counts require exact code, date and consistent amounts",()=>{
+  for(const body of ["/remaining 18","更新（2026-12-01）：邀请码 ABC123 剩余 18 次，欢迎使用。",
+    "Update: **18 of 30 spots still left** for **ABC123** — only 12 redeemed so far."]){
+    const source={...comment,body};
+    assert.equal(shouldReopen({...issue,state:"closed"},source,[item]),true);
+    assert.equal(planCommentProposal(issue,source,[item]).data[0].reportedRemaining,18);
+    assert.notEqual(planCommentProposal(issue,{...source,body:body+"\n/remaining 9"},[item]).action,"update quota");
+  }
+  for(const body of ["/remaining 31","更新（2026-12-02）：邀请码 ABC123 剩余 18 次，欢迎使用。",
+    "Update: **18 of 30 spots still left** for **ABC123** — only 13 redeemed so far."]){
+    assert.notEqual(planCommentProposal(issue,{...comment,body},[item]).action,"update quota");
+  }
 });

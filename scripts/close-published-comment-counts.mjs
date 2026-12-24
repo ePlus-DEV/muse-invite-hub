@@ -84,12 +84,13 @@ function optionalCount(value) {
 // The separate narrative format is accepted ONLY after a reviewed PR is merged;
 // its numbers stay labelled owner-reported and never become Muse-verified.
 export function matchesPublishedQuota(comment,record,{allowNarrative=false,issue=null}={}) {
-  if (!comment || !record || comment.user?.login !== record.submittedBy ||
-      (record.submittedById && comment.user?.id !== record.submittedById) ||
+  if (!comment || !record ||
       !/^\d{4}-\d{2}-\d{2}T/.test(comment.created_at||"")) return false;
   if (!validReportedQuota(record)) return false;
   const selfReport=eligibleSelfReportedOwnerIssue(issue,record,comment)&&parseSelfReportedOwnerCount(comment,record.code);
   if(selfReport&&matchesSelfReportedQuota(selfReport,record))return true;
+  if(record.reporterOnly || record.sourceUrl || comment.user?.login !== record.submittedBy ||
+     (record.submittedById && comment.user?.id !== record.submittedById))return false;
   if(record.usageReportedAt!==comment.created_at.slice(0,10))return false;
   const prose=parseConfirmedOwnerProse(comment,record.code);
   if(prose) {
