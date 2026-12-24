@@ -7,7 +7,7 @@ on:
     branches: [main]
   workflow_run:
     workflows: [Validate website and invite catalog]
-    types: [completed]
+    types: [in_progress, completed]
 
 permissions:
   contents: read
@@ -43,4 +43,4 @@ jobs:
       - name: Update the existing exact-head preview comment
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/preview-progress.mjs event
+        run: node scripts/preview-progress.mjs
