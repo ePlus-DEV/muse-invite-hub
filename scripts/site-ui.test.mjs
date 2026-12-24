@@ -421,6 +421,28 @@ test("Ticket artwork, compact directory and preview use the same selected accent
   assert.match(css,/\.ticket-barcode::after\s*\{[^}]*currentColor/s);
 });
 
+test("Appearance keeps Done and Close visible while only settings scroll", () => {
+  const dialog=home.match(/<dialog class="view-dialog"[^>]*>([\s\S]*?)<\/dialog>/)?.[1];
+  assert.ok(dialog);
+  const header=dialog.indexOf('class="view-heading"');
+  const body=dialog.indexOf('class="view-body"');
+  const footer=dialog.indexOf('class="view-heading view-actions"');
+  assert.ok(header>=0&&header<body&&body<footer);
+  const scrolling=dialog.slice(body,dialog.lastIndexOf("<div",footer));
+  assert.equal((scrolling.match(/<fieldset>/g)||[]).length,4);
+  assert.match(scrolling,/name="pageSize"/);
+  assert.doesNotMatch(scrolling,/>Done<|aria-label="Close"/);
+  assert.match(scrolling,/<\/fieldset>\s*<\/div>\s*$/,"body closes before the footer");
+  assert.match(dialog.slice(footer),/<button type="submit" class="button button-primary">Done<\/button>/);
+  assert.match(css,/\.view-dialog\s*\{[^}]*max-height:90dvh;[^}]*overflow:hidden/s);
+  assert.match(css,/\.view-dialog>form\{display:flex;flex-direction:column;min-height:0;max-height:inherit;[^}]*overflow:hidden/);
+  assert.match(css,/\.view-dialog>form>\.view-heading\{flex:none;[^}]*background:var\(--surface\)/);
+  assert.match(css,/\.view-dialog \.view-body\{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior-y:contain/);
+  assert.match(css,/\.view-dialog \.view-actions\{justify-content:flex-end;border-top:1px solid var\(--line\)/);
+  assert.match(css,/@media\(max-width:640px\)\{\.view-dialog \.view-actions \.button\{width:100%;min-height:44px/);
+  assert.match(read("assets/app.js"),/form\.addEventListener\("change"[\s\S]*?localStorage\.setItem\(viewKey/);
+});
+
 test("Appearance offers bounded batch sizes without changing default or SEO", () => {
   const select = home.match(/<select id="view-page-size" name="pageSize">([\s\S]*?)<\/select>/)?.[1];
   assert.ok(select);
