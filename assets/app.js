@@ -905,7 +905,7 @@
       if (layout !== openingLayout) hero?.scrollIntoView({ block: "start" });
     });
     form.addEventListener("change", event => {
-      if (event.target.name === "theme") return;
+      if (event.target.name === "theme" || event.target.name === "accent") return;
       const reset = browse !== form.elements.browse.value;
       browse = form.elements.browse.value;
       layout = form.elements.layout.value;
