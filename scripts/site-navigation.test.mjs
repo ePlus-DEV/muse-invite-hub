@@ -34,6 +34,11 @@ test("home, country map and generated details share canonical, identical navigat
   const visibleLabels = menu => [...menu.matchAll(/<\/i>\s*(Home|Country map|About|GitHub|Share code)<\/a>/g)].map(m => m[1]);
   assert.deepEqual(visibleLabels(primary[0]), ["Home", "Country map", "About", "GitHub", "Share code"]);
   for (const menu of primary.slice(1)) assert.deepEqual(visibleLabels(menu), visibleLabels(primary[0]));
+  // Appearance controls the homepage directory only; never expose an inert dialog trigger elsewhere.
+  assert.match(primary[0], /id="view-button" type="button" aria-label="Appearance" title="Appearance" aria-haspopup="dialog" aria-controls="view-dialog" data-nav-dialog-trigger hidden/);
+  assert.equal((variants[0].html.match(/id="view-button"/g)||[]).length,1);
+  assert.match(variants[0].html, /<dialog class="view-dialog" id="view-dialog"/);
+  for (const menu of primary.slice(1)) assert.doesNotMatch(menu, /id="view-button"/);
 });
 
 test("mobile dropdown is progressive, keyboard accessible and closes on navigation/outside/resize", () => {
@@ -42,6 +47,11 @@ test("mobile dropdown is progressive, keyboard accessible and closes on navigati
   assert.match(css, /\.site-header\.nav-enhanced \.nav-links:not\(\.is-open\)\{display:none\}/);
   assert.match(css, /\.site-header\.nav-enhanced \.nav-toggle\{display:inline-flex\}/);
   assert.match(css, /\.nav-links \.nav-mobile-share\{display:flex/);
+  assert.match(css, /\.nav-links \.view-button\{[^}]*width:44px;min-height:44px/);
+  assert.match(css, /\.nav-links \.view-button span\{display:none\}/);
+  assert.match(css, /\.nav-links \.view-button\{width:100%;justify-content:flex-start/);
+  assert.match(css, /\.nav-links \.view-button span\{display:inline\}/);
+  assert.match(read("assets/app.js"), /if \(!viewButton\.getClientRects\(\)\.length\) document\.querySelector\("\.nav-toggle"\)\?\.focus/);
   let focused = 0;
   const bind = () => {
     const members = new Set();
@@ -92,6 +102,11 @@ test("mobile dropdown is progressive, keyboard accessible and closes on navigati
   open();
   callbacks["nav:click"]({target:{closest: name => name === "a" ? {} : null}});
   assert.ok(!navClass.contains("is-open"));
+  open();
+  callbacks["nav:click"]({target:{closest: name => name === "[data-nav-dialog-trigger]" ? {} : null}});
+  assert.ok(!navClass.contains("is-open"));
+  assert.equal(toggleAttributes.get("aria-expanded"), "false");
+  assert.equal(focused, 0, "Opening a dialog must not move focus back to the menu toggle");
   open();
   docCallbacks.keydown({key: "Escape"});
   assert.ok(!navClass.contains("is-open"));
