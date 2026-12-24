@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, copyFileSync, lstatSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { buildPreview, isSafeSiteFile } from "./preview-core.mjs";
+import { publishHostedArtifact } from "./preview-artifact.mjs";
 import { generateSite } from "./site-pages.mjs";
 import { stampSiteAssets } from "./asset-version.mjs";
 import { fetchGitHubJson, GitHubRateLimitError } from "./github-api.mjs";
@@ -226,10 +227,23 @@ for (const pr of previewPRs.slice(0, MAX_PREVIEWS)) {
       current.head.sha !== head || current.head.repo.full_name !== REPO) {
       throw Error("PR changed while assembling preview");
     }
-    const files = mergeFiles(mergeSha);
     const dest = join(output, "pr-preview", "pr-" + pr.number);
-    const built = buildPreview({ files, readFile: file => readMergeFile(mergeSha, file), dest,
-      number: pr.number, sha: head, mergeSha, origin: ORIGIN, excluded });
+    // Maintainer PRs publish the output actually built in read-only PR CI,
+    // including the PR's detail generators. Other PRs retain the trusted
+    // static renderer; no privileged runner executes an unmerged script.
+    const hosted = current.user?.login === "hoangsvit" && !current.head.ref.startsWith("auto/");
+    const built = hosted
+      ? await publishHostedArtifact({api, repo: REPO, token: TOKEN, pr: current, mergeSha, excluded, dest})
+      : buildPreview({files: mergeFiles(mergeSha), readFile: file => readMergeFile(mergeSha, file), dest,
+          number: pr.number, sha: head, mergeSha, origin: ORIGIN, excluded});
+    if (hosted) {
+      record.source = "validated-artifact";
+      record.validation_run_id = built.validation_run_id;
+      record.artifact_id = built.artifact_id;
+    }
+    const latest = await api("repos/" + REPO + "/pulls/" + pr.number);
+    if (latest.state !== "open" || latest.head.sha !== head || latest.base.ref !== "main" ||
+        latest.head.repo.full_name !== REPO) throw Error("PR changed while reading artifact");
     // The public issue map is produced by trusted main code and covers published
     // codes only. Unmerged codes never create Issues or gain false mappings.
     copyFileSync(join(output, "data", "code-issues.json"),
@@ -238,7 +252,7 @@ for (const pr of previewPRs.slice(0, MAX_PREVIEWS)) {
     if (existsSync(feedbackPath)) copyFileSync(feedbackPath,
       join(dest,"data","feedback-counts.json"));
     record.detail_pages = built.detail_pages;
-    stampSiteAssets(dest); // Hash each preview against its own PR asset bytes.
+    if (!hosted) stampSiteAssets(dest); // Hosted artifact already uses its validated asset bytes.
     // Parse JavaScript but never execute scripts from the untrusted PR ref.
     const syntax = spawnSync(process.execPath, ["--check", join(dest, "assets/app.js")],
       { encoding: "utf8", timeout: 15000 });
