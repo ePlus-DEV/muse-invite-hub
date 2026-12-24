@@ -5,6 +5,9 @@
   "addedAt": "2026-12-23",
   "feedbackIssueNumber": 4819,
   "submittedBy": "danboss4400-cloud",
-  "reporterOnly": true,
-  "note": "Reported in GitHub Issue #4819. GitHub reporter is not a verified code owner; source, redemption and quota are unverified."
+  "note": "Reported by the original contributor in GitHub Issue #4819. Ownership, redemption and remaining invites are unverified.",
+  "submittedById": 294948564,
+  "reportedRemaining": 25,
+  "usageReportedAt": "2026-12-23",
+  "quotaUpdateCount": 1
 }

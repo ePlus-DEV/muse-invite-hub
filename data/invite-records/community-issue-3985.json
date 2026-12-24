@@ -5,6 +5,9 @@
   "addedAt": "2026-12-18",
   "feedbackIssueNumber": 3985,
   "submittedBy": "jcfeal",
-  "reporterOnly": true,
-  "note": "Reported in GitHub Issue #3985. GitHub reporter is not a verified code owner; social source, redemption and quota are unverified."
+  "note": "Reported by the original contributor in GitHub Issue #3985. Ownership, redemption and remaining invites are unverified.",
+  "submittedById": 8267460,
+  "reportedRemaining": 16,
+  "usageReportedAt": "2026-12-23",
+  "quotaUpdateCount": 1
 }
