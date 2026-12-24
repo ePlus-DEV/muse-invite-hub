@@ -291,39 +291,112 @@
     if (!markets.size) return;
     const eu = new Set("AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE".split(" "));
     const names = new Intl.DisplayNames(["en"], { type: "region" });
-    const box = document.createElement("div");
-    box.className = "visitor-country";
-    const label = document.createElement("label");
-    const select = document.createElement("select");
-    const result = document.createElement("span");
-    result.setAttribute("role", "status");
-    const caption = document.createElement("span");
-    label.append(caption, select);
-    box.append(label, result);
-    select.add(new Option("Choose country or region", ""));
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "visitor-country";
+    trigger.setAttribute("aria-haspopup", "dialog");
+    const panel = document.createElement("dialog");
+    if (!panel.showModal) return;
+    panel.className = "market-picker";
+    panel.setAttribute("aria-labelledby", "market-picker-title");
+    panel.innerHTML = `
+      <header><strong id="market-picker-title">Muse availability</strong>
+        <button type="button" aria-label="Close">×</button></header>
+      <small></small>
+      <p role="status"></p>
+      <input type="search" aria-label="Search countries or regions" placeholder="Search countries or regions" autocomplete="off">
+      <div class="market-options" role="group" aria-label="Countries and regions"></div>
+      <p class="market-empty" role="status" hidden>No countries found.</p>`;
+    const search = panel.querySelector("input");
+    const list = panel.querySelector(".market-options");
+    const result = panel.querySelector("[role=status]");
+    const caption = panel.querySelector("small");
+    const empty = panel.querySelector(".market-empty");
     const codes = [...Object.keys(zones), "BV", "HM", "XK"];
     codes.sort((a, b) => names.of(a).localeCompare(names.of(b), "en"));
-    for (const code of codes) select.add(new Option(names.of(code), code));
+    const flag = code => String.fromCodePoint(...Array.from(code, c => 127397 + c.charCodeAt(0)));
+    let selected = "";
+    let manual = false;
 
     function show(code, source) {
-      select.value = code;
-      caption.textContent = source;
+      selected = code;
       const regional = markets.has("EU") && eu.has(code);
       const listed = regional || markets.has(code);
-      box.classList.toggle("is-uncertain", Boolean(code && !listed));
+      const name = code && names.of(code);
+      const status = regional ? "EU rollout · 18+" : listed ? "Rollout announced" : "Not listed";
+      trigger.textContent = code ? flag(code) + " " + name + " · " + status : "Check availability";
+      trigger.setAttribute("aria-label", trigger.textContent + ". Choose country or region");
+      caption.textContent = code ? source + " · " + name : "Choose a country or region";
       result.textContent = !code ? "" : listed
         ? (regional ? "EU rollout announced for adults (18+)." : "Muse rollout announced.") + " Account eligibility may vary."
-        : "No verified Muse launch announcement for " + names.of(code) + ". An invite can’t bypass regional restrictions.";
+        : "No verified Muse launch announcement for " + name + ". An invite can’t bypass regional restrictions.";
     }
-    let manual = false;
-    select.addEventListener("change", () => {
+
+    function filter() {
+      const query = search.value.trim().toLowerCase();
+      let count = 0;
+      for (const option of list.children) {
+        option.hidden = !option.textContent.toLowerCase().includes(query) && option.value.toLowerCase() !== query;
+        if (!option.hidden) count++;
+      }
+      list.scrollTop = 0;
+      empty.hidden = count > 0;
+      list.hidden = count === 0;
+    }
+    search.addEventListener("input", filter);
+    list.addEventListener("click", event => {
+      const option = event.target.closest("button");
+      if (!option) return;
       manual = true;
-      show(select.value, "Country or region");
+      show(option.value, "Selected country or region");
+      panel.close();
     });
+    panel.querySelector("button").addEventListener("click", () => panel.close());
+    panel.addEventListener("click", event => {
+      if (event.target !== panel) return;
+      const r = panel.getBoundingClientRect();
+      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) panel.close();
+    });
+    const desktop = matchMedia("(min-width: 641px)");
+    function positionPicker() {
+      if (!desktop.matches) return;
+      const rect = trigger.getBoundingClientRect();
+      panel.style.left = Math.max(12, Math.min(rect.left, innerWidth - panel.offsetWidth - 12)) + "px";
+      panel.style.top = Math.max(12, Math.min(rect.bottom + 6, innerHeight - panel.offsetHeight - 12)) + "px";
+    }
+    panel.addEventListener("close", () => window.removeEventListener("resize", positionPicker));
+    trigger.addEventListener("click", () => {
+      search.value = "";
+      list.replaceChildren();
+      const ordered = selected ? [selected, ...codes.filter(code => code !== selected)] : codes;
+      for (const code of ordered) {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.value = code;
+        option.textContent = flag(code) + "  " + names.of(code);
+        option.setAttribute("aria-pressed", String(code === selected));
+        list.append(option);
+      }
+      filter();
+      panel.showModal();
+      positionPicker();
+      window.addEventListener("resize", positionPicker);
+      if (desktop.matches) search.focus();
+    });
+
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const guess = codes.find(code => zones[code]?.split(" ").includes(zone));
     show(guess || "", guess ? "Estimated from time zone" : "Check Muse availability");
-    intro.after(box);
+    document.body.append(panel);
+    const eyebrow = document.querySelector(".hero-content .eyebrow");
+    if (eyebrow) {
+      const row = document.createElement("div");
+      row.className = "hero-market";
+      eyebrow.before(row);
+      row.append(eyebrow, trigger);
+    } else {
+      intro.after(trigger);
+    }
 
     // Only the custom domain may expose Cloudflare's same-origin trace.
     if (location.hostname !== "muse.eplus.dev" || !globalThis.AbortSignal?.timeout) return;
@@ -332,7 +405,7 @@
       referrerPolicy: "no-referrer", signal: AbortSignal.timeout(2500)
     }).then(response => response.ok ? response.text() : "").then(body => {
       const country = /^loc=([A-Z]{2})$/m.exec(body)?.[1];
-      if (!manual && !select.matches(":focus") && codes.includes(country)) {
+      if (!manual && !panel.open && codes.includes(country)) {
         show(country, "Estimated from IP");
       }
     }).catch(() => { /* Keep the local estimate or manual picker. */ });

@@ -199,32 +199,49 @@ test("country hint respects EU scope, manual selection and missing IP data", asy
   const members = read("countries/index.html").match(/data-members="([^"]+)"/)[1];
   assert.ok(source.includes(JSON.stringify(members)));
   async function visit(zone, trace, manual) {
-    let select, result;
+    const parts = new Map();
+    function element() {
+      return {
+        children: [], replaceChildren() { this.children = []; }, append(...items) { this.children.push(...items); },
+        setAttribute() {}, showModal() { this.open = true; }, close() { this.open = false; },
+        querySelector(key) {
+          if (!parts.has(key)) parts.set(key, element());
+          return parts.get(key);
+        },
+        addEventListener(event, handler) { this[event] = handler; }
+      };
+    }
+    let trigger;
     const document = {
-      readyState: "loading", addEventListener() {},
-      querySelector: () => ({ after() {} }),
+      readyState: "loading", addEventListener() {}, body: element(),
+      querySelector: key => key.startsWith(".hero-intro") ? { after(button) { trigger = button; } } : null,
       querySelectorAll: () => ["US", "EU"].map(country => ({ dataset: { country } })),
-      createElement(tag) {
-        const element = {
-          append(...children) { if (tag === "div") result = children[1]; },
-          add() {}, setAttribute() {}, matches: () => false,
-          classList: { toggle() {} },
-          addEventListener(event, handler) { this[event] = handler; }
-        };
-        if (tag === "select") select = element;
-        return element;
-      }
+      createElement: element
     };
     runInNewContext(source.replace("  function initialize() {", "  setupVisitorCountry(); function initialize() {"), {
-      document, Option: class {}, AbortSignal, location: { hostname: "muse.eplus.dev" },
+      document, matchMedia: () => ({matches:false}), window: { addEventListener() {}, removeEventListener() {} }, AbortSignal, location: { hostname: "muse.eplus.dev" },
       Intl: { DisplayNames: Intl.DisplayNames, DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: zone }) }) },
       fetch: async url => ({ ok: url === "/cdn-cgi/trace", text: async () => trace })
     });
-    if (manual) { select.value = manual; select.change(); }
+    if (manual) {
+      trigger.click();
+      const list = parts.get(".market-options");
+      const input = parts.get("input");
+      input.value = "no such country";
+      input.input();
+      assert.equal(list.hidden, true);
+      input.value = "france";
+      input.input();
+      assert.equal(list.hidden, false);
+      const matches = list.children.filter(item => !item.hidden);
+      assert.deepEqual(matches.map(item => item.value), [manual]);
+      list.click({ target: { closest: () => matches[0] } });
+      assert.match(trigger.textContent, /France · EU rollout/);
+    }
     await new Promise(resolve => setImmediate(resolve));
-    return [select.value, result.textContent];
+    return [trigger.textContent, parts.get("[role=status]").textContent];
   }
-  assert.deepEqual(await visit("UTC", "loc=XX"), ["", ""]);
+  assert.deepEqual(await visit("UTC", "loc=XX"), ["Check availability", ""]);
   assert.match((await visit("Asia/Saigon", ""))[1], /No verified Muse launch announcement for Vietnam/);
   assert.match((await visit("Asia/Ho_Chi_Minh", "loc=US\n"))[1], /Muse rollout announced/);
   assert.match((await visit("UTC", "loc=US", "FR"))[1], /EU rollout/);
