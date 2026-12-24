@@ -485,3 +485,17 @@ test("configured batch size drives initial render, manual/automatic loading, pag
   assert.equal(browser("{broken").grid.children.length,12);
   const blocked=browser(null,true);blocked.change("pageSize","48");assert.equal(blocked.grid.children.length,48);
 });
+
+test("all interactive accent surfaces share the global palette, with semantic map colors intact", () => {
+  const main=css.split("/* Appearance: global dark palette")[0];
+  assert.doesNotMatch(main.slice(main.indexOf("\n*,*::before")),/#(?:a9c8ff|87baff|0057dd|d8e8ff|c7deff|248bff|0456ed)\b|rgba\(0,100,255,/i);
+  assert.match(css,/\.source-filter\[aria-pressed="true"\]\{background:var\(--blue-soft\);border-color:var\(--blue-line\);color:var\(--blue-hover\)/);
+  assert.match(css,/\.view-thumbnail::before\s*\{ background:linear-gradient\(115deg,var\(--primary-fill,var\(--blue\)\),var\(--primary-hover,var\(--blue-hover\)\)\)/);
+  assert.match(css,/\.ticket-face\s*\{[^}]*background:var\(--ticket-fill\)/s);
+  assert.doesNotMatch(css,/#codes\.ticket-layout\s*\{[^}]*--blue:/);
+  assert.match(css,/\.availability-disclosure>summary:focus-visible\{outline:3px solid var\(--blue\)/);
+  const map=read("assets/countries.css");
+  assert.match(map,/\.inspector-source\{[^}]*background:var\(--primary-fill,var\(--blue\)\)/);
+  assert.match(map,/\.map-land-confirmed\{fill:#71a9f3/);
+  assert.match(map,/\.map-land-reported\{fill:#f7d28b/);
+});
