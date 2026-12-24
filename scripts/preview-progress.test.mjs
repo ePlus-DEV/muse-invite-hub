@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {eligible, validatedRun, progressBody, shouldUpdate, reportProgress} from "./preview-progress.mjs";
+import {eligible, validatedRun, progressBody, shouldUpdate, reportProgress, reportPublished} from "./preview-progress.mjs";
 
 const repo = "ePlus-DEV/muse-invite-hub", head = "a".repeat(40), next = "b".repeat(40);
 const pr = {number:5429,state:"open",user:{login:"hoangsvit"},
@@ -102,4 +102,26 @@ test("progress status is reported only for the exact current PR head",async()=>{
   const stale=harness({current:{...pr,head:{...pr.head,sha:next}}});
   assert.equal(await reportProgress({...stale,event:{action:"completed",workflow_run:run},eventName:"workflow_run",runId:99,reportStatus:async record=>statuses.push(record)}),false);
   assert.equal(statuses.length,1);
+});
+
+test("deploy completion requires exact live run, head, verified bot marker and metadata",async()=>{
+  const runId=77, number=pr.number, merge=next;
+  const record={number,head_sha:head,merge_sha:merge,status:"ready",source:"validated-artifact"};
+  const event={action:"completed",workflow_run:{name:"Deploy website to GitHub Pages",status:"completed",id:runId,head_repository:{full_name:repo},head_branch:"main"}};
+  const comment={user:{login:"github-actions[bot]"},body:"<!-- muse-invite-hub-pr-preview -->\n<!-- muse-preview-published: "+head+" "+merge+" -->\n**[Open live preview](https://muse.eplus.dev/pr-preview/pr-"+number+"/)**"};
+  for(const [variant,expected] of [["verified","success"],["stale manifest",null],["stale head",null],["no comment","failure"],["stale meta","failure"],["unavailable","failure"],["foreign",null]]) {
+    const writes=[];
+    const current=variant==="stale head"?{...pr,head:{...pr.head,sha:next}}:pr;
+    const api=async(path,options)=>{
+      if(options?.method==="POST") {writes.push(options.body);return {};}
+      if(path.startsWith("pulls/")) return current;
+      if(path.startsWith("issues/")) return variant==="no comment"?[]:[comment];
+      throw Error("Unexpected "+path);
+    };
+    await reportPublished({api,event:variant==="foreign"?{...event,workflow_run:{...event.workflow_run,head_branch:"feature"}}:event,eventName:"workflow_run",
+      readManifest:async()=>({run_id:variant==="stale manifest"?runId-1:runId,previews:[variant==="unavailable"?{...record,status:"unavailable"}:record]}),
+      readMeta:async()=>({head_sha:head,merge_sha:variant==="stale meta"?head:merge,pr_number:number,noindex:true})});
+    assert.equal(writes[0]?.state??null,expected,variant);
+    if(expected==="success") assert.match(writes[0].target_url,/pr-preview\/pr-5429\/$/);
+  }
 });
