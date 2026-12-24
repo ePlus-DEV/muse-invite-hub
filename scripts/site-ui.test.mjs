@@ -203,23 +203,27 @@ test("country hint respects EU scope, manual selection and missing IP data", asy
     function element() {
       return {
         children: [], replaceChildren() { this.children = []; }, append(...items) { this.children.push(...items); },
-        setAttribute() {}, showModal() { this.open = true; }, close() { this.open = false; },
+        setAttribute() {}, showModal() { this.open = true; }, close() { this.open = false; this.onClose?.(); },
         querySelector(key) {
           if (!parts.has(key)) parts.set(key, element());
           return parts.get(key);
         },
-        addEventListener(event, handler) { this[event] = handler; }
+        addEventListener(event, handler) { this[event === "close" ? "onClose" : event] = handler; }
       };
     }
-    let trigger;
+    let trigger, hint;
+    const resize = new Set();
     const document = {
       readyState: "loading", addEventListener() {}, body: element(),
-      querySelector: key => key.startsWith(".hero-intro") ? { after(button) { trigger = button; } } : null,
+      querySelector: key => key.startsWith(".hero-intro") ? { matches: () => true, after(button, note) { trigger = button; hint = note; } } : null,
       querySelectorAll: () => ["US", "EU"].map(country => ({ dataset: { country } })),
       createElement: element
     };
     runInNewContext(source.replace("  function initialize() {", "  setupVisitorCountry(); function initialize() {"), {
-      document, matchMedia: () => ({matches:false}), window: { addEventListener() {}, removeEventListener() {} }, AbortSignal, location: { hostname: "muse.eplus.dev" },
+      document, matchMedia: () => ({matches:false}), window: {
+        addEventListener(type, handler) { if (type === "resize") resize.add(handler); },
+        removeEventListener(type, handler) { if (type === "resize") resize.delete(handler); }
+      }, AbortSignal, location: { hostname: "muse.eplus.dev" },
       Intl: { DisplayNames: Intl.DisplayNames, DateTimeFormat: () => ({ resolvedOptions: () => ({ timeZone: zone }) }) },
       fetch: async url => ({ ok: url === "/cdn-cgi/trace", text: async () => trace })
     });
@@ -230,12 +234,20 @@ test("country hint respects EU scope, manual selection and missing IP data", asy
       input.value = "no such country";
       input.input();
       assert.equal(list.hidden, true);
+      for (const [query, code] of [["turkiye","TR"],["cote d'ivoire","CI"],["Côte d’Ivoire","CI"],["VN","VN"]]) {
+        input.value = query;
+        input.input();
+        assert.deepEqual(list.children.filter(item => !item.hidden).map(item => item.value), [code], query);
+      }
       input.value = "france";
       input.input();
       assert.equal(list.hidden, false);
       const matches = list.children.filter(item => !item.hidden);
       assert.deepEqual(matches.map(item => item.value), [manual]);
+      assert.equal(resize.size, 1);
       list.click({ target: { closest: () => matches[0] } });
+      assert.equal(resize.size, 0);
+      assert.match(hint.textContent, /eligibility may vary/);
       assert.match(trigger.textContent, /France · EU rollout/);
     }
     await new Promise(resolve => setImmediate(resolve));

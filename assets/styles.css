@@ -928,3 +928,4 @@ body:has(.market-picker[open]) { overflow:hidden }
   .market-picker { inset:auto 0 0 !important; width:100%; max-width:none; margin:0; border-radius:22px 22px 0 0; padding:16px 20px calc(16px + env(safe-area-inset-bottom)) }
   .market-picker::backdrop { background:#10254b52 }
 }
+.market-eligibility:not(:empty) { display:inline-block; margin:0 0 10px; padding-inline:8px; color:var(--muted); font-size:13px }

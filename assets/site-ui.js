@@ -2,12 +2,13 @@
 (() => {
   "use strict";
 
+  const normalize = value => value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f'’]/g, "");
+
   function setupMarketSearch(panel) {
     const field = panel.querySelector(".market-search input");
     if (!field) return;
     const result = panel.querySelector(".market-results");
     const members = panel.querySelector("[data-members]")?.dataset.members || "";
-    const normalize = value => value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     const markets = Array.from(panel.querySelectorAll("li[data-country]"), row => {
       const code = row.dataset.country;
       const aliases = { EU: members, GB: "UK Britain", US: "USA America", AE: "UAE", KR: "Korea" };
@@ -315,6 +316,8 @@
     const codes = [...Object.keys(zones), "BV", "HM", "XK"];
     codes.sort((a, b) => names.of(a).localeCompare(names.of(b), "en"));
     const flag = code => String.fromCodePoint(...Array.from(code, c => 127397 + c.charCodeAt(0)));
+    const detailHint = document.createElement("small");
+    detailHint.className = "market-eligibility";
     let selected = "";
     let manual = false;
 
@@ -322,6 +325,8 @@
       selected = code;
       const regional = markets.has("EU") && eu.has(code);
       const listed = regional || markets.has(code);
+      detailHint.textContent = !code ? "" : listed
+        ? "Account eligibility may vary." : "An invite can’t bypass regional restrictions.";
       const name = code && names.of(code);
       const status = regional ? "EU rollout · 18+" : listed ? "Rollout announced" : "Not listed";
       trigger.textContent = code ? flag(code) + " " + name + " · " + status : "Check availability";
@@ -333,10 +338,10 @@
     }
 
     function filter() {
-      const query = search.value.trim().toLowerCase();
+      const query = normalize(search.value);
       let count = 0;
       for (const option of list.children) {
-        option.hidden = !option.textContent.toLowerCase().includes(query) && option.value.toLowerCase() !== query;
+        option.hidden = !normalize(option.textContent).includes(query) && option.value.toLowerCase() !== query;
         if (!option.hidden) count++;
       }
       list.scrollTop = 0;
@@ -396,6 +401,8 @@
       row.className = "hero-market";
       eyebrow.before(row);
       row.append(eyebrow, trigger);
+    } else if (intro.matches(".detail-page-intro")) {
+      intro.after(trigger, detailHint);
     } else {
       intro.after(trigger);
     }
