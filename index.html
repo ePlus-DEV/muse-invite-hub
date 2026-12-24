@@ -139,9 +139,11 @@
             </fieldset>
             <fieldset>
               <legend>Browse codes</legend>
-              <label><input type="radio" name="browse" value="more" checked> Load more</label>
-              <label><input type="radio" name="browse" value="pages"> Pagination</label>
-              <label><input type="radio" name="browse" value="auto"> Auto-load on scroll</label>
+              <div class="browse-options">
+                <label><input type="radio" name="browse" value="more" checked><i class="fa-solid fa-list-ul" aria-hidden="true"></i><span>Load more</span></label>
+                <label><input type="radio" name="browse" value="pages"><i class="fa-solid fa-book-open" aria-hidden="true"></i><span>Pagination</span></label>
+                <label><input type="radio" name="browse" value="auto"><i class="fa-solid fa-infinity" aria-hidden="true"></i><span>Auto-scroll</span></label>
+              </div>
               <label class="view-page-size" for="view-page-size">Codes at a time
                 <select id="view-page-size" name="pageSize">
                   <option value="12" selected>12</option>
