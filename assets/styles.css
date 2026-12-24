@@ -1280,7 +1280,6 @@ body:has(.hero.has-ticket) { background:#faf9f6 }
 :where(html[data-theme="dark"]) .source-filter[aria-pressed="true"],
 :where(html[data-theme="dark"]) .saved-filter[aria-pressed="true"],
 :where(html[data-theme="dark"]) .saved-filter[aria-pressed="true"] .saved-count,
-:where(html[data-theme="dark"]) .code-card-copied .card-copy,
 :where(html[data-theme="dark"]) .code-card-copied .card-copy:hover,
 :where(html[data-theme="dark"]) .code-card-copied .card-copy:focus-visible,
 :where(html[data-theme="dark"]) .detail-code-panel-copied #detail-copy:hover,
