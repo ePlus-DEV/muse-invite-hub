@@ -27,12 +27,11 @@ button{cursor:pointer}
 .nav-links a[aria-current="page"],.nav-links a:hover,.footer-links a:hover{color:var(--blue)}
 .nav-share{flex:none}
 .nav-links .nav-mobile-share{display:none}
-.nav-links .view-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;width:44px;min-height:44px;padding:0;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--ink);font-size:16px;cursor:pointer}
-.nav-links .view-button:hover{background:var(--blue-soft);border-color:var(--blue-line);color:var(--blue)}
-.nav-links .view-button span{display:none}
+.nav-shell>.view-button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;min-height:44px;padding:0;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--ink);font-size:16px;cursor:pointer}
+.nav-shell>.view-button:hover,.nav-shell>.view-button:focus-visible{background:var(--blue-soft);border-color:var(--blue-line);color:var(--blue)}
 @media(min-width:801px) and (max-width:1000px){
   .nav-shell:has(.view-button){gap:16px}
-  .nav-links:has(.view-button){gap:12px}
+  .nav-shell:has(.view-button) .nav-links{gap:12px}
 }
 .nav-toggle{display:none;flex:none;width:42px;height:42px;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--ink);font-size:17px}
 .nav-toggle:hover,.nav-toggle[aria-expanded="true"]{background:var(--blue-soft);color:var(--blue);border-color:var(--blue-line)}
@@ -183,8 +182,6 @@ button{cursor:pointer}
   .site-header.nav-enhanced .nav-toggle{display:inline-flex}
   .nav-links>a{display:flex;min-height:44px;padding:11px 12px;border-radius:9px;font-size:13px}
   .nav-links>a:hover,.nav-links>a[aria-current="page"]{background:var(--blue-soft)}
-  .nav-links .view-button{width:100%;justify-content:flex-start;padding:11px 12px;border:0;border-radius:9px;background:transparent;color:var(--muted);font-size:13px;font-weight:700;text-align:left}
-  .nav-links .view-button span{display:inline}
   .nav-share{margin-left:auto}
   .hero{grid-template-columns:1fr .7fr;gap:10px;padding-top:34px;padding-bottom:23px;min-height:0}
   .hero-art{transform:scale(.8);transform-origin:right center}
@@ -206,6 +203,8 @@ button{cursor:pointer}
   .nav-links .nav-mobile-share{display:flex;color:var(--blue);border-top:1px solid var(--line);border-radius:0}
   .nav-share{display:none}
   .nav-toggle{margin-left:auto}
+  .nav-shell>.view-button{margin-left:auto}
+  .nav-shell>.view-button:not([hidden])+.nav-toggle{margin-left:0;width:44px;height:44px}
   .hero{display:block;padding-top:27px;padding-bottom:24px}
   .hero-art{display:none}
   .eyebrow{font-size:10px;margin-bottom:13px}
@@ -246,6 +245,7 @@ button{cursor:pointer}
   .back-to-top{right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));min-height:44px}
 }
 @media(max-width:390px){.card-copy,.card-open-invite{font-size:11.5px}}
+@media(max-width:360px){.nav-shell:has(>.view-button:not([hidden])){gap:6px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* Invite detail pages — shares the home site's light design language. */
