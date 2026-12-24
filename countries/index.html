@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f6f9">
-  <script>(()=>{let theme;try{theme=localStorage.getItem("muse.theme.v1")}catch{}if(theme==="system")theme=window.matchMedia?.("(prefers-color-scheme: dark)").matches?"dark":"light";else if(theme!=="dark")theme="light";document.documentElement.setAttribute("data-theme",theme);document.querySelector('meta[name="theme-color"]')?.setAttribute("content",theme==="dark"?"#101827":"#f4f6f9")})()</script>
+  <script>(()=>{let theme;try{theme=localStorage.getItem("muse.theme.v1")}catch{}if(theme==="system")theme=window.matchMedia?.("(prefers-color-scheme: dark)").matches?"dark":"light";else if(theme!=="dark")theme="light";document.documentElement.setAttribute("data-theme",theme);let accent;try{accent=localStorage.getItem("muse.accent.v1")}catch{}document.documentElement.setAttribute("data-accent",["blue","violet","teal","rose","orange","indigo"].includes(accent)?accent:"blue");document.querySelector('meta[name="theme-color"]')?.setAttribute("content",theme==="dark"?"#101827":"#f4f6f9")})()</script>
   <meta name="description" content="Explore twenty-four individually documented markets and the European Union (27 member states), updated 18 December 2026. Country coverage is not an account eligibility check.">
   <meta name="robots" content="index,follow">
   <link rel="canonical" href="https://muse.eplus.dev/countries/">
