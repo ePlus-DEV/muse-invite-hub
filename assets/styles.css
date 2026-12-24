@@ -1418,3 +1418,33 @@ html[data-accent] .ticket-face .ticket-code:focus-visible{outline-color:#fff}
 .ticket-code-glyph{display:block;text-align:center}
 .ticket-code.is-scrambling{pointer-events:none;user-select:none;-webkit-user-select:none}
 .ticket-copy:disabled,.ticket-next[aria-disabled="true"]{cursor:wait}
+
+/* Mobile: one compact sourced list rather than 25 separate stacked cards. */
+.market-map-label-short{display:none}
+.market-list-toggle{display:none}
+@media(max-width:620px){
+  .availability-disclosure>summary{min-height:58px;gap:7px;padding:8px 10px}
+  .availability-symbol{width:32px;height:32px}
+  .availability-content{padding:0 10px 10px}
+  .market-tools{gap:6px;margin:10px 0 6px}
+  .market-search:not([hidden]){flex:1 1 0;max-width:none;gap:7px;padding-inline:9px}
+  .market-search input{height:44px}
+  .market-results{order:2;flex-basis:100%}
+  .availability-map-link{width:auto;flex:0 0 auto;margin:0}
+  .availability-map-link .button{width:auto;min-height:44px;padding:0 10px;gap:6px;white-space:nowrap}
+  .market-map-label-full,.market-map-arrow{display:none}
+  .market-map-label-short{display:inline}
+  .availability-intro{margin:8px 0 10px;font-size:11.5px;line-height:1.5}
+  .availability-market-list,.detail-market-section .availability-market-list{grid-template-columns:minmax(0,1fr);gap:0;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+  .availability-market-list li{min-height:48px;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;gap:0 6px;padding:3px 8px;border:0;border-radius:0;background:transparent}
+  .availability-market-list li+li{border-top:1px solid var(--line)}
+  .availability-market-list li:first-child{border-radius:11px 11px 0 0}
+  .availability-market-list li:last-child{border-radius:0 0 11px 11px}
+  .availability-market-list .availability-market,.detail-market-section .availability-market-list .availability-market{grid-column:1;grid-row:1;gap:6px;min-width:0;align-self:end;font-size:13px;line-height:1.3;overflow-wrap:anywhere}
+  .availability-market-list .availability-flag{width:22px;height:16px;flex:none}
+  .availability-market-list .availability-date{grid-column:1;grid-row:2;align-self:start;padding-left:28px;font-size:10.5px;line-height:1.3;overflow-wrap:anywhere}
+  .availability-market-list a,.detail-market-section .availability-market-list a{grid-column:2;grid-row:1/3;min-width:44px;min-height:44px;max-width:100px;padding:0 4px;gap:4px;font-size:10.5px;white-space:normal;text-align:right}
+  .availability-market-list a:focus-visible{outline-offset:-2px}
+  .market-list-toggle:not([hidden]){display:block;width:100%;min-height:44px;margin-top:6px;padding:6px;border:1px solid var(--blue-line);border-radius:10px;background:var(--blue-soft);color:var(--blue);font-size:13px;font-weight:700}
+  .availability-content>.availability-note{margin-top:9px;padding:8px;font-size:11px;line-height:1.5}
+}
