@@ -5,7 +5,7 @@ import { validateCatalog } from "./validate.mjs";
 import { displayQuota } from "./invite-quota-policy.mjs";
 import { parsePublicSource } from "./source-platform.mjs";
 import { renderPageSkeleton } from "./page-skeleton.mjs";
-import { renderSiteHeader } from "./site-navigation.mjs";
+import { renderSiteHeader, renderAppearanceDialog } from "./site-navigation.mjs";
 import { renderContributionDialog } from "./contribution-dialog.mjs";
 
 export const SITE_ORIGIN = "https://muse.eplus.dev";
@@ -209,6 +209,7 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     '  <a class="skip-link" href="#detail-title">Skip to invite details</a>\n' +
     renderPageSkeleton("detail") + '\n' +
     renderSiteHeader({ prefix: "../../", current: "detail" }) + "\n" +
+    renderAppearanceDialog() + "\n" +
     '  <main class="container detail-page">' +
     '    <nav class="detail-breadcrumb" aria-label="Breadcrumb"><a href="../../">Home</a><span aria-hidden="true">/</span>' +
     '      <a href="../../#codes">Invite codes</a><span aria-hidden="true">/</span><span aria-current="page">' + escapeHtml(item.code) + '</span></nav>' +
