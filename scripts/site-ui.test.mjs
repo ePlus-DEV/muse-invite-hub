@@ -324,7 +324,7 @@ test("theme controls are independent of directory browsing and cover shared dark
   for (const theme of ["light","dark","system"]) assert.match(home,new RegExp('name="theme" value="'+theme+'"'));
   assert.match(home,/name="theme" value="light" checked/);
   assert.doesNotMatch(home,/name="theme" value="(?:dark|system)" checked/);
-  assert.match(read("assets/app.js"),/if \(event\.target\.name === "theme"\) return;/);
+  assert.match(read("assets/app.js"),/if \(event\.target\.name === "theme" \|\| event\.target\.name === "accent"\) return;/);
   assert.match(css,/:root\[data-theme="dark"\]\{\s*color-scheme:dark/);
   assert.match(css,/\[data-theme="dark"\]\) \.view-dialog/);
   assert.match(css,/\[data-theme="dark"\]\) #codes\.ticket-layout/);
@@ -352,4 +352,56 @@ test("dark contribution dialog separates cards, readable descriptions and access
   assert.match(css,/\[data-theme="dark"\]\) \.contribute-option-telegram\{background:var\(--contribute-highlight\)/);
   assert.match(css,/\[data-theme="dark"\]\) \.contribute-option>span>span\{color:var\(--text\);font-size:12px/);
   assert.match(css,/\[data-theme="dark"\]\) \.contribute-dialog-close:focus-visible\{outline:2px solid var\(--blue\)/);
+});
+
+test("accent preferences are applied before CSS and independently of light/dark", () => {
+  const htmls=[home,read("countries/index.html"),renderDetailPage(sample)];
+  for (const html of htmls) {
+    const script=html.match(/<script>([^<]*muse\.accent\.v1[^<]*)<\/script>/)?.[1];
+    assert.ok(script);
+    for (const [stored,expected] of [["teal","teal"],["rose","rose"],["invalid","blue"],[null,"blue"]]) {
+      const attrs={};
+      runInNewContext(script,{localStorage:{getItem:k=>k==="muse.accent.v1"?stored:"dark"},
+        window:{matchMedia:()=>({matches:false})},document:{documentElement:{setAttribute:(k,v)=>attrs[k]=v},querySelector:()=>null}});
+      assert.equal(attrs["data-accent"],expected);
+      assert.equal(attrs["data-theme"],"dark");
+    }
+  }
+});
+
+test("accent choices persist, synchronize and safely reset", () => {
+  function browser(initial={},blocked=false) {
+    const preferences={...initial},attrs={},events={};
+    const choices=["blue","violet","teal","rose","orange","indigo"].map(value=>({value,checked:false,addEventListener(type,fn){this.change=fn;}}));
+    const storage={getItem(k){if(blocked)throw Error("blocked");return preferences[k];},setItem(k,v){if(blocked)throw Error("blocked");preferences[k]=v;}};
+    runInNewContext(source,{document:{readyState:"complete",documentElement:{setAttribute:(k,v)=>attrs[k]=v},
+      getElementById:()=>null,querySelector:()=>null,querySelectorAll:s=>s==='input[name="accent"]'?choices:[]},
+      window:{localStorage:storage,matchMedia:()=>({matches:false}),addEventListener:(t,fn)=>events[t]=fn}});
+    return {attrs,choices,preferences,select(value){const c=choices.find(c=>c.value===value);c.checked=true;c.change();},
+      sync(key,value){if(key===null){for(const k of Object.keys(preferences))delete preferences[k];}else preferences[key]=value;events.storage({key,newValue:value});}};
+  }
+  const key="muse.accent.v1",b=browser({"muse.theme.v1":"dark"});
+  assert.equal(b.attrs["data-accent"],"blue");
+  b.select("teal");assert.equal(b.preferences[key],"teal");assert.equal(b.attrs["data-accent"],"teal");assert.equal(b.attrs["data-theme"],"dark");
+  assert.equal(browser(b.preferences).attrs["data-accent"],"teal");
+  b.sync(key,"rose");assert.equal(b.choices.find(c=>c.checked).value,"rose");
+  b.sync("muse.theme.v1","light");assert.equal(b.attrs["data-accent"],"rose");
+  b.sync(key,"bad");assert.equal(b.attrs["data-accent"],"blue");
+  b.select("indigo");b.sync(null,null);assert.equal(b.attrs["data-accent"],"blue");
+  const blocked=browser({},true);blocked.select("orange");assert.equal(blocked.attrs["data-accent"],"orange");
+});
+
+test("alternate accent palettes maintain WCAG contrast for text and primary actions", () => {
+  const lum=hex=>hex.slice(1).match(/../g).map(c=>parseInt(c,16)/255).map(c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4).reduce((a,c,i)=>a+c*[.2126,.7152,.0722][i],0);
+  const contrast=(a,b)=>(Math.max(lum(a),lum(b))+.05)/(Math.min(lum(a),lum(b))+.05);
+  for(const color of ["violet","teal","rose","orange","indigo"]) {
+    assert.match(home,new RegExp('name="accent" value="'+color+'"'));
+    for(const dark of [false,true]) {
+      const marker=':root'+(dark?'[data-theme="dark"]':'')+'[data-accent="'+color+'"]{';
+      const body=css.split(marker)[1]?.split("}")[0];
+      assert.ok(body,marker);
+      const p=Object.fromEntries([...body.matchAll(/(--[\w-]+):(#(?:[0-9a-f]{6}));/g)].map(m=>[m[1],m[2]]));
+      for(const [fg,bg] of [[p["--blue"],dark?"#1d2531":"#ffffff"],[p["--blue"],p["--blue-soft"]],[p["--blue-hover"],p["--blue-soft"]],["#ffffff",dark?p["--primary-fill"]:p["--blue"]],["#ffffff",dark?p["--primary-hover"]:p["--blue-hover"]]]) assert.ok(contrast(fg,bg)>=4.5,color+" "+dark+" "+fg+" on "+bg);
+    }
+  }
 });
