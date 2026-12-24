@@ -1390,3 +1390,9 @@ html[data-accent]:not([data-accent="blue"]) .classic-thumb::before{background:li
 html[data-accent]:not([data-accent="blue"],[data-theme="dark"]) body:not(:has(.hero.has-ticket)){background:radial-gradient(ellipse 42% 28% at 93% 3%,var(--blue-soft) 0,transparent 100%),radial-gradient(ellipse 45% 28% at 4% 2%,var(--blue-soft) 0,transparent 100%),var(--bg)}
 html[data-accent]:not([data-accent="blue"],[data-theme="dark"]) :is(.code-card-featured:not(.ticket-layout *),.skel-card:first-child,.detail-code-panel,.detail-hero-unified,.skel-detail-code){background:linear-gradient(135deg,var(--blue-soft),var(--surface) 85%)}
 html[data-accent]:not([data-accent="blue"],[data-theme="dark"]) :is(.contribute-option-telegram,.contribute-dialog-qr,.detail-hero-unified .detail-note){background:var(--blue-soft)}
+
+/* Batch size is a compact native select, with the shared neutral/contrast-safe palette. */
+.view-dialog .view-page-size{justify-content:space-between;margin-top:8px;gap:12px;font-weight:700}
+.view-page-size select{min-height:44px;min-width:86px;max-width:50%;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
+.view-page-size select:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.view-dialog .view-actions{justify-content:flex-end}
