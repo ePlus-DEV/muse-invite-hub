@@ -35,10 +35,12 @@ test("home, country map and generated details share canonical, identical navigat
   assert.deepEqual(visibleLabels(primary[0]), ["Home", "Country map", "About", "GitHub", "Share code"]);
   for (const menu of primary.slice(1)) assert.deepEqual(visibleLabels(menu), visibleLabels(primary[0]));
   // Appearance controls the homepage directory only; never expose an inert dialog trigger elsewhere.
-  assert.match(primary[0], /id="view-button" type="button" aria-label="Appearance" title="Appearance" aria-haspopup="dialog" aria-controls="view-dialog" data-nav-dialog-trigger hidden/);
+  const homeHeader=variants[0].html.match(/<header class="site-header">[\s\S]*?<\/header>/)?.[0];
+  assert.match(homeHeader, /<\/nav>[\s\S]*?id="view-button" type="button" aria-label="Appearance" title="Appearance" aria-haspopup="dialog" aria-controls="view-dialog" data-nav-dialog-trigger hidden><i class="fa-solid fa-sliders" aria-hidden="true"><\/i><\/button>\s*<button class="nav-toggle"/);
   assert.equal((variants[0].html.match(/id="view-button"/g)||[]).length,1);
   assert.match(variants[0].html, /<dialog class="view-dialog" id="view-dialog"/);
-  for (const menu of primary.slice(1)) assert.doesNotMatch(menu, /id="view-button"/);
+  for (const menu of primary) assert.doesNotMatch(menu, /id="view-button"/);
+  for (const {html} of variants.slice(1)) assert.doesNotMatch(html, /id="view-button"/);
 });
 
 test("mobile dropdown is progressive, keyboard accessible and closes on navigation/outside/resize", () => {
@@ -47,11 +49,11 @@ test("mobile dropdown is progressive, keyboard accessible and closes on navigati
   assert.match(css, /\.site-header\.nav-enhanced \.nav-links:not\(\.is-open\)\{display:none\}/);
   assert.match(css, /\.site-header\.nav-enhanced \.nav-toggle\{display:inline-flex\}/);
   assert.match(css, /\.nav-links \.nav-mobile-share\{display:flex/);
-  assert.match(css, /\.nav-links \.view-button\{[^}]*width:44px;min-height:44px/);
-  assert.match(css, /\.nav-links \.view-button span\{display:none\}/);
-  assert.match(css, /\.nav-links \.view-button\{width:100%;justify-content:flex-start/);
-  assert.match(css, /\.nav-links \.view-button span\{display:inline\}/);
-  assert.match(read("assets/app.js"), /if \(!viewButton\.getClientRects\(\)\.length\) document\.querySelector\("\.nav-toggle"\)\?\.focus/);
+  assert.match(css, /\.nav-shell>\.view-button\{[^}]*width:44px;height:44px;min-height:44px/);
+  assert.match(css, /\.nav-shell>\.view-button\{margin-left:auto\}/);
+  assert.match(css, /\.nav-shell>\.view-button:not\(\[hidden\]\)\+\.nav-toggle\{margin-left:0;width:44px;height:44px\}/);
+  assert.doesNotMatch(css, /\.nav-links \.view-button/);
+  assert.match(read("assets/app.js"), /viewButton\.focus\(\{ preventScroll: true \}\)/);
   let focused = 0;
   const bind = () => {
     const members = new Set();
@@ -69,6 +71,7 @@ test("mobile dropdown is progressive, keyboard accessible and closes on navigati
     addEventListener: (name, fn) => { callbacks["toggle:"+name] = fn; },
     focus: () => {focused++;}
   };
+  const appearance = { addEventListener: (name, fn) => { callbacks["appearance:"+name] = fn; } };
   const nav = {
     classList: navClass,
     addEventListener: (name, fn) => { callbacks["nav:"+name] = fn; }
@@ -76,7 +79,7 @@ test("mobile dropdown is progressive, keyboard accessible and closes on navigati
   const header = {
     classList: headerClass,
     contains: element => element === toggle || element === nav,
-    querySelector: selector => selector === ".nav-links" ? nav : selector === ".nav-toggle" ? toggle : null
+    querySelector: selector => selector === ".nav-links" ? nav : selector === ".nav-toggle" ? toggle : selector === "[data-nav-dialog-trigger]" ? appearance : null
   };
   const document = {
     readyState: "complete",
@@ -103,7 +106,7 @@ test("mobile dropdown is progressive, keyboard accessible and closes on navigati
   callbacks["nav:click"]({target:{closest: name => name === "a" ? {} : null}});
   assert.ok(!navClass.contains("is-open"));
   open();
-  callbacks["nav:click"]({target:{closest: name => name === "[data-nav-dialog-trigger]" ? {} : null}});
+  callbacks["appearance:click"]();
   assert.ok(!navClass.contains("is-open"));
   assert.equal(toggleAttributes.get("aria-expanded"), "false");
   assert.equal(focused, 0, "Opening a dialog must not move focus back to the menu toggle");
