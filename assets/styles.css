@@ -1157,21 +1157,29 @@ body:has(.hero.has-ticket) { background:var(--bg) }
 .directory-heading > div { min-width:0 }
 .directory-heading .results-count { margin-left:auto }
 .view-dialog {
+  --view-gutter:clamp(16px,4vw,26px);
   width:min(450px,94vw);
+  max-height:90vh;
   max-height:90dvh;
-  padding:clamp(16px,4vw,26px);
+  padding:0;
+  overflow:hidden;
   border:0;
   border-radius:20px;
   margin:auto;
   color:var(--ink);
-  background:white;
+  background:var(--surface);
   box-shadow:0 20px 65px #10182838;
 }
+/* Only the preferences scroll. The header and Done action stay in view. */
+.view-dialog>form{display:flex;flex-direction:column;min-height:0;max-height:inherit;margin:0;overflow:hidden}
+.view-dialog>form>.view-heading{flex:none;padding:12px var(--view-gutter);background:var(--surface)}
+.view-dialog>form>.view-heading:first-child{border-bottom:1px solid var(--line)}
+.view-dialog .view-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;padding:0 var(--view-gutter);scroll-padding-block:12px}
 .view-dialog::backdrop { background:#10182866; backdrop-filter:blur(4px) }
 .view-heading { display:flex; align-items:center; justify-content:space-between; gap:10px }
 .view-heading h2 { font-size:23px; margin:0 }
 .view-heading small { color:var(--muted) }
-.view-heading button[aria-label] { border:0; background:transparent; color:var(--muted); font-size:26px; width:44px; height:44px; cursor:pointer }
+.view-heading button[aria-label] { border:0; border-radius:10px; flex:none; background:transparent; color:var(--muted); font-size:26px; width:44px; height:44px; cursor:pointer }
 .view-dialog fieldset { border:0; margin:14px 0; padding:0; min-width:0 }
 .view-dialog legend { font-weight:800; margin-bottom:6px }
 .view-dialog label { display:flex; align-items:center; gap:8px; min-height:44px; cursor:pointer; font-size:15px }
@@ -1382,7 +1390,8 @@ html[data-accent] .ticket-face .ticket-code:focus-visible{outline-color:#fff}
 .view-dialog .view-page-size{justify-content:space-between;margin-top:8px;gap:12px;font-weight:700}
 .view-page-size select{min-height:44px;min-width:86px;max-width:50%;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;cursor:pointer}
 .view-page-size select:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.view-dialog .view-actions{justify-content:flex-end}
+.view-dialog .view-actions{justify-content:flex-end;border-top:1px solid var(--line)}
+@media(max-width:640px){.view-dialog .view-actions .button{width:100%;min-height:44px}}
 
 /* Random changes only the code text in the existing ticket. No motion or tap flash. */
 .ticket-next{-webkit-tap-highlight-color:transparent}
