@@ -599,10 +599,30 @@
   let pool = [];
   let current = -1;
   let ticketCopy;
+  let ticketTransitionTimer = null;
+  let ticketTransitioning = false;
+  // One tab's draw history survives reloads, but never changes invite status.
+  const ticketHistoryKey = "muse.ticket.seen.v1";
+  const seenTickets = new Set();
+  try {
+    const stored = JSON.parse(window.sessionStorage.getItem(ticketHistoryKey));
+    if (Array.isArray(stored)) {
+      for (const code of stored) if (typeof code === "string" && /^[A-Z0-9]{6}$/.test(code)) seenTickets.add(code);
+    }
+  } catch { /* Session storage is optional. */ }
+
+  function rememberTicket(code) {
+    if (seenTickets.has(code)) return;
+    seenTickets.add(code);
+    try {
+      window.sessionStorage.setItem(ticketHistoryKey, JSON.stringify([...seenTickets]));
+    } catch { /* The in-memory draw history remains usable. */ }
+  }
 
   function showTicket(index) {
     const item = pool[index];
     current = index;
+    rememberTicket(item.code);
     const quota = reportedRemaining(item);
     const source = sourceInfo(item);
     serial.textContent = item.code;
@@ -628,15 +648,55 @@
     shuffle.hidden = pool.length < 2;
   }
 
+  function finishTicketTransition() {
+    if (ticketTransitionTimer !== null) window.clearTimeout(ticketTransitionTimer);
+    ticketTransitionTimer = null;
+    ticketTransitioning = false;
+    ticket.classList.remove("is-tearing", "is-revealing");
+    shuffle.removeAttribute("aria-disabled");
+    if (ticketCopy) ticketCopy.disabled = false;
+  }
+
   shuffle.addEventListener("click", () => {
-    if (pool.length < 2) return;
-    const offset = 1 + Math.floor(Math.random() * (pool.length - 1));
-    showTicket((current + offset) % pool.length);
+    if (pool.length < 2 || ticketTransitioning) return;
+    const currentCode = pool[current]?.code;
+    const alternatives = pool.map((item, index) => ({ item, index })).filter(({item}) => item.code !== currentCode);
+    const unseen = alternatives.filter(({item}) => !seenTickets.has(item.code));
+    // Only start another cycle when every eligible alternative was already shown.
+    const restart = unseen.length === 0;
+    const candidates = restart ? alternatives : unseen;
+    if (!candidates.length) return;
+    const next = candidates[Math.floor(Math.random() * candidates.length)].index;
+    const reveal = () => {
+      if (restart) {
+        for (const item of pool) seenTickets.delete(item.code);
+        if (currentCode) seenTickets.add(currentCode);
+      }
+      showTicket(next);
+    };
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+      reveal();
+      return;
+    }
+    ticketTransitioning = true;
+    shuffle.setAttribute("aria-disabled", "true");
+    if (ticketCopy) ticketCopy.disabled = true;
+    ticket.classList.add("is-tearing");
+    // Keep the native shuffle button mounted/focused throughout the tear.
+    ticketTransitionTimer = window.setTimeout(() => {
+      ticket.classList.remove("is-tearing");
+      reveal();
+      if (ticketCopy) ticketCopy.disabled = true;
+      ticket.classList.add("is-revealing");
+      ticketTransitionTimer = window.setTimeout(finishTicketTransition, 160);
+    }, 240);
   });
 
   function updateTicket(visible, reset) {
     if (!hero) return;
     const previous = pool[current];
+    // A search, filter or layout change invalidates an in-flight draw.
+    finishTicketTransition();
     pool = visible.filter(item => !features.isReportedExhausted(item) && reportedRemaining(item)?.remaining !== 0);
     ticket.hidden = !pool.length;
     hero.classList.toggle("has-ticket", !ticket.hidden);
@@ -644,8 +704,9 @@
       current = -1;
       return;
     }
-    const retained = reset ? -1 : pool.indexOf(previous);
-    showTicket(Math.max(0, retained));
+    const retained = previous ? pool.findIndex(item => item.code === previous.code) : -1;
+    const unseen = pool.findIndex(item => !seenTickets.has(item.code));
+    showTicket(!reset && retained >= 0 ? retained : unseen >= 0 ? unseen : Math.max(0, retained));
   }
 
   function render(resetLimit = false) {
