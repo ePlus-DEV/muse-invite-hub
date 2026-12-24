@@ -420,3 +420,68 @@ test("Ticket artwork, compact directory and preview use the same selected accent
   assert.match(css,/\.ticket-stub \.ticket-next\s*\{ border:2px solid var\(--blue\)/);
   assert.match(css,/\.ticket-barcode::after\s*\{[^}]*currentColor/s);
 });
+
+test("Appearance offers bounded batch sizes without changing default or SEO", () => {
+  const select = home.match(/<select id="view-page-size" name="pageSize">([\s\S]*?)<\/select>/)?.[1];
+  assert.ok(select);
+  assert.deepEqual([...select.matchAll(/<option value="(\d+)"/g)].map(m=>Number(m[1])),[12,24,48,96]);
+  assert.match(select,/<option value="12" selected>/);
+  assert.match(home,/<label class="view-page-size" for="view-page-size">Codes at a time/);
+  assert.match(css,/\.view-page-size select\{[^}]*min-height:44px[^}]*background:var\(--surface\);color:var\(--ink\)/);
+});
+
+test("configured batch size drives initial render, manual/automatic loading, pagination and filter resets", () => {
+  const app=read("assets/app.js");
+  // Execute the real directory functions with a small DOM/storage fixture.
+  const section=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end,app.indexOf(start)));
+  function browser(stored, blocked=false) {
+    const data=Array.from({length:103},(_,i)=>({code:"CD"+String(i).padStart(4,"0"),status:"unverified"}));
+    const events={},form={elements:{layout:{value:"classic"},browse:{value:"more"},pageSize:{value:"12"}},addEventListener:(t,fn)=>events[t]=fn};
+    const grid={children:[],replaceChildren(...items){this.children=items;},append(...items){this.children.push(...items);}};
+    const more={hidden:true},pager={hidden:true},resultCount={},moreButton={firstChild:{}},pageSelect={replaceChildren(...items){this.options=items;}},previousPage={},nextPage={},announcer={},searchInput={value:""},empty={};
+    const observed=[];
+    let saved=stored;
+    const localStorage={getItem(){if(blocked)throw Error("blocked");return saved;},setItem(k,v){if(blocked)throw Error("blocked");saved=v;}};
+    const context={codes:data,layout:"classic",browse:"more",pageIndex:0,matches:[],observer:undefined,viewKey:"muse.directory.view.v1",
+      preferences:{showModal(){},querySelector:()=>form,addEventListener(){}},viewButton:{addEventListener(){}},hero:null,localStorage,
+      applyLayout(){},grid,more,pager,resultCount,moreButton,pageSelect,previousPage,nextPage,announcer,searchInput,empty,
+      availabilityFilter:"not-exhausted",sourceFilter:"all",sortValue:"newest",features:{matchesAvailability:()=>true,compareCodes:(a,b)=>a.code.localeCompare(b.code)},
+      sourceInfo:()=>({handle:""}),updateTicket(){},createCard:item=>({code:item.code,focus(){},scrollIntoView(){}}),
+      document:{getElementById:()=>({})},el:()=>({}),loadFailed:false,
+      IntersectionObserver:class{constructor(cb){this.cb=cb;observed.push(this);}observe(){}disconnect(){this.disconnected=true;}}
+    };
+    const init = section("  const DEFAULT_PAGE_SIZE = 12;", "  let codes =");
+    const render = section("  function render(resetLimit", "  async function initialize()");
+    const controls = section("  function setupPreferences()", "  previousPage?.addEventListener");
+    runInNewContext(init+render+controls+"\nsetupPreferences(); render(); globalThis.api={render,appendCodes,goToPage};",context);
+    return {grid,more,pager,resultCount,moreButton,pageSelect,nextPage,previousPage,searchInput,observed,
+      saved:()=>saved,api:context.api,
+      change(name,value){form.elements[name].value=value;events.change({target:{name}});}};
+  }
+  const b=browser(JSON.stringify({layout:"classic",browse:"more",pageSize:24}));
+  assert.equal(b.grid.children.length,24);
+  assert.match(b.moreButton.firstChild.textContent,/Load 24 more/);
+  b.api.appendCodes(true);assert.equal(b.grid.children.length,48);
+  b.change("pageSize","48");assert.equal(b.grid.children.length,48);
+  assert.equal(JSON.parse(b.saved()).pageSize,48);
+  b.api.appendCodes(false);assert.equal(b.grid.children.length,96);
+  assert.match(b.moreButton.firstChild.textContent,/Load 7 more/);
+  b.api.appendCodes(false);assert.equal(b.grid.children.length,103);assert.equal(b.more.hidden,true);
+  assert.equal(new Set(b.grid.children.map(c=>c.code)).size,103);
+  b.change("browse","pages");assert.equal(b.grid.children.length,48);assert.equal(b.pager.hidden,false);
+  b.api.goToPage(2);assert.equal(b.grid.children.length,7);assert.equal(b.nextPage.disabled,true);
+  assert.equal(b.resultCount.textContent,"Showing 97–103 of 103 codes");
+  b.change("pageSize","24");assert.equal(b.pageSelect.value,"0");assert.equal(b.grid.children.length,24);
+  b.api.goToPage(4);assert.equal(b.grid.children.length,7);
+  b.searchInput.value="CD000";b.api.render(true);assert.equal(b.grid.children.length,10);assert.equal(b.pager.hidden,true);
+  b.searchInput.value="";b.api.render(true);
+  b.change("browse","auto");assert.equal(b.grid.children.length,24);
+  const observer=b.observed.at(-1);observer.cb([{isIntersecting:true}],observer);assert.equal(b.grid.children.length,48);
+  b.change("pageSize","96");assert.equal(b.grid.children.length,96);
+  observer.cb([{isIntersecting:true}],observer);assert.equal(b.grid.children.length,96,"stale observer cannot append");
+  const last=b.observed.at(-1);last.cb([{isIntersecting:true}],last);assert.equal(b.grid.children.length,103);
+  assert.equal(browser(b.saved()).grid.children.length,96);
+  for(const invalid of [0,10000,-1,"999","24.0",{},null]) assert.equal(browser(JSON.stringify({pageSize:invalid})).grid.children.length,12);
+  assert.equal(browser("{broken").grid.children.length,12);
+  const blocked=browser(null,true);blocked.change("pageSize","48");assert.equal(blocked.grid.children.length,48);
+});
