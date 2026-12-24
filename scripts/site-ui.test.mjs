@@ -507,6 +507,7 @@ test("ticket draws scramble only decorative glyphs, avoid repeats and preserve c
   function browser({stored=null,reduced=true,blocked=false}={}) {
     const timers=new Map();let nextTimer=0,history=stored;
     const pending=[];
+    const announcer={textContent:""};
     const nodes=[];
     const el=(tag,className,textContent="")=>{
       const classes=new Set(className.split(" ")),attrs=new Map(),listeners=new Map();
@@ -520,23 +521,25 @@ test("ticket draws scramble only decorative glyphs, avoid repeats and preserve c
       nodes.push(node);return node;
     };
     const hero=el("div","hero");
-    const context={document:{querySelector:()=>hero,createTextNode:text=>({textContent:text})},el,icon:c=>el("i",c),
+    const context={document:{querySelector:()=>hero,createTextNode:text=>({textContent:text})},el,icon:c=>el("i",c),announcer,
       features:{isReportedExhausted:item=>item.exhausted},reportedRemaining:item=>item.remaining===undefined?null:{remaining:item.remaining},
       sourceInfo:()=>({}),copyCode:(code,button,isCurrent)=>new Promise(resolve=>pending.push({code,finish(){if(isCurrent())button.replaceChildren({textContent:"Copied!"});resolve();}})),Math:Object.assign(Object.create(Math),{random:()=>0}),
       window:{sessionStorage:{getItem(){if(blocked)throw Error("blocked");return history;},setItem(k,v){if(blocked)throw Error("blocked");history=v;}},
         matchMedia:()=>({matches:reduced}),setTimeout(fn){const id=++nextTimer;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id)}};
     runInNewContext(block+"\nglobalThis.api={updateTicket,shuffle,ticket,serial,serialGlyphs,face,stub,ticketCopy};",context);
     const api=context.api;
-    return {api,timers,pending,history:()=>history,current:()=>api.serialGlyphs.map(g=>g.textContent).join(""),draw:()=>api.shuffle.listeners.get("click")(),copy:()=>api.ticketCopy.listeners.get("click")(),
+    return {api,timers,pending,announcer,history:()=>history,current:()=>api.serialGlyphs.map(g=>g.textContent).join(""),draw:()=>api.shuffle.listeners.get("click")(),copy:()=>api.ticketCopy.listeners.get("click")(),
       update:(items,reset=false)=>api.updateTicket(items,reset),tick(){const [id,fn]=timers.entries().next().value;timers.delete(id);fn();}};
   }
   const items=["AAA001","AAA002","AAA003","AAA004"].map(code=>({code}));
   const excluded=[{code:"BAD001",exhausted:true},{code:"BAD002",remaining:0}];
   const b=browser();
   b.update([...items,...excluded]);
+  assert.equal(b.announcer.textContent,"","initial render does not announce a random draw");
   const drawn=[b.current()];
   for(let i=1;i<items.length;i++){b.draw();drawn.push(b.current());}
   assert.equal(new Set(drawn).size,4);assert.deepEqual(drawn,items.map(i=>i.code));
+  assert.equal(b.announcer.textContent,"New invite code: A A A 0 0 4","reduced motion announces settled code despite unchanged caption");
   b.draw();assert.notEqual(b.current(),drawn.at(-1));assert.equal(b.current(),"AAA001");
   b.draw();assert.notEqual(b.current(),"AAA001");assert.notEqual(b.current(),"AAA004");
   const first=browser();first.update(items);first.draw();
@@ -575,7 +578,9 @@ test("ticket draws scramble only decorative glyphs, avoid repeats and preserve c
   const originalGlyphs=[...animated.api.serialGlyphs];
   assert.equal(animated.api.serial.attrs.get("href"),"./codes/AAA001/");
   assert.equal(animated.api.serial.attrs.get("aria-label"),"Invite code AAA001");
+  assert.equal(animated.api.face.attrs.has("aria-live"),false,"avoid a competing live region");
   animated.draw();
+  assert.equal(animated.announcer.textContent,"","no announcement while drawing");
   assert.notEqual(animated.current(),"AAA002","the visual starts scrambled");
   assert.equal(animated.api.serial.attrs.has("href"),false);
   assert.equal(animated.api.serial.attrs.get("aria-label"),"Selecting another code");
@@ -589,8 +594,10 @@ test("ticket draws scramble only decorative glyphs, avoid repeats and preserve c
   for(let i=0;i<5;i++)animated.tick();
   assert.equal(animated.current().slice(0,3),"AAA","first three glyphs lock from left to right");
   assert.notEqual(animated.current(),"AAA002");
+  assert.equal(animated.announcer.textContent,"","partial glyphs are never announced");
   for(let i=0;i<5;i++)animated.tick();
   assert.equal(animated.current(),"AAA002");
+  assert.equal(animated.announcer.textContent,"New invite code: A A A 0 0 2","settled code is announced even if caption did not change");
   assert.equal(animated.api.serial.attrs.get("href"),"./codes/AAA002/");
   assert.equal(animated.api.serial.attrs.get("aria-label"),"Invite code AAA002");
   assert.equal(animated.api.face.attrs.has("aria-busy"),false);
@@ -600,6 +607,7 @@ test("ticket draws scramble only decorative glyphs, avoid repeats and preserve c
   assert.deepEqual([...animated.api.serialGlyphs],originalGlyphs,"glyph nodes never remount");
   animated.draw();animated.update([items[3]],true);
   assert.equal(animated.current(),"AAA004");
+  assert.equal(animated.announcer.textContent,"New invite code: A A A 0 0 2","cancelled draw does not announce a false result");
   assert.equal(animated.timers.size,0,"filter changes cancel the unfinished draw");
   assert.equal(JSON.parse(animated.history()).includes("AAA003"),false);
   assert.equal(animated.api.serial.attrs.get("href"),"./codes/AAA004/");
