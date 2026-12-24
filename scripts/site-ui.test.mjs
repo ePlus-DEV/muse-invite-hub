@@ -195,6 +195,45 @@ test("market search supports ISO codes, EU members, no results and keyboard rese
   assert.equal(rows.filter(r=>!r.hidden).length,25);
 });
 
+test("mobile market list previews six entries, searches all markets, and restores desktop rows", () => {
+  const code=source.slice(source.indexOf("  const normalize"),source.indexOf("  // IANA zone.tab"));
+  const events={}, mediaEvents={}, toggleEvents={}, label={hidden:true}, status={};
+  let scrolls=0;
+  const field={value:"",closest:()=>label,addEventListener:(type,fn)=>{events[type]=fn}};
+  const toggle={hidden:true,attrs:{},setAttribute(k,v){this.attrs[k]=v},addEventListener(type,fn){toggleEvents[type]=fn},scrollIntoView(){scrolls++}};
+  const media={matches:true,addEventListener(type,fn){mediaEvents[type]=fn}};
+  const rows=[...home.matchAll(/<li data-country="(\w+)"><span[^>]*><img[^>]+>([^<]+)/g)]
+    .map(([,country,textContent])=>({dataset:{country},querySelector:()=>({textContent})}));
+  const members=home.match(/data-members="([^"]+)"/)[1];
+  const panel={querySelectorAll:()=>rows,querySelector:q=>({".market-search input":field,".market-results":status,".market-list-toggle":toggle,"[data-members]":{dataset:{members}}})[q]};
+  runInNewContext(code+"\nsetupMarketSearch(panel);",{panel,window:{matchMedia(query){assert.equal(query,"(max-width: 620px)");return media}}});
+  const visible=()=>rows.filter(row=>!row.hidden).map(row=>row.dataset.country);
+  assert.equal(label.hidden,false);
+  assert.equal(visible().length,6);
+  assert.equal(toggle.hidden,false);
+  assert.equal(toggle.textContent,"Show all 25 markets");
+  assert.equal(toggle.attrs["aria-expanded"],"false");
+  field.value="France";events.input();
+  assert.deepEqual(visible(),["EU"]);
+  assert.equal(status.textContent,"1 of 25");
+  assert.equal(toggle.hidden,true);
+  events.keydown({key:"Escape"});
+  assert.equal(visible().length,6);
+  field.value="Atlantis";events.input();
+  assert.equal(visible().length,0);
+  assert.equal(status.textContent,"No matches");
+  field.value="";events.input();
+  toggleEvents.click();
+  assert.equal(visible().length,25);
+  assert.equal(toggle.attrs["aria-expanded"],"true");
+  assert.equal(toggle.textContent,"Show fewer markets");
+  field.value="Israel";events.input();assert.deepEqual(visible(),["IL"]);
+  field.value="";events.input();assert.equal(visible().length,25,"expanded preference survives search");
+  toggleEvents.click();assert.equal(visible().length,6);assert.equal(scrolls,1);
+  media.matches=false;mediaEvents.change();assert.equal(visible().length,25);assert.equal(toggle.hidden,true);
+  media.matches=true;mediaEvents.change();assert.equal(visible().length,6);assert.equal(toggle.hidden,false);
+});
+
 test("country hint respects EU scope, manual selection and missing IP data", async () => {
   const members = read("countries/index.html").match(/data-members="([^"]+)"/)[1];
   assert.ok(source.includes(JSON.stringify(members)));
