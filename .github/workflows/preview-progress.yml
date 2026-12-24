@@ -1,0 +1,46 @@
+name: Update PR preview progress
+
+# Only trusted metadata and trusted main code. Never build or deploy PR code.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize]
+    branches: [main]
+  workflow_run:
+    workflows: [Validate website and invite catalog]
+    types: [in_progress, completed]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
+concurrency:
+  group: muse-preview-progress-${{ github.event.pull_request.head.ref || github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  status:
+    if: >-
+      github.repository == 'ePlus-DEV/muse-invite-hub' &&
+      ((github.event_name == 'pull_request_target' &&
+        github.event.pull_request.user.login == 'hoangsvit' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        !startsWith(github.event.pull_request.head.ref, 'auto/')) ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'pull_request' &&
+        github.event.workflow_run.actor.login == 'hoangsvit' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        !startsWith(github.event.workflow_run.head_branch, 'auto/')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: scripts/preview-progress.mjs
+          sparse-checkout-cone-mode: false
+      - name: Update the existing exact-head preview comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/preview-progress.mjs

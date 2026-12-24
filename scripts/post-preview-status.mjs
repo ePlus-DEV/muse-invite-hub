@@ -23,12 +23,17 @@ async function api(path, { method = "GET", body } = {}) {
   if (!response.ok) throw Error(method + " " + path + " HTTP " + response.status);
   return response.status === 204 ? null : response.json();
 }
-async function botComment(number, body, allowNew = true) {
+async function botComment(number, body, allowNew = true, expectedHead = null) {
   let previous = null;
   for (let page = 1; page <= 4; page++) {
     const comments = await api("repos/" + REPO + "/issues/" + number + "/comments?per_page=100&page=" + page);
     previous = comments.find(c => c.user?.login === "github-actions[bot]" && c.body?.includes(MARKER));
     if (previous || comments.length < 100) break;
+  }
+  if (expectedHead) {
+    // Verify after comment lookup, immediately before any write.
+    const latest = await api("repos/" + REPO + "/pulls/" + number);
+    if (latest.state !== "open" || latest.head.sha !== expectedHead || latest.base.ref !== "main") return;
   }
   if (previous) {
     if (previous.body !== body) {
@@ -114,7 +119,9 @@ for (const record of manifest.previews) {
   const message = [MARKER, "### Muse Invite Hub — PR #" + record.number + " preview", "", status, "",
     "Preview URL follows the format /pr-preview/pr-N/. Production remains sourced from main.",
     "A new PR commit invalidates the old preview; closing the PR removes its preview.", ""].join("\n");
-  await botComment(record.number, message);
+  // Live verification may take several attempts. Never republish an older
+  // preview comment if a newer head arrived or the PR was closed meanwhile.
+  await botComment(record.number, message, true, record.head_sha);
 }
 if (process.env.GITHUB_EVENT_NAME === "pull_request_target" &&
     event.action === "closed" && Number.isSafeInteger(event.pull_request?.number)) {

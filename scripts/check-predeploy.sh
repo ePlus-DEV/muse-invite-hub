@@ -22,6 +22,8 @@ node --check scripts/code-issue-map.mjs
 node --check scripts/reopen-code-feedback.mjs
 node --check scripts/feedback-comment-to-pr.mjs
 node --check scripts/post-preview-status.mjs
+node --test scripts/preview-progress.test.mjs
+node --check scripts/preview-progress.mjs
 node --check scripts/close-accepted-issues.mjs
 node --test scripts/close-accepted-issues.test.mjs scripts/close-published-comment-counts.test.mjs
 node --check scripts/close-published-comment-counts.mjs
