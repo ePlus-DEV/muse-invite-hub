@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - name: Use Node.js 24
         uses: actions/setup-node@v7
         with:
@@ -105,5 +107,21 @@ jobs:
         with:
           name: muse-invite-hub-pr-preview-${{ github.event.pull_request.number }}
           path: _offline-preview/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build hosted PR preview from validated merge checkout
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hoangsvit' && !startsWith(github.event.pull_request.head.ref, 'auto/')
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MUSE_HOSTED_PREVIEW: "1"
+        run: node scripts/build-offline-preview.mjs
+      - name: Upload hosted PR preview artifact
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'hoangsvit' && !startsWith(github.event.pull_request.head.ref, 'auto/')
+        uses: actions/upload-artifact@v7
+        with:
+          name: muse-hosted-preview-${{ github.event.pull_request.number }}
+          path: _hosted-artifact/preview-bundle.json
           if-no-files-found: error
           retention-days: 14

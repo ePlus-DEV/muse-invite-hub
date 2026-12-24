@@ -44,6 +44,25 @@ test("country disclosure summary is compact and lists the same twenty-five sourc
   assert.equal((home.match(/<details class="availability-disclosure">/g)||[]).length,1);
 });
 
+test("mobile countries use a single compact row list, horizontal map and search, and an accessible expander",()=>{
+  assert.match(home,/<ul class="availability-market-list" id="availability-market-list">/);
+  assert.match(home,/<button type="button" class="market-list-toggle" aria-controls="availability-market-list" aria-expanded="false" hidden>Show all markets<\/button>/);
+  assert.match(home,/<span class="market-map-label-full">Explore interactive country map<\/span><span class="market-map-label-short">Map<\/span>/);
+  const list=home.match(/<ul class="availability-market-list"[^>]*>([\s\S]*?)<\/ul>/)?.[1];
+  assert.equal((list.match(/<li data-country=/g)||[]).length,25);
+  assert.doesNotMatch(list,/<li[^>]*\bhidden\b/,"all static sourced entries remain available without JS");
+  assert.match(css,/\.market-list-toggle\{display:none\}/);
+  assert.match(css,/\.availability-market-list,\.detail-market-section \.availability-market-list\{grid-template-columns:minmax\(0,1fr\);gap:0/);
+  assert.match(css,/\.availability-market-list li\{min-height:48px;[^}]*padding:3px 8px;[^}]*border:0/);
+  assert.match(css,/\.availability-market-list a,\.detail-market-section \.availability-market-list a\{grid-column:2;grid-row:1\/3;min-width:44px;min-height:44px/);
+  assert.match(css,/\.market-search:not\(\[hidden\]\)\{flex:1 1 0;max-width:none/);
+  assert.match(css,/\.availability-map-link \.button\{width:auto;min-height:44px/);
+  assert.match(css,/\.market-list-toggle:not\(\[hidden\]\)\{display:block;width:100%;min-height:44px/);
+  const detail=renderDetailMarketAvailability();
+  assert.match(detail,/id="availability-market-list"/);
+  assert.match(detail,/aria-controls="availability-market-list"/);
+});
+
 test("detail pages reuse the exact homepage source list and flag assets with correct relative paths",()=>{
   const markup=renderDetailMarketAvailability();
   const detail=renderDetailPage(item);

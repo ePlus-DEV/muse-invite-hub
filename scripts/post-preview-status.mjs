@@ -58,7 +58,7 @@ async function verifyLive(record) {
       }));
       const meta = await results[0].json();
       const html = await results[1].text();
-      if (meta.head_sha !== record.head_sha || meta.pr_number !== record.number) throw Error("Stale preview metadata");
+      if (meta.head_sha !== record.head_sha || meta.merge_sha !== record.merge_sha || meta.pr_number !== record.number) throw Error("Stale preview metadata");
       if (!html.includes('name="robots" content="noindex,nofollow,noarchive"') ||
           !html.includes('muse-preview-head" content="' + record.head_sha + '"')) throw Error("Missing noindex or correct commit");
       const list = await results[4].json();
@@ -109,7 +109,8 @@ for (const record of manifest.previews) {
   if (record.status === "ready") {
     const verified = await verifyLive(record);
     status = verified
-      ? "**[Open live preview](" + ORIGIN + "/pr-preview/pr-" + record.number + "/)**\n\n" +
+      ? "<!-- muse-preview-published: " + record.head_sha + " " + record.merge_sha + " -->\n" +
+        "**[Open live preview](" + ORIGIN + "/pr-preview/pr-" + record.number + "/)**\n\n" +
         "Published PR head: " + record.head_sha.slice(0, 12) + ". Preview pages are noindex and isolated from production."
       : "⚠️ **Preview build succeeded, but the public URL was not verified yet.** No live link is posted until homepage, data and nested detail routes (where present) respond correctly.";
   } else {

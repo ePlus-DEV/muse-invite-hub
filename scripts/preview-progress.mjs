@@ -61,7 +61,7 @@ async function currentPR(api, event, eventName) {
   const matches = prs.filter(pr => eligible(pr) && pr.head.sha === run.head_sha && pr.head.ref === run.head_branch);
   return matches.length === 1 ? matches[0] : null;
 }
-export async function reportProgress({api, event, eventName, runId}) {
+export async function reportProgress({api, event, eventName, runId, reportStatus = async()=>{}}) {
   const pr = await currentPR(api, event, eventName);
   if (!pr) return false;
   const head = pr.head.sha;
@@ -94,7 +94,60 @@ export async function reportProgress({api, event, eventName, runId}) {
     await api("issues/comments/" + previous.id, {method:"PATCH", body:{body}});
   }
   else await api("issues/" + pr.number + "/comments", {method:"POST", body:{body}});
+  await reportStatus({head, stage, runId:workflowRunId, number:pr.number});
   return true;
+}
+
+// A deployment completion is only evidence for the PRs in its exact live
+// manifest. Never infer PR identity from the main workflow's head SHA.
+export async function reportPublished({api, event, eventName, readManifest, readMeta}) {
+  const run = event.workflow_run;
+  if (eventName !== "workflow_run" || event.action !== "completed" ||
+      run?.name !== "Deploy website to GitHub Pages" || run.status !== "completed" ||
+      run.head_repository?.full_name !== REPO || run.head_branch !== "main" ||
+      !Number.isSafeInteger(run.id) || run.id <= 0) return false;
+  let manifest;
+  try { manifest = await readManifest(run.id); } catch { return false; }
+  if (String(manifest?.run_id) !== String(run.id) || !Array.isArray(manifest.previews)) return false;
+  let reported = false;
+  for (const record of manifest.previews.slice(0, 40)) {
+    if (!Number.isSafeInteger(record?.number) || record.number <= 0 ||
+        !SHA.test(record.head_sha ?? "") || !["ready", "unavailable"].includes(record.status)) continue;
+    const pr = await api("pulls/" + record.number);
+    if (!eligible(pr) || pr.head.sha !== record.head_sha) continue;
+    const head = record.head_sha;
+    const url = "https://muse.eplus.dev/pr-preview/pr-" + record.number + "/";
+    let verified = false;
+    if (record.status === "ready" && record.source === "validated-artifact" &&
+        SHA.test(record.merge_sha ?? "")) {
+      const marker = "<!-- muse-preview-published: " + head + " " + record.merge_sha + " -->";
+      let comment;
+      for (let page=1;page<=4;page++) {
+        const comments = await api("issues/" + record.number + "/comments?per_page=100&page=" + page);
+        comment = comments.find(c => c.user?.login === "github-actions[bot]" &&
+          c.body?.includes(MARKER) && c.body.includes(marker) &&
+          c.body.includes("**[Open live preview](" + url + ")**"));
+        if (comment || comments.length < 100) break;
+      }
+      if (comment) {
+        try {
+          const meta = await readMeta(record.number, run.id);
+          verified = meta?.head_sha === head && meta.merge_sha === record.merge_sha &&
+            meta.pr_number === record.number && meta.noindex === true;
+        } catch { /* No proof of live publication. */ }
+      }
+    }
+    const latest = await api("pulls/" + record.number);
+    if (!eligible(latest) || latest.head.sha !== head) continue;
+    await api("statuses/" + head, {method:"POST",body:{
+      context:"Preview deployment", state:verified ? "success" : "failure",
+      description:verified ? "Exact validated PR preview is live" :
+        record.status === "unavailable" ? "Preview artifact unavailable" : "Live preview verification did not pass",
+      target_url:verified ? url : "https://github.com/" + REPO + "/actions/runs/" + run.id
+    }});
+    reported = true;
+  }
+  return reported;
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
@@ -110,6 +163,24 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     if (!response.ok) throw Error(method + " " + path + " HTTP " + response.status);
     return response.json();
   }
-  await reportProgress({api, event, eventName:process.env.GITHUB_EVENT_NAME,
-    runId:Number(process.env.GITHUB_RUN_ID)});
+  async function liveJSON(path, runId) {
+    const response = await fetch("https://muse.eplus.dev/pr-preview/" + path + "?run=" + runId, {
+      redirect:"error", cache:"no-store", signal:AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw Error("Live preview metadata HTTP " + response.status);
+    return response.json();
+  }
+  if (event.workflow_run?.name === "Deploy website to GitHub Pages") {
+    await reportPublished({api,event,eventName:process.env.GITHUB_EVENT_NAME,
+      readManifest:runId=>liveJSON("manifest.json",runId),
+      readMeta:(number,runId)=>liveJSON("pr-"+number+"/preview-meta.json",runId)});
+  } else await reportProgress({api, event, eventName:process.env.GITHUB_EVENT_NAME,
+    runId:Number(process.env.GITHUB_RUN_ID), reportStatus:async({head,stage,runId})=>{
+      await api("statuses/" + head, {method:"POST",body:{
+        context:"Preview deployment", state:stage === "validation_failed" ? "failure" : "pending",
+        description:stage === "validation_failed" ? "PR validation failed" :
+          stage === "queued" ? "CI passed; awaiting Pages deployment" : "Waiting for PR preview build",
+        target_url:"https://github.com/" + REPO + "/actions/runs/" + runId
+      }});
+    }});
 }
