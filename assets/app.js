@@ -415,7 +415,7 @@
     amount.append(icon("fa-solid fa-chart-simple"));
     amount.append(document.createTextNode(" Availability: " + availability));
     info.append(amount);
-    if (remaining?.date && remaining.basis !== "default") {
+    if (remaining?.date && remaining.basis === "reported") {
       const meter = el("progress", "invite-meter");
       meter.max = remaining.total;
       meter.value = remaining.remaining;
@@ -605,7 +605,8 @@
     serial.textContent = item.code;
     serial.href = "./codes/" + encodeURIComponent(item.code) + "/";
     const balance = quota?.date && quota.basis !== "default"
-      ? quota.remaining + " of " + quota.total + " left · Reported " + quota.date
+      ? quota.remaining + (quota.basis === "reported-remaining" ? "" : " of " + quota.total) +
+        " left · Reported " + quota.date + " · Not live"
       : "Remaining invites unknown";
     caption.textContent = balance + (source.handle ? " · Shared by @" + source.handle : "");
     // A pending clipboard write for the previous ticket must not relabel the next.
@@ -667,7 +668,7 @@
     const paged = browse === "pages";
     pageIndex = Math.min(pageIndex, Math.max(0, Math.ceil(visible.length / PAGE_SIZE) - 1));
     const start = paged ? pageIndex * PAGE_SIZE : 0;
-    const page = visible.slice(start, paged ? start + PAGE_SIZE : displayLimit);
+    const page = paged ? visible.slice(start, start + PAGE_SIZE) : visible.slice(0, displayLimit);
     updateTicket(layout === "ticket" ? (paged ? page : visible) : [], resetLimit);
     grid.replaceChildren(...page.map(createCard));
     const range = paged && page.length ? (start + 1) + "–" + (start + page.length)
