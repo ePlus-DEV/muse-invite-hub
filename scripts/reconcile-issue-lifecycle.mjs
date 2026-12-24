@@ -185,7 +185,8 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
       if(!target)continue;
       const item=catalog.find(x=>x.code===target);
       if(humans.some(prior=>isRepeatedOwnerConfirmation(c,prior)&&matchesPublishedQuota(prior,item,{allowNarrative:true,issue})))continue;
-      const owner=!item.reporterOnly&&(Number.isSafeInteger(item.submittedById)?item.submittedById===c.user.id:item.submittedBy===c.user.login);
+      const owner=eligibleSelfReportedOwnerIssue(issue,item,c) ||
+        (!item.reporterOnly && !item.sourceUrl && !item.submittedById && item.submittedBy===c.user.login);
       const count=owner&&(ownerCountIntent(c.body)||Boolean(parseSelfReportedOwnerCount(c,target)&&eligibleSelfReportedOwnerIssue(issue,item,c)));
       if(count && seenOwner.has(target))continue;
       const planned=planCommentProposal(issue,c,catalog);
@@ -276,7 +277,7 @@ function guidance(reason) {
   if(reason==="issue-format")return "Please edit your original Issue using the official Share Code / Count update / Code feedback form: https://github.com/"+REPO+"/issues/new/choose . Complete the required source and consent fields yourself; do not create duplicate submissions.";
   return "Please edit your original comment (or post a corrected report) using this format:\n\n"+
     "~~~text\nCode: YOUR_CODE\nUpdate type: Owner count\nRemaining invites: NUMBER\n~~~\n\n"+
-    "Report only actual figures for your own GitHub-listed code, not guesses. Muse-screen confirmation is optional for the original numeric GitHub owner. For a redemption experience use:\n\n"+
+    "Report only actual figures for a code you originally submitted. Muse-screen confirmation is optional when your GitHub ID matches the original submission. For a redemption experience use:\n\n"+
     "~~~text\nCode: YOUR_CODE\nResult: Muse accepted my code\n~~~\n\n"+
     "Or use Result: Muse rejected or could not redeem my code. Unrelated invite promotions are not feedback.";
 }

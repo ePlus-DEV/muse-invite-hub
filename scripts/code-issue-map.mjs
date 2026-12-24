@@ -116,6 +116,12 @@ export function issueCodes(issue) {
   if (marker) return [marker[1]];
   const reviewed=reviewedFreeformInviteCode(issue);
   if(reviewed)return [reviewed];
+  // Existing English referral threads may lack form headings. Require the same
+  // explicit code in the title and first line. This grants no intake consent.
+  const referral=/^Muse invite code: ([A-Z0-9]{6}) — \d+ spots left, 1B bonus tokens each$/.exec(issue?.title||"");
+  if(referral && body.startsWith("Muse invite code: **"+referral[1]+"** (") &&
+      !/\n### /.test(body) && !/withdrawn/i.test(body) &&
+      ![...body.matchAll(/\b[A-Z0-9]{6}\b/g)].some(m=>m[0]!==referral[1]))return [referral[1]];
   // D1's minimal projection retains the normalized heading and title for
   // reviewed localized submissions. This does not make them Issue Forms.
   const localizedTitle=/^\[(?:邀请码|邀請碼)\]\s+([A-Z0-9]{6})(?:\s*[—–-]\s*[^\r\n]+)?$/u.exec(String(issue?.title||"").trim());

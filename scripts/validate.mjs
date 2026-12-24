@@ -88,8 +88,10 @@ export function validateCatalog(data) {
     const usagePresent = fullPresent || remainingPresent || item.usageReportedAt !== undefined;
     if (item.reporterOnly !== undefined && typeof item.reporterOnly !== "boolean") errors.push(at + ": reporterOnly must be a boolean.");
     if (item.reporterOnly === true && (!item.submittedBy || item.submittedById !== undefined ||
-        item.sourceUrl !== undefined || item.ownerConfirmed === true || usagePresent || item.featured === true)) {
-      errors.push(at + ": reporter-only attribution cannot establish ownership, quota or social source.");
+        item.sourceUrl !== undefined || item.ownerConfirmed === true || item.featured === true ||
+        (usagePresent && (!Number.isSafeInteger(item.feedbackIssueNumber) ||
+          item.id!=="community-issue-"+item.feedbackIssueNumber)))) {
+      errors.push(at + ": reporter-only attribution requires canonical quota attribution and cannot establish ownership or social source.");
     }
     if (usagePresent) {
       if (!validDate(item.usageReportedAt)) errors.push(at + ": usageReportedAt must be YYYY-MM-DD when usage data exists.");

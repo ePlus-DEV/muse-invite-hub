@@ -172,7 +172,7 @@ function selfReportedOwnerProposal(issue,comment,catalog,code,item) {
   return {outcome:"proposal",kind:"count",code,action:"update quota",data,
     branch:"auto/comment-"+issue.number+"-"+comment.id+"-count",
     issueNumber:issue.number,commentId:comment.id,reporter:comment.user.login,
-    notice:"Dated self-report from the original numeric GitHub owner. Muse-screen confirmation is optional; no confirmation was fabricated. No live Muse balance or unreported total/used figure is asserted."};
+    notice:"Dated self-report from the original GitHub contributor matched by numeric ID. Muse-screen confirmation is optional; no confirmation was fabricated. No live Muse balance or unreported total/used figure is asserted."};
 }
 
 // This parser never promotes an informal conversation into a verified report.
@@ -443,7 +443,7 @@ export async function proposeCommentDraft({
       "### Before merging",
       "- [ ] Confirm source, reporter, date, and consistency with newer reports",
       "- [ ] Verify ownership before accepting any quota claim",
-      countCandidate ? "- [ ] Check the literal dated owner-reported count; screen confirmation is optional for eligible GitHub-only owners" : "- [ ] Confirm the source if additional human review is required",
+      countCandidate ? "- [ ] Check the literal dated owner-reported count; screen confirmation is optional for matching original contributors" : "- [ ] Confirm the source if additional human review is required",
       "- [ ] Check CI and preview",
       "- [ ] Review the resulting catalog diff and per-code feedback JSON ledger",
       "",

@@ -443,10 +443,10 @@ test("optional same-owner canonical reports keep actual counts and dates, no syn
       {...initial,usageReportedAt:"2026-12-23"}]){
       assert.notEqual(planCommentProposal(root,source,[record]).action,"update quota");
     }
-    for(const issue of [{...root,user:{...owner,id:994}},
-      {...root,body:root.body.replace("_No response_","https://x.com/owner/status/12345")},
+    assert.notEqual(planCommentProposal({...root,user:{...owner,id:994}},source,[initial]).action,"update quota");
+    for(const issue of [{...root,body:root.body.replace("_No response_","https://x.com/owner/status/12345")},
       {...root,body:root.body.replace("GitHub (my own code)","Threads (public code I found)")}])
-      assert.notEqual(planCommentProposal(issue,source,[initial]).action,"update quota");
+      assert.equal(planCommentProposal(issue,source,[initial]).action,"update quota");
   }
   const body=fixtures[0][0],source=member(body,{user:owner,created_at:fixtures[0][1]});
   for(const changed of [body.replace("Remaining invites: 12","Remaining invites: 31"),body+"\nRemaining invites: 13",body+"\nResult: Muse rejected my code",

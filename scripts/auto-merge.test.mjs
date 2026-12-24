@@ -1005,8 +1005,32 @@ test("optional owner count auto-review still requires exact canonical numeric ow
   assert.equal(verifyDataProposal({...input,comment:{...comment,user:{...comment.user,id:999}}}),false);
   assert.equal(verifyDataProposal({...input,comment:{...comment,body:comment.body.replace("18","31")}}),false);
   assert.equal(verifyDataProposal({...input,comment:{...comment,body:comment.body.replace("18","19")}}),false);
-  assert.equal(verifyDataProposal({...input,issue:{...issue,body:issue.body+"\n\nhttps://x.com/owner/status/12345"}}),false);
+  assert.equal(verifyDataProposal({...input,issue:{...issue,body:issue.body+"\n\nhttps://x.com/owner/status/12345"}}),true);
   assert.equal(verifyDataProposal({...input,pr:{...bot,user:{login:"not-a-bot"}}}),false);
   assert.equal(verifyDataProposal({...input,fileContents:{[record.path]:record.content+" "}}),false);
   assert.equal(autoMergeDecision({...input,newInviteEligible:true,runs:[run(HEAD,"failure")]}).eligible,false);
+});
+
+test("canonical contributor ID authorizes only the exact social or reporter quota diff",()=>{
+  const issue=newCodeIssue();
+  const comment={id:987,user:issue.user,created_at:"2026-11-16T00:00:00Z",
+    html_url:"https://github.com/"+repository+"/issues/230#issuecomment-987",
+    body:"Code: PNSMZZ\nUpdate type: Owner count\nRemaining invites: 18"};
+  for(const attribution of [{submittedBy:issue.user.login,reporterOnly:true},
+      {sourceUrl:"https://x.com/source/status/12345"}]){
+    const catalog=[{id:"community-issue-230",code:"PNSMZZ",status:"unverified",
+      feedbackIssueNumber:230,addedAt:"2026-11-15",...attribution}];
+    const plan=planCommentProposal(issue,comment,catalog);
+    assert.equal(plan.action,"update quota");
+    const record=changedRecord(catalog,plan.data,"PNSMZZ");
+    const pr=botProposal().pr;
+    pr.head.ref=plan.branch;
+    pr.title="data: review PNSMZZ count from comment #987";
+    const data={pr,issue,comment,catalog,repo:repository,
+      files:[{filename:record.path,status:"modified"}],fileContents:{[record.path]:record.content}};
+    assert.equal(verifyDataProposal(data),true);
+    assert.equal(verifyDataProposal({...data,issue:{...issue,user:{...issue.user,id:99}}}),false);
+    assert.equal(verifyDataProposal({...data,comment:{...comment,user:{...issue.user,id:99}}}),false);
+    assert.equal(verifyDataProposal({...data,fileContents:{[record.path]:record.content+" "}}),false);
+  }
 });
