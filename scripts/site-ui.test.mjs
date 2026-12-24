@@ -509,7 +509,8 @@ test("ticket draw history never repeats an eligible code until the current pool 
     const nodes=[];
     const el=(tag,className,textContent="")=>{
       const classes=new Set(className.split(" ")),attrs=new Map(),listeners=new Map();
-      const node={tag,className,textContent,children:[],attrs,listeners,
+      const node={tag,className,textContent,children:[],attrs,listeners,style:{},
+        cloneNode(deep){const clone=el(tag,className,this.textContent);if(deep)clone.append(...this.children.map(c=>c.cloneNode?c.cloneNode(true):{...c}));return clone;},
         classList:{add(...values){values.forEach(v=>classes.add(v));},remove(...values){values.forEach(v=>classes.delete(v));},contains(v){return classes.has(v);},toggle(v,on){if(on)classes.add(v);else classes.delete(v);}},
         append(...children){this.children.push(...children);children.forEach(c=>c.parent=this);},
         insertBefore(child,before){this.children.splice(this.children.indexOf(before),0,child);child.parent=this;},
@@ -555,14 +556,30 @@ test("ticket draw history never repeats an eligible code until the current pool 
   assert.equal(animated.api.ticket.classList.contains("is-tearing"),true);
   assert.equal(animated.api.shuffle.attrs.get("aria-disabled"),"true");
   assert.equal(animated.current(),"AAA001");
+  const outgoing=animated.api.ticket.children.find(c=>c.className==="ticket-outgoing");
+  assert.ok(outgoing,"old ticket remains mounted as a separate snapshot during the tear");
+  assert.equal(outgoing.attrs.get("aria-hidden"),"true");
+  assert.equal(outgoing.attrs.has("inert"),true);
+  assert.equal(outgoing.children[0].children[1].textContent,"AAA001");
   animated.tick();assert.equal(animated.current(),"AAA002");
+  assert.ok(animated.api.ticket.children.includes(outgoing),"new ticket appears behind old snapshot");
   assert.equal(animated.api.ticket.classList.contains("is-revealing"),true);
   animated.draw();assert.equal(animated.timers.size,1);
   animated.tick();assert.equal(animated.timers.size,0);assert.equal(animated.api.shuffle.attrs.has("aria-disabled"),false);
+  assert.equal(animated.api.ticket.children.some(c=>c.className==="ticket-outgoing"),false);
   animated.draw();animated.update([items[3]],true);
   assert.equal(animated.timers.size,0);assert.equal(animated.current(),"AAA004");
   assert.equal(animated.api.ticket.classList.contains("is-tearing"),false);
-  assert.match(css,/\.invite-ticket\.is-tearing \.ticket-face\{animation:ticket-tear-face 240ms/);
-  assert.match(css,/@media\(max-width:650px\)\{\s*\.invite-ticket\.is-tearing \.ticket-face\{animation-name:ticket-tear-face-mobile/);
-  assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{\s*\.invite-ticket\.is-tearing[\s\S]*?animation:none/);
+  assert.equal(animated.api.ticket.children.some(c=>c.className==="ticket-outgoing"),false);
+  assert.match(css,/\.ticket-outgoing>\.ticket-face\{[^}]*animation:ticket-tear-face 780ms/);
+  assert.match(css,/@media\(max-width:650px\)\{\s*\.ticket-outgoing>\.ticket-face\{[^}]*animation-name:ticket-tear-face-mobile/);
+  assert.match(css,/@media\(prefers-reduced-motion:reduce\)\{\s*\.ticket-outgoing\{display:none\}/);
+  for(const effect of ["ticket-tear-face","ticket-tear-stub","ticket-tear-face-mobile","ticket-tear-stub-mobile"]){
+    const keyframes=css.split("@keyframes "+effect+"{")[1]?.split("\n}")[0];
+    assert.ok(keyframes);
+    assert.doesNotMatch(keyframes,/opacity:0(?:[;}])/,"outgoing pieces remain opaque until they leave");
+    assert.match(keyframes,/52%\{transform:translate[XY]\(-?\d+px\) rotate\(/);
+    assert.match(keyframes,/100%\{transform:translate[XY]\(-?1\d\d%\)/);
+  }
+  assert.match(css,/@keyframes ticket-reveal\{from\{[^}]*opacity:\.92\}/);
 });
