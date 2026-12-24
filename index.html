@@ -141,9 +141,16 @@
             <label><input type="radio" name="browse" value="more" checked> Load more</label>
             <label><input type="radio" name="browse" value="pages"> Pagination</label>
             <label><input type="radio" name="browse" value="auto"> Auto-load on scroll</label>
+            <label class="view-page-size" for="view-page-size">Codes at a time
+              <select id="view-page-size" name="pageSize">
+                <option value="12" selected>12</option>
+                <option value="24">24</option>
+                <option value="48">48</option>
+                <option value="96">96</option>
+              </select>
+            </label>
           </fieldset>
-          <div class="view-heading">
-            <small>12 codes at a time</small>
+          <div class="view-heading view-actions">
             <button type="submit" class="button button-primary">Done</button>
           </div>
         </form>
