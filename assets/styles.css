@@ -251,12 +251,6 @@ button{cursor:pointer}
    stylesheet's hover transitions on the same properties would lag each
    frame. The class is added/removed by the tween lifecycle only. */
 .gsap-animating{transition:none!important}
-/* Voucher-tear clones (assets/gsap-effects.js): decorative overlay exactly
-   covering the hero ticket while a tear plays. Pieces are absolutely
-   positioned clones clipped along the perforation; they never receive
-   pointer events and are removed when the tear ends or is cancelled. */
-.gsap-tear-layer{position:absolute;z-index:60;pointer-events:none}
-.gsap-tear-piece{position:absolute;inset:0;margin:0!important;pointer-events:none;will-change:transform,opacity;filter:drop-shadow(0 18px 28px rgba(16,24,40,.38))}
 
 /* Invite detail pages — shares the home site's light design language. */
 .detail-page{padding-top:40px;padding-bottom:40px}
