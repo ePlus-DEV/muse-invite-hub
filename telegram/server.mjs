@@ -10,6 +10,7 @@ import { replyKeyboard } from "./menu.mjs";
 import { createMenuSync } from "./menu-sync.mjs";
 import { handleLegacy } from "./legacy.mjs";
 import { resolveInput, handleInteractive } from "./conversation.mjs";
+import { applySubmitChannelGate } from "./channel-gate.mjs";
 import { cleanProfile, syncTelegramLocale } from "./profiles.mjs";
 import { tr } from "./i18n.mjs";
 import { listRecentCodes, submitNewCode, submitFeedback, getCodeStatus, browseCodes } from "./github.mjs";
@@ -182,6 +183,11 @@ export function createTelegramApp({
         callback_query_id:action.callbackId,...(text?{text}:{})
       });
       action=await resolveInput(action,profiles);
+      // Workers parity: code contribution requires channel subscription
+      // (channel-gate.mjs), enforced before any GitHub write or
+      // rate-limit charge, including the final submit confirmation.
+      action=await applySubmitChannelGate({action,profiles,send,call});
+      if(!action)return;
       const menuSync=createMenuSync({profiles,sendMenu,removeMessage,action});
       // Silent menu-version bookkeeping only: this never sends a message,
       // so the response to the user's action remains the only new item.

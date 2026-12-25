@@ -140,6 +140,7 @@ export function parseUpdate(update) {
       callback.message.chat.id!==callback.from.id) return null;
   const data=callback.data||"";
   const matchSubmit=/^t:submit:([A-Z0-9]{6})$/.exec(data);
+  const matchGate=/^t:gate(?::([A-Z0-9]{6}))?$/.exec(data);
   const matchPick=/^t:pick:([A-Z0-9]{6}):(worked|failed)$/.exec(data);
   const matchWatch=/^t:watch:([A-Z0-9]{6})$/.exec(data);
   const matchUnwatch=/^t:unwatch:([A-Z0-9]{6})$/.exec(data);
@@ -153,7 +154,7 @@ export function parseUpdate(update) {
   const matchRole=/^t:role:(seeker|contributor)$/.exec(data);
   const matchReport=/^t:report:([A-Z0-9]{6}):(worked|failed)$/.exec(data);
   return {
-    type:matchNotify||matchFrequency?"notification-option":data==="t:notify"?"notifications":matchSubmit?"submit":matchReport?"report":matchPick?"confirm-report":
+    type:matchNotify||matchFrequency?"notification-option":data==="t:notify"?"notifications":matchSubmit?"submit":matchGate?"channel-recheck":matchReport?"report":matchPick?"confirm-report":
       matchWatch?"watch":matchUnwatch?"unwatch":matchRefreshCode?"refresh-code":
       matchDetail?"detail":matchPage?"page":matchSubscription?(matchSubscription[1]==="on"?"subscribe":"unsubscribe"):
       matchLanguage?"set-language":data==="t:langs"?"choose-language":
@@ -172,7 +173,7 @@ export function parseUpdate(update) {
     ...(matchNotify?{option:matchNotify[1],value:matchNotify[2]==="on"}:{}),
     ...(matchFrequency?{option:"minutes",value:Number(matchFrequency[1])}:{}),
     ...(matchLanguage?{language:matchLanguage[1]}:{}),
-    code:matchSubmit?.[1]||matchReport?.[1]||matchPick?.[1]||matchWatch?.[1]||matchRefreshCode?.[1]||matchDetail?.[1]||matchUnwatch?.[1],
+    code:matchSubmit?.[1]||matchGate?.[1]||matchReport?.[1]||matchPick?.[1]||matchWatch?.[1]||matchRefreshCode?.[1]||matchDetail?.[1]||matchUnwatch?.[1],
     ...(matchPage?{page:Number(matchPage[1])}:{}),
     result:matchReport?.[2]||matchPick?.[2],
     chatId:callback.from.id,

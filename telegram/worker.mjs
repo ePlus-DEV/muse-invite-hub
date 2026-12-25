@@ -17,6 +17,7 @@ import { replyKeyboard } from "./menu.mjs";
 import { createMenuSync } from "./menu-sync.mjs";
 import { handleLegacy } from "./legacy.mjs";
 import { resolveInput, handleInteractive } from "./conversation.mjs";
+import { applySubmitChannelGate } from "./channel-gate.mjs";
 import { makeStoredProfiles, syncTelegramLocale } from "./profiles.mjs";
 import { tr } from "./i18n.mjs";
 import { listRecentCodes, submitNewCode, submitFeedback, getCodeStatus, browseCodes } from "./github.mjs";
@@ -166,6 +167,11 @@ export function createBotHandler({ token, githubToken, telegramApi, services = {
         callback_query_id:action.callbackId,...(text?{text}:{})
       });
       action=await resolveInput(action,profiles);
+      // Code contribution requires channel subscription (channel-gate.mjs);
+      // checked here so prompt, confirmation and final submit all enforce
+      // it server-side before any GitHub write or rate-limit charge.
+      action=await applySubmitChannelGate({action,profiles,send,call});
+      if(!action)return;
       const menuSync=createMenuSync({profiles,sendMenu,removeMessage,action});
       // Silent menu-version bookkeeping only: this never sends a message,
       // so the response to the user's action remains the only new item.
