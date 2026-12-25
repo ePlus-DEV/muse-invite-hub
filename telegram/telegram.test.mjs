@@ -474,7 +474,8 @@ test("OCI Refresh re-fetches published codes without posting or changing prefere
   let reads=0;
   await withApp(async({post,sent,calls})=>{
     assert.equal((await post(message(500,"/start"))).status,200);
-    assert.equal(sent.at(-1).payload.reply_markup.keyboard.length,3);
+    assert.equal(sent.findLast(x=>x.payload?.reply_markup?.keyboard).payload.reply_markup.keyboard.length,3);
+    assert.equal(sent.at(-1).payload.reply_markup.inline_keyboard[0][0].url,"https://t.me/muse_invite_hub");
     assert.equal((await post(callback(501,"t:role:seeker"))).status,200);
     assert.equal(sent.findLast(x=>x.payload?.reply_markup?.keyboard).payload.reply_markup.keyboard.length,2);
     assert.equal(reads,1,"Selecting seeker must load the first code page");
@@ -574,8 +575,9 @@ test("OCI bot follows the Telegram language and retains an explicit Japanese ove
     const vi={...message(600,"/start")};
     vi.message.from.language_code="vi-VN";
     assert.equal((await post(vi)).status,200);
-    assert.match(sent.at(-1).payload.text,/Chào mừng/);
-    assert.equal(sent.at(-1).payload.reply_markup.keyboard[0][0],"🙋 Tôi cần mã");
+    assert.match(sent.at(-2).payload.text,/Chào mừng/);
+    assert.equal(sent.at(-2).payload.reply_markup.keyboard[0][0],"🙋 Tôi cần mã");
+    assert.equal(sent.at(-1).payload.reply_markup.inline_keyboard[0][0].url,"https://t.me/muse_invite_hub");
     assert.equal((await post(message(601,"/status DPNIHH"))).status,200);
     assert.match(sent.at(-1).payload.text,/published/);
     assert.equal((await post(message(602,"/language ja"))).status,200);
@@ -586,7 +588,7 @@ test("OCI bot follows the Telegram language and retains an explicit Japanese ove
     const vietnameseTelegram={...message(604,"/start")};
     vietnameseTelegram.message.from.language_code="vi";
     assert.equal((await post(vietnameseTelegram)).status,200);
-    assert.equal(sent.at(-1).payload.reply_markup.keyboard[0][0],"🙋 コードが欲しい",
+    assert.equal(sent.findLast(x=>x.payload?.reply_markup?.keyboard).payload.reply_markup.keyboard[0][0],"🙋 コードが欲しい",
       "manual Japanese setting must override Telegram Vietnamese language_code");
     const stored=JSON.parse(readFileSync(join(dir,"private-profiles.json"),"utf8"));
     assert.equal(stored["42"].language,"ja");
@@ -604,8 +606,8 @@ test("OCI onboarding differentiates invite seekers and contributors without publ
     const vi={...message(700,"/start")};
     vi.message.from.language_code="vi-VN";
     assert.equal((await post(vi)).status,200);
-    assert.match(sent.at(-1).payload.text,/Bạn đến đây để làm gì/);
-    const welcome=sent.at(-1).payload.reply_markup.keyboard;
+    assert.match(sent.at(-2).payload.text,/Bạn đến đây để làm gì/);
+    const welcome=sent.at(-2).payload.reply_markup.keyboard;
     assert.deepEqual(welcome.map(x=>x.length),[1,1,1]);
     assert.equal(welcome.flat().includes("🔄 Làm mới"),false);
     assert.equal(welcome[0][0],"🙋 Tôi cần mã");

@@ -323,7 +323,7 @@ test("notification provides compact linked codes, clean copy grid and browse but
   const {method,data}=calls[0];
   assert.equal(method,"sendMessage");
   assert.equal(data.parse_mode,"HTML");
-  assert.equal(data.reply_markup.inline_keyboard.length,5,"4 copy rows of 3 + 1 browse-all row");
+  assert.equal(data.reply_markup.inline_keyboard.length,6,"4 copy rows of 3 + browse-all + join-channel rows");
   assert.deepEqual(data.reply_markup.inline_keyboard.slice(0,4).map(r=>r.length),[3,3,3,3]);
   const copyButtons=data.reply_markup.inline_keyboard.slice(0,4).flat();
   assert.deepEqual(copyButtons.map(b=>b.copy_text.text),items.slice(-12).reverse().map(i=>i.code));
@@ -335,6 +335,8 @@ test("notification provides compact linked codes, clean copy grid and browse but
   const footerButton=data.reply_markup.inline_keyboard[4][0];
   assert.equal(footerButton.url,"https://muse.eplus.dev/#codes");
   assert.match(footerButton.text,/Xem tất cả mã \(\+1277\)/);
+  assert.deepEqual(data.reply_markup.inline_keyboard[5][0],
+    {text:"📣 Tham gia kênh",url:"https://t.me/muse_invite_hub"});
   assert.doesNotMatch(data.text,/000000/);
   assert.equal((await publishNotifications(args)).sent,0);
 });
@@ -351,13 +353,14 @@ test("single, 4-code, 6-code and quota notifications render clean balanced grids
   assert.match(data.text,/Nhấn vào mã để xem chi tiết/);
   assert.deepEqual(data.reply_markup.inline_keyboard,[
     [{text:"IT8ZP2",copy_text:{text:"IT8ZP2"}}],
-    [{text:"Xem tất cả mã",url:"https://muse.eplus.dev/#codes"}]
+    [{text:"Xem tất cả mã",url:"https://muse.eplus.dev/#codes"}],
+    [{text:"📣 Tham gia kênh",url:"https://t.me/muse_invite_hub"}]
   ]);
   const four=notificationView("en","4 new codes",["AAA111","BBB222","CCC333","DDD444"].map(code=>({code})));
-  assert.deepEqual(four.reply_markup.inline_keyboard.map(r=>r.length),[2,2,1]);
+  assert.deepEqual(four.reply_markup.inline_keyboard.map(r=>r.length),[2,2,1,1]);
   const six=notificationView("vi","Có 6 mã mời Muse Invite Hub mới",
     ["UOTM0E","7DJPBY","4BMMUZ","UHUDDV","8A0EXB","X6OP05"].map(code=>({code})));
-  assert.deepEqual(six.reply_markup.inline_keyboard.map(r=>r.length),[3,3,1]);
+  assert.deepEqual(six.reply_markup.inline_keyboard.map(r=>r.length),[3,3,1,1]);
   assert.doesNotMatch(six.text,/🔗 Chi tiết|📋/);
   const updated=notificationView("en","A & B",[{code:"ABC123",detail:"Reported remaining: 0 & <script>"}]);
   await transport.edit(1,88,updated.text,updated);
@@ -371,7 +374,7 @@ test("single, 4-code, 6-code and quota notifications render clean balanced grids
     {code:"DEF456",detail:"Lượt còn lại được báo cáo: 0 (2026-11-26)"}
   ]);
   assert.match(multiQuota.text,/• <b><a href="https:\/\/muse\.eplus\.dev\/codes\/ABC123\/">ABC123<\/a><\/b> — Lượt còn lại/);
-  assert.deepEqual(multiQuota.reply_markup.inline_keyboard.map(r=>r.length),[2,1]);
+  assert.deepEqual(multiQuota.reply_markup.inline_keyboard.map(r=>r.length),[2,1,1]);
   let attempts=0;
   await assert.rejects(notificationTransport(async()=>{attempts++;throw Error("timeout");}).send(1,single.text,single));
   assert.equal(attempts,1);

@@ -1,5 +1,6 @@
 import { tr } from "./i18n.mjs";
 import { SITE, codeUrl, escapeHtml } from "./html.mjs";
+import { SUBMIT_CHANNEL_URL } from "./channel-gate.mjs";
 
 const MAX_ITEMS = 12;
 
@@ -40,6 +41,10 @@ export function notificationView(language, headline, items) {
     keyboard.push([{
       text: tr(language, "browseAll") + (more > 0 ? " (+" + more + ")" : ""),
       url: SITE + "/#codes"
+    }]);
+    keyboard.push([{
+      text: tr(language, "joinChannel"),
+      url: SUBMIT_CHANNEL_URL
     }]);
   }
 

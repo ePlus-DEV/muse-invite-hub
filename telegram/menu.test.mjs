@@ -136,7 +136,8 @@ test("pasting a bare code with no pending prompt opens its detail or status pane
 test("menu supports browse, get, watch, notification preference, deletion",async()=>{
   const f=fixture();
   await f.run("/start");
-  assert.equal(f.messages.at(-1).menu.is_persistent,true);
+  assert.equal(f.messages.findLast(m=>m.menu).menu.is_persistent,true);
+  assert.equal(f.messages.at(-1).buttons[0][0].url,"https://t.me/muse_invite_hub");
   await f.run("🎟 Nhận mã");
   assert.equal(f.messages.at(-1).buttons[0][0].data,"t:detail:DPNIHH");
   await f.run("/get DPNIHH");
