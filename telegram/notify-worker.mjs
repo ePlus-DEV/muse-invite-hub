@@ -79,6 +79,18 @@ export function makeWorkerNotifyState(store) {
         expirationTtl:3600
       });
     },
+    // Channel digest state: pending/posted code lists + last post time.
+    // One lease serializes channel posts across overlapping Pages runs.
+    acquireChannelLease:()=>store.acquireLease("channel:lease",60000),
+    releaseChannelLease:lease=>store.releaseLease(lease),
+    async getChannelDigest(){
+      const raw=await store.get("channel:digest");
+      if(raw===null)return null;
+      try {return JSON.parse(raw);} catch {return {corrupt:true};}
+    },
+    async setChannelDigest(digest){
+      await store.put("channel:digest",JSON.stringify(digest));
+    },
     async wasSent(id,code){return await store.get(marker(id,code))!==null||(await readBatch(id)).includes(code);},
     async markSent(id,code){await store.put("notify:sent:"+id+":"+code,"1");}
   };
