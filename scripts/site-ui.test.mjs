@@ -581,9 +581,14 @@ test("configured batch size drives initial render, manual/automatic loading, pag
     const controls = section("  function setupPreferences()", "  previousPage?.addEventListener");
     runInNewContext(init+render+controls+"\nsetupPreferences(); render(); globalThis.api={render,appendCodes,goToPage};",context);
     return {grid,more,pager,resultCount,moreButton,pageSelect,nextPage,previousPage,searchInput,observed,
+      sync(size){form.elements.pageSize.value=size;events["muse:sync-view"]();},
       saved:()=>saved,api:context.api,
       change(name,value){form.elements[name].value=value;events.change({target:{name}});}};
   }
+  const passive=browser('{"pageSize":12}');
+  passive.sync("48");
+  assert.equal(passive.grid.children.length,48);
+  assert.equal(passive.saved(),'{"pageSize":12}');
   const b=browser(JSON.stringify({layout:"classic",browse:"more",pageSize:24}));
   assert.equal(b.grid.children.length,24);
   assert.match(b.moreButton.firstChild.textContent,/Load 24 more/);

@@ -140,16 +140,25 @@ test("mobile dropdown is progressive, keyboard accessible and closes on navigati
 
 test("appearance on other pages opens, restores focus and saves preferences for Home",()=>{
   const source=read("assets/appearance.js");
-  const code=source.slice(source.indexOf("  function setupOtherPageAppearance()"),source.indexOf("  setupOtherPageAppearance();"));
+  const viewKey="muse.directory.view.v1";
   function harness(initial,blocked=false,onHome=false) {
-    let stored=initial, opened=0,focused=0;
+    const values=new Map([[viewKey,initial]]), replayed=[];
+    let opened=0,focused=0;
     const button={hidden:true,addEventListener(k,fn){this[k]=fn},focus(opts){if(opts.preventScroll)focused++}};
-    const form={elements:{layout:{},browse:{},pageSize:{dispatchEvent(){form.dispatched=true}}},addEventListener(k,fn){this[k]=fn}};
+    const form={elements:{layout:{},browse:{},pageSize:{}},dispatchEvent(event){this.dispatched=event.type},addEventListener(k,fn){this[k]=fn}};
     const dialog={open:false,querySelector:()=>form,showModal(){opened++;this.open=true},addEventListener(k,fn){this[k]=fn}};
-    const window={localStorage:{getItem(){if(blocked)throw Error("blocked");return stored},setItem(k,v){if(blocked)throw Error("blocked");stored=v}},addEventListener(k,fn){this[k]=fn}};
+    const window={
+      localStorage:{
+        getItem(k){if(blocked===true)throw Error("blocked");return values.get(k)??null},
+        setItem(k,v){if(blocked)throw Error("blocked");values.set(k,v)}
+      },
+      addEventListener(k,fn){this[k]=fn},
+      dispatchEvent(event){replayed.push(event);this[event.type](event)}
+    };
     const document={getElementById(id){return id==="view-dialog"?dialog:id==="view-button"?button:id==="code-grid"&&onHome?{}:null}};
-    runInNewContext(code+"\nsetupOtherPageAppearance();",{window,document,Event:class{}});
-    return {button,form,dialog,window,opened:()=>opened,focused:()=>focused,stored:()=>stored,
+    class Event {constructor(type,options){this.type=type;Object.assign(this,options)}}
+    runInNewContext(source,{window,document,Event,StorageEvent:Event});
+    return {button,form,dialog,window,values,replayed,opened:()=>opened,focused:()=>focused,stored:()=>values.get(viewKey),
       change(name,value){form.elements[name].value=value;form.change({target:{name}});}};
   }
   const h=harness(JSON.stringify({layout:"ticket",browse:"pages",pageSize:48}));
@@ -166,9 +175,28 @@ test("appearance on other pages opens, restores focus and saves preferences for 
   const invalid=harness("{bad");assert.equal(invalid.form.elements.pageSize.value,"12");
   const blocked=harness(null,true);blocked.change("pageSize","24");blocked.button.click();
   assert.equal(blocked.form.elements.pageSize.value,"24");
-  const home=harness(JSON.stringify({layout:"ticket",browse:"pages",pageSize:48}),false,true);
+  const readOnly=harness('{"pageSize":12}',"writes");
+  readOnly.change("pageSize","24");
+  readOnly.button.click();
+  assert.equal(readOnly.form.elements.pageSize.value,"24");
+  readOnly.values.set(viewKey,'{"pageSize":96}');
+  readOnly.window.storage({key:viewKey});
+  assert.equal(readOnly.form.elements.pageSize.value,"96");
+
+  const home=harness(null,"writes",true);
   assert.equal(home.button.hidden,true,"Home retains its own directory controller");
-  home.window.storage({key:"muse.directory.view.v1"});
+  const {window,values,replayed}=home;
+  window.pagehide({persisted:true});
+  window.pageshow({persisted:true});
+  assert.equal(replayed.length,0);
+  window.pagehide({persisted:true});
+  values.set("muse.theme.v1","dark");
+  values.set("muse.accent.v1","rose");
+  values.set(viewKey,'{"pageSize":48}');
+  window.pageshow({persisted:false});
+  assert.equal(replayed.length,0);
+  window.pageshow({persisted:true});
+  assert.deepEqual(replayed.map(e=>[e.key,e.newValue]),[["muse.theme.v1","dark"],["muse.accent.v1","rose"],[viewKey,values.get(viewKey)]]);
   assert.equal(home.form.elements.pageSize.value,"48");
-  assert.equal(home.form.dispatched,true);
+  assert.equal(home.form.dispatched,"muse:sync-view");
 });
