@@ -158,7 +158,7 @@ test("failed sends release D1 leases and quota edits keep one button for the lat
       const flat=view.reply_markup.inline_keyboard.flat();
       assert.deepEqual(flat.filter(b=>b.copy_text).map(b=>b.copy_text.text),["BBB222"]);
       assert.ok(text.includes('<a href="https://muse.eplus.dev/codes/BBB222/">BBB222</a>'));
-      assert.deepEqual(flat.filter(b=>b.url).map(b=>b.url),["https://muse.eplus.dev/#codes"]);
+      assert.deepEqual(flat.filter(b=>b.url).map(b=>b.url),["https://muse.eplus.dev/#codes","https://t.me/muse_invite_hub"]);
     };
     assert.equal((await run({catalog,edit})).sent,1);
     assert.equal((await run({catalog,edit})).sent,0);

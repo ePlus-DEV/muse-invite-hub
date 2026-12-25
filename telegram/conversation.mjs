@@ -3,6 +3,7 @@ import { codeButtons, codeDescription } from "./menu.mjs";
 import { mutateProfile, notificationSettings } from "./profiles.mjs";
 import { LOCALES, LOCALE_NAMES, menuText, tr } from "./i18n.mjs";
 import { SITE, codeUrl, escapeHtml, formatResourceLink } from "./html.mjs";
+import { SUBMIT_CHANNEL_URL } from "./channel-gate.mjs";
 export async function resolveInput(action,profiles) {
   if(action.type!=="text")return action;
   const profile=await profiles.get(action.chatId);
@@ -164,6 +165,7 @@ export async function handleInteractive({action,profiles,send,sendMenu,edit,remo
           {text:menuText(language,"newest"),data:"t:newest"}],
          [{text:menuText(language,"search"),data:"t:search"},
           {text:menuText(language,"settings"),data:"t:settings"}]];
+    actions.push([{text:msg("joinChannel"),url:SUBMIT_CHANNEL_URL}]);
     return panel(escapeHtml(msg(role==="contributor"?"roleContributorWelcome":"roleSeekerWelcome")),actions);
   };
   const statusPanel=async(code)=>{
@@ -226,6 +228,10 @@ export async function handleInteractive({action,profiles,send,sendMenu,edit,remo
       await sendMenu(chatId,escapeHtml(profile.role
         ? msg(profile.role==="seeker"?"roleSeekerWelcome":"roleContributorWelcome")
         : msg("roleIntro")),language,profile.role);
+      // A message carries either the Reply Keyboard or inline buttons,
+      // never both: the channel invite follows as its own small panel.
+      await panel(escapeHtml(msg("channelPitch")),
+        [[{text:msg("joinChannel"),url:SUBMIT_CHANNEL_URL}]]);
       return true;
     case "sync-menu":
       await sendMenu(chatId,escapeHtml(msg("menuRefreshed")),language,profile.role);
