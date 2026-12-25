@@ -74,6 +74,20 @@ test("production and PR previews are stamped with their own local assets", () =>
   } finally { f.cleanup(); }
 });
 
+test("vendored minified assets with dotted names are stamped too", () => {
+  const f = fixture();
+  try {
+    mkdirSync(join(f.root, "assets", "vendor"));
+    writeFileSync(join(f.root, "assets", "vendor", "gsap.min.js"), "gsap bytes");
+    const html = '<script src="./assets/vendor/gsap.min.js" defer></script>';
+    const stamped = stampAssetUrls(html, f.root);
+    assert.match(stamped,
+      new RegExp('vendor/gsap\\.min\\.js\\?v=' + digest("gsap bytes")));
+    assert.equal(stampAssetUrls(stamped, f.root), stamped,
+      "Repeated stamping must be idempotent");
+  } finally { f.cleanup(); }
+});
+
 test("unknown external assets are left untouched; missing local CSS fails closed", () => {
   const f=fixture();
   try {

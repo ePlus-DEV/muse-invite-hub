@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 // Stamp only self-hosted, cacheable CSS/JS and the social preview image.
 // The value depends on the actual asset bytes, never a PR number or date.
-const LOCAL_ASSET = /^(?:(?:\.\.\/)*|\.\/|https:\/\/muse\.eplus\.dev\/(?:pr-preview\/pr-[0-9]+\/)?)assets\/([a-zA-Z0-9_/-]+\.(?:css|js)|social-preview\.png)(?:\?v=[a-zA-Z0-9_.-]+)?$/;
+const LOCAL_ASSET = /^(?:(?:\.\.\/)*|\.\/|https:\/\/muse\.eplus\.dev\/(?:pr-preview\/pr-[0-9]+\/)?)assets\/([a-zA-Z0-9_/-]+(?:\.[a-zA-Z0-9]+)*\.(?:css|js)|social-preview\.png)(?:\?v=[a-zA-Z0-9_.-]+)?$/;
 
 export function stampAssetUrls(html, siteRoot, cache = new Map()) {
   return html.replace(/((?:href|src|content)=")([^"]+)(")/g, (full, start, url, end) => {
