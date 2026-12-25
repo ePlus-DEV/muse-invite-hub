@@ -35,5 +35,6 @@ export function renderContributionDialog(prefix="./") {
       </div>
     </div>
     <p class="contribute-dialog-safety"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Telegram requires your consent before publishing your public @username. Submissions require review; invite code validity is not guaranteed.</p>
+    <p class="contribute-dialog-channel"><i class="fa-brands fa-telegram" aria-hidden="true"></i> Just want new-code alerts? <a href="https://t.me/muse_invite_hub" target="_blank" rel="noopener noreferrer">Join @muse_invite_hub on Telegram</a>.</p>
   </dialog>`;
 }

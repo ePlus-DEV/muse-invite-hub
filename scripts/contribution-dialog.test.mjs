@@ -108,3 +108,22 @@ test("preview detail uses only safe static modal and relative assets, no old pag
   const countryPreview=simulate({legacy:true,path:"/pr-preview/pr-239/countries/"});
   assert.match(countryPreview.html(),/src="\.\.\/assets\/contribute-qr\.svg"/);
 });
+test("dialog links the Telegram channel for alerts, distinct from the bot",()=>{
+  for (const prefix of ["./","../","../../"]) {
+    const html = renderContributionDialog(prefix);
+    assert.match(html, /contribute-dialog-channel/);
+    assert.match(html, /href="https:\/\/t\.me\/muse_invite_hub" target="_blank" rel="noopener noreferrer">Join @muse_invite_hub on Telegram/);
+    assert.match(html, /href="https:\/\/t\.me\/muse_invite_hub_bot"/);
+  }
+  const home = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const countries = readFileSync(new URL("../countries/index.html", import.meta.url), "utf8");
+  for (const html of [home, countries]) {
+    assert.match(html, /contribute-dialog-channel[\s\S]*?https:\/\/t\.me\/muse_invite_hub"/);
+  }
+  // Homepage placements: hero, banner, empty state and footer.
+  assert.match(home, /Get code alerts/);
+  assert.match(home, /channel-banner[\s\S]*?Never miss a new Muse invite code/);
+  assert.match(home, /empty-actions[\s\S]*?Get alerts on Telegram/);
+  assert.match(home, /footer-links[\s\S]*?Telegram channel/);
+  assert.match(countries, /footer-links[\s\S]*?Telegram channel/);
+});

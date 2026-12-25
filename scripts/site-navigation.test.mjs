@@ -42,8 +42,8 @@ test("home, country map and generated details share canonical, identical navigat
     assert.match(html, /assets\/appearance\.js(?:\?v=[A-Za-z0-9-]+)?" defer/);
   }
   const primary = variants.map(({html}) => html.match(/<nav class="nav-links"[\s\S]*?<\/nav>/)?.[0]);
-  const visibleLabels = menu => [...menu.matchAll(/<\/i>\s*(Home|Country map|About|GitHub|Share code)<\/a>/g)].map(m => m[1]);
-  assert.deepEqual(visibleLabels(primary[0]), ["Home", "Country map", "About", "GitHub", "Share code"]);
+  const visibleLabels = menu => [...menu.matchAll(/<\/i>\s*(Home|Country map|About|GitHub|Telegram|Share code)<\/a>/g)].map(m => m[1]);
+  assert.deepEqual(visibleLabels(primary[0]), ["Home", "Country map", "About", "GitHub", "Telegram", "Share code"]);
   for (const menu of primary.slice(1)) assert.deepEqual(visibleLabels(menu), visibleLabels(primary[0]));
   // Every page uses an actual, identical dialog, outside the hamburger menu.
   for (const {html,name} of variants) {
