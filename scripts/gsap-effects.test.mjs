@@ -59,47 +59,11 @@ test("start re-checks reduced motion and creates tweens inside the context", () 
   assert.match(effects, /context\.add\(\(\) => \{\n\s+introTimeline\(\);\n\s+scrollReveals\(\);\n\s+\}\);/);
 });
 
-test("voucher tear alternates stub and full-ticket modes per shuffle", () => {
-  assert.match(effects, /function watchTicketTear\(\)/);
-  assert.match(effects, /let tearStubNext = true;/);
-  assert.match(effects, /tearStubNext = !tearStubNext;/);
-  // Capture phase: clones are taken before app.js starts scrambling, so
-  // they show the outgoing code; a disabled/hidden shuffle never tears.
-  assert.match(effects,
-    /document\.addEventListener\("click", onShuffleClick, true\)/);
-  assert.match(effects, /button\.getAttribute\("aria-disabled"\) === "true"/);
-  assert.match(effects, /if \(!ticket \|\| ticket\.hidden \|\| !face \|\| !stub\) return;/);
-});
-
-test("tear clones are decorative and always cleaned up", () => {
-  assert.match(effects, /clone\.setAttribute\("aria-hidden", "true"\)/);
-  assert.match(effects, /clone\.inert = true;/);
-  assert.match(effects, /el\.setAttribute\("tabindex", "-1"\)/);
-  // Cleanup removes the overlay and restores the real ticket/stub, and is
-  // wired to grid replacement, ticket hiding, resize, a safety timeout
-  // and matchMedia revert — no stranded clones or hidden real ticket.
-  assert.match(effects, /layer\.remove\(\);/);
-  assert.match(effects,
-    /gsap\.set\(\[ticket, stub\],\s*\n?\s*\{ clearProps: "transform,opacity,visibility,transformOrigin" \}\)/);
-  assert.match(effects, /const gridWatch = new MutationObserver\(cleanup\);/);
-  assert.match(effects, /if \(ticket\.hidden\) cleanup\(\);/);
-  assert.match(effects, /safety = window\.setTimeout\(cleanup, 1800\);/);
-  assert.match(effects, /if \(activeCleanup\) activeCleanup\(\);/);
-});
-
-test("voucher tear is unmistakable, not a subtle nudge", () => {
-  // Preview feedback: the first tear read as an instant code swap. Both
-  // modes must travel far, rotate clearly and use deep jagged teeth over
-  // ~1.05-1.1s, with the real ticket/stub revealed as the scramble
-  // settles (~600ms) while clones keep falling clear of the new code.
-  assert.match(effects, /teeth\(11, stubRect\.width, 11, false\)/);
-  assert.match(effects, /teeth\(split, length, 11, !stacked\)/);
-  assert.match(effects, /\{ x: 150, y: 90, rotation: 11,/);
-  assert.match(effects, /\{ x: 6, y: 128, rotation: 5,/);
-  assert.match(effects, /\{ x: -24, rotation: -2\.2, duration: 0\.38,/);
-  assert.match(effects, /\{ x: 26, rotation: 2\.6, duration: 0\.38,/);
-  assert.match(effects, /\{ x: -92, y: 80, rotation: -7\.5, duration: 0\.68,/);
-  assert.match(effects, /\{ x: 98, y: 90, rotation: 8, duration: 0\.68,/);
-  assert.match(effects, /\.set\(stub, \{ visibility: "visible" \}, 0\.58\)/);
-  assert.match(effects, /\.set\(ticket, \{ visibility: "visible" \}, 0\.6\)/);
+test("no voucher tear effect remains", () => {
+  // Removed at maintainer request after preview: "Try another" is the
+  // app.js glyph scramble only, with no GSAP clones or overlay layers.
+  const styles = read("assets/styles.css");
+  assert.doesNotMatch(effects, /watchTicketTear|gsap-tear|tearStubNext/);
+  assert.doesNotMatch(styles, /gsap-tear/);
+  assert.match(styles, /\.gsap-animating\{transition:none!important\}/);
 });
