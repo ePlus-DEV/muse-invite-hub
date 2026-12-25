@@ -93,6 +93,8 @@ Caddy handles HTTPS certificates and routes only /healthz and /telegram/webhook 
 
 ## Contributor attribution and Share Code form compatibility
 
+Contributing a code through the bot (`/submit`, the menu Contribute prompt and the final confirmation) also requires subscribing to the public channel [@muse_invite_hub](https://t.me/muse_invite_hub). Membership is checked with `getChatMember` at the prompt, confirmation and final submit stages, so unsubscribing revokes an old confirmation button; if Telegram cannot verify membership, submission fails closed with a retry message. Browsing, `/report`, notifications, watchlist and settings are not gated. The channel username lives in `telegram/channel-gate.mjs` (`SUBMIT_CHANNEL_USERNAME`, no env var); the bot must remain an administrator of the channel for `getChatMember` to answer (it currently is, with Post/Edit/Delete messages only).
+
 A new code submission requires a public Telegram `@username` from the Telegram update, not text claimed by a chat user. The sender must explicitly agree in Telegram to publish their `@username` and public profile URL, and confirm their right to share a public, non-secret code. If no username is configured, the bot does not submit an Issue.
 
 The resulting public **`[Invite] CODE`** Issue uses the exact standard Share Code headings and section order, without any extra Telegram-only section. `Code source` is Telegram; the consented public profile URL appears under **Public confirmation or context**, with `@username` in **Notes**. An internal marker distinguishes the bot-created Issue from a GitHub-owner submission. Numeric user/chat IDs remain private. A profile URL is **not** proof of code ownership or a public source post.

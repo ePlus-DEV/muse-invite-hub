@@ -37,7 +37,11 @@ function makeDeps(services = {}) {
   return {
     sent, calls,
     deps: {
-      telegramApi: async (name, payload) => sent.push({ name, payload }),
+      // Default: channel member, so pre-gate flows behave as before.
+      telegramApi: async (name, payload) => {
+        sent.push({ name, payload });
+        if (name === "getChatMember") return { status: "member" };
+      },
       services: { ...defaults, ...services }
     }
   };
@@ -610,4 +614,122 @@ test("webhook preserves D1 subscribers and deduplicates deliveries", async () =>
   assert.equal(profile.language,"vi");
   assert.equal((await deliver()).status,200);
   assert.equal(sent.length,count);
+});
+
+test("Worker channel gate blocks prompt and /submit until the user joins, preserving the code", async () => {
+  const env = makeEnv();
+  const { deps, sent, calls } = makeDeps();
+  let status = "left";
+  deps.telegramApi = async (name, payload) => {
+    sent.push({ name, payload });
+    if (name === "getChatMember") return { status };
+  };
+  const gateMessage = () => sent.findLast(x => x.name === "sendMessage");
+  const buttons = () => gateMessage().payload.reply_markup.inline_keyboard.flat();
+
+  // Menu Contribute prompt is gated before any code is typed.
+  assert.equal((await handleWebhookRequest(webhook(callback(1000, "t:prompt-submit")), env, deps)).status, 200);
+  assert.match(gateMessage().payload.text, /Join @muse_invite_hub first/);
+  assert.equal(buttons()[0].url, "https://t.me/muse_invite_hub");
+  assert.equal(buttons()[1].callback_data, "t:gate");
+  assert.equal(calls.submit.length, 0);
+
+  // /submit CODE is gated at the confirmation stage, code preserved.
+  assert.equal((await handleWebhookRequest(webhook(message(1001, "/submit TEST42")), env, deps)).status, 200);
+  assert.match(gateMessage().payload.text, /Your code TEST42 is kept/);
+  assert.equal(buttons()[1].callback_data, "t:gate:TEST42");
+  assert.equal(calls.submit.length, 0);
+
+  // Re-check while still not a member shows the gate again.
+  assert.equal((await handleWebhookRequest(webhook(callback(1002, "t:gate:TEST42")), env, deps)).status, 200);
+  assert.match(gateMessage().payload.text, /Join @muse_invite_hub first/);
+  assert.equal(calls.submit.length, 0);
+
+  // After joining, re-check lands on the existing confirmation screen;
+  // nothing is submitted until the user confirms there.
+  status = "member";
+  assert.equal((await handleWebhookRequest(webhook(callback(1003, "t:gate:TEST42")), env, deps)).status, 200);
+  assert.match(gateMessage().payload.text, /PUBLIC GitHub Issue/);
+  assert.equal(buttons()[0].callback_data, "t:submit:TEST42");
+  assert.equal(calls.submit.length, 0);
+  assert.equal((await handleWebhookRequest(webhook(callback(1004, "t:submit:TEST42")), env, deps)).status, 200);
+  assert.equal(calls.submit.length, 1);
+});
+
+test("Worker channel gate re-check without a code opens the enter-code prompt", async () => {
+  const env = makeEnv();
+  const { deps, sent, calls } = makeDeps();
+  let status = "kicked";
+  deps.telegramApi = async (name, payload) => {
+    sent.push({ name, payload });
+    if (name === "getChatMember") return { status };
+    if (name === "sendMessage") return { message_id: 5000 + sent.length };
+  };
+  assert.equal((await handleWebhookRequest(webhook(callback(1010, "t:prompt-submit")), env, deps)).status, 200);
+  assert.match(sent.findLast(x => x.name === "sendMessage").payload.text, /Join @muse_invite_hub first/);
+  status = "member";
+  assert.equal((await handleWebhookRequest(webhook(callback(1011, "t:gate")), env, deps)).status, 200);
+  // The prompt panel edits the gate message in place.
+  assert.match(sent.findLast(x => ["sendMessage", "editMessageText"].includes(x.name)).payload.text,
+    /Enter a SIX-character/);
+  const profile = JSON.parse(await botStateStore(env).get("profile:42"));
+  assert.equal(profile.pending.type, "submit");
+  assert.equal((await handleWebhookRequest(webhook(message(1012, "TEST42")), env, deps)).status, 200);
+  assert.match(sent.findLast(x => x.name === "sendMessage").payload.text, /PUBLIC GitHub Issue/);
+  assert.equal(calls.submit.length, 0);
+});
+
+test("Worker final submit re-checks membership: unsubscribing revokes an old confirmation", async () => {
+  for (const status of ["left", "kicked"]) {
+    const env = makeEnv();
+    const { deps, sent, calls } = makeDeps();
+    let current = "member";
+    deps.telegramApi = async (name, payload) => {
+      sent.push({ name, payload });
+      if (name === "getChatMember") return { status: current };
+    };
+    assert.equal((await handleWebhookRequest(webhook(message(1020, "/submit TEST42")), env, deps)).status, 200);
+    assert.match(sent.findLast(x => x.name === "sendMessage").payload.text, /PUBLIC GitHub Issue/);
+    current = status;
+    assert.equal((await handleWebhookRequest(webhook(callback(1021, "t:submit:TEST42")), env, deps)).status, 200);
+    assert.equal(calls.submit.length, 0, status + " must not reach GitHub");
+    const gate = sent.findLast(x => x.name === "sendMessage");
+    assert.match(gate.payload.text, /Join @muse_invite_hub first/);
+    assert.equal(gate.payload.reply_markup.inline_keyboard[1][0].callback_data, "t:gate:TEST42");
+    assert.equal(await botStateStore(env).get("rl:42"), null,
+      "A gated submit must not consume anti-spam quota");
+  }
+});
+
+test("Worker channel gate fails closed with a distinct retry message on API error", async () => {
+  const env = makeEnv();
+  const { deps, sent, calls } = makeDeps();
+  deps.telegramApi = async (name, payload) => {
+    sent.push({ name, payload });
+    if (name === "getChatMember") throw Error("Telegram getChatMember HTTP 400: chat not found");
+  };
+  assert.equal((await handleWebhookRequest(webhook(callback(1030, "t:submit:TEST42")), env, deps)).status, 200);
+  assert.equal(calls.submit.length, 0);
+  const gate = sent.findLast(x => x.name === "sendMessage");
+  assert.match(gate.payload.text, /Could not verify your channel subscription/);
+  assert.match(gate.payload.text, /Nothing was submitted/);
+  assert.equal(gate.payload.reply_markup.inline_keyboard[0][0].url, "https://t.me/muse_invite_hub");
+  assert.equal(gate.payload.reply_markup.inline_keyboard[1][0].callback_data, "t:gate:TEST42");
+});
+
+test("Worker /report and browsing are not channel-gated", async () => {
+  const env = makeEnv();
+  const { deps, sent, calls } = makeDeps();
+  let membershipChecks = 0;
+  deps.telegramApi = async (name, payload) => {
+    sent.push({ name, payload });
+    if (name === "getChatMember") { membershipChecks++; return { status: "left" }; }
+  };
+  assert.equal((await handleWebhookRequest(webhook(message(1040, "/codes")), env, deps)).status, 200);
+  assert.equal((await handleWebhookRequest(webhook(message(1041, "/report DPNIHH worked")), env, deps)).status, 200);
+  assert.match(sent.findLast(x => x.name === "sendMessage").payload.text, /Report code DPNIHH/);
+  assert.equal((await handleWebhookRequest(webhook(callback(1042, "t:report:DPNIHH:worked")), env, deps)).status, 200);
+  assert.equal(calls.report.length, 1);
+  assert.equal(calls.submit.length, 0);
+  assert.equal(membershipChecks, 0, "Ungated flows must not check channel membership");
 });

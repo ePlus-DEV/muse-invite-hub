@@ -176,7 +176,9 @@ attached later as a Workers custom domain; re-run this step after changing it.
 - `/status DPNIHH` — published or pending Issue status and dated **not-live** invite counts
 - `/privacy` — public GitHub reporting/privacy rules
 - `/cancel` — cancel an inline confirmation
-- `/submit DPNIHH` — confirmation prompt, then a **listed** result (no duplicate Issue)
+- `/submit DPNIHH` — channel-subscription gate (below), confirmation prompt, then a **listed** result (no duplicate Issue)
+
+Code contribution through the bot requires subscribing to the public channel [@muse_invite_hub](https://t.me/muse_invite_hub): `getChatMember` is checked at the Contribute prompt, the confirmation screen and the final submit, and unverifiable membership fails closed. Browsing, `/report`, notifications, watchlist and settings are not gated. The username is the `SUBMIT_CHANNEL_USERNAME` constant in `telegram/channel-gate.mjs` (no Worker env var or secret); the bot must stay an administrator of the channel for the check to work (it currently is, Post/Edit/Delete messages only). OCI behavior is identical.
 - `/report DPNIHH worked` — confirmation prompt. **Only confirm a genuine attempt**,
   because doing so writes a public comment.
 

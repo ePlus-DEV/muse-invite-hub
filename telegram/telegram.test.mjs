@@ -79,6 +79,8 @@ async function withApp(run,services={},opts={}) {
     services:{...defaults,...services},
     telegramApi:async (name,payload)=>{
       sent.push({name,payload});
+      // Default: channel member, so pre-gate flows behave as before.
+      if(name==="getChatMember")return opts.membership?opts.membership():{status:"member"};
       return opts.trackMessageIds&&name==="sendMessage"?
         {message_id:1000+sent.length}:undefined;
     }
@@ -697,4 +699,31 @@ test("parallel Telegram submissions of the same code only create one Issue",asyn
     assert.equal(issues.length,1);
     assert.deepEqual(result.map(x=>x.kind),["submitted","pending"]);
   }finally{globalThis.fetch=original;}
+});
+
+test("OCI channel gate matches Workers: submit requires subscription, report does not",async()=>{
+  let status="left";
+  await withApp(async({post,sent,calls})=>{
+    const gate=()=>sent.findLast(x=>x.name==="sendMessage");
+    assert.equal((await post(callback(1050,"t:prompt-submit"))).status,200);
+    assert.match(gate().payload.text,/Join @muse_invite_hub first/);
+    assert.equal(gate().payload.reply_markup.inline_keyboard[0][0].url,"https://t.me/muse_invite_hub");
+    assert.equal((await post(message(1051,"/submit TEST42"))).status,200);
+    assert.match(gate().payload.text,/Your code TEST42 is kept/);
+    assert.equal(gate().payload.reply_markup.inline_keyboard[1][0].callback_data,"t:gate:TEST42");
+    // An old final-confirmation button cannot bypass the gate.
+    assert.equal((await post(callback(1052,"t:submit:TEST42"))).status,200);
+    assert.equal(calls.submit.length,0);
+    // Reporting stays ungated for non-subscribers.
+    assert.equal((await post(message(1053,"/report DPNIHH worked"))).status,200);
+    assert.equal((await post(callback(1054,"t:report:DPNIHH:worked"))).status,200);
+    assert.equal(calls.report.length,1);
+    // After joining, re-check returns to confirmation, never auto-submits.
+    status="member";
+    assert.equal((await post(callback(1055,"t:gate:TEST42"))).status,200);
+    assert.match(gate().payload.text,/PUBLIC GitHub Issue/);
+    assert.equal(calls.submit.length,0);
+    assert.equal((await post(callback(1056,"t:submit:TEST42"))).status,200);
+    assert.equal(calls.submit.length,1);
+  },{},{membership:()=>({status})});
 });
