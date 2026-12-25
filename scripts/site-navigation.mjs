@@ -25,6 +25,7 @@ ${navLink(home, "home", "fa-solid fa-house", "Home")}
 ${navLink(countries, "countries", "fa-solid fa-earth-americas", "Country map")}
 ${navLink(current === "home" ? "#about" : prefix + "#about", "about", "fa-regular fa-circle-question", "About")}
         <a href="https://github.com/ePlus-DEV/muse-invite-hub" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-github" aria-hidden="true"></i> GitHub</a>
+        <a href="https://t.me/muse_invite_hub" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-telegram" aria-hidden="true"></i> Telegram</a>
         <a class="nav-mobile-share" href="${share}" data-contribute-trigger aria-haspopup="dialog"><i class="fa-solid fa-plus" aria-hidden="true"></i> Share code</a>
       </nav>
       <a class="button button-primary nav-share" href="${share}" data-contribute-trigger aria-haspopup="dialog"><i class="fa-solid fa-plus" aria-hidden="true"></i> Share code</a>

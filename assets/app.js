@@ -286,6 +286,7 @@
       // One-shot marker for the GSAP copy pulse: set only here, after a
       // resolved clipboard write/fallback, never on cross-tab re-sync.
       button.dataset.copyConfirmed = "true";
+      window.dispatchEvent?.(new CustomEvent("muse:code-copied"));
       syncCopiedCards();
       if (isCurrent()) button.replaceChildren(icon("fa-solid fa-check"), document.createTextNode(" Copied!"));
       announcer.textContent = "Copied " + value + " on this device. This does not confirm Muse redemption.";
