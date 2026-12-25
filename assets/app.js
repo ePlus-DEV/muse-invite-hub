@@ -1036,19 +1036,23 @@
       viewButton.focus({ preventScroll: true });
       if (layout !== openingLayout) hero?.scrollIntoView({ block: "start" });
     });
-    form.addEventListener("change", event => {
-      if (event.target.name === "theme" || event.target.name === "accent") return;
+    function applyView() {
       const nextSize = sizeInput ? validPageSize(sizeInput.value) : pageSize;
       const reset = browse !== form.elements.browse.value || pageSize !== nextSize;
       browse = form.elements.browse.value;
       layout = form.elements.layout.value;
       pageSize = nextSize;
       if (sizeInput) sizeInput.value = String(pageSize);
+      applyLayout();
+      render(reset);
+    }
+    form.addEventListener("muse:sync-view", applyView);
+    form.addEventListener("change", event => {
+      if (event.target.name === "theme" || event.target.name === "accent") return;
+      applyView();
       try {
         localStorage.setItem(viewKey, JSON.stringify({ layout, browse, pageSize }));
       } catch { /* Session-only preferences still work. */ }
-      applyLayout();
-      render(reset);
     });
   }
 
