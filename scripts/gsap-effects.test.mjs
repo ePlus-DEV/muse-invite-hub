@@ -59,6 +59,17 @@ test("start re-checks reduced motion and creates tweens inside the context", () 
   assert.match(effects, /context\.add\(\(\) => \{\n\s+introTimeline\(\);\n\s+scrollReveals\(\);\n\s+\}\);/);
 });
 
+test("detached card batches are released, reduced-motion revert unmarks", () => {
+  // Search/filter/sort replacements detach the animating batch: its tween
+  // is killed and the nodes released instead of retained until next batch.
+  assert.match(effects, /!activeBatch\.every\(card => card\.isConnected\)/);
+  assert.match(effects, /if \(activeBatch === batch\) activeBatch = \[\];/);
+  // Toggling reduced motion mid-animation must not strand .gsap-animating
+  // (transition:none) on elements after the context reverts.
+  assert.match(effects,
+    /querySelectorAll\("\.gsap-animating"\)\s*\n\s*\.forEach\(el => el\.classList\.remove\("gsap-animating"\)\)/);
+});
+
 test("no voucher tear effect remains", () => {
   // Removed at maintainer request after preview: "Try another" is the
   // app.js glyph scramble only, with no GSAP clones or overlay layers.
