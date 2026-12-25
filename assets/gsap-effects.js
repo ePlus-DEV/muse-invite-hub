@@ -324,7 +324,7 @@
           stub.classList.remove("gsap-animating");
         };
         activeCleanup = cleanup;
-        safety = window.setTimeout(cleanup, 1400);
+        safety = window.setTimeout(cleanup, 1800);
         // A filter/page/layout change cancels the scramble in app.js; the
         // tear must not outlive it. Grid replacement or the ticket being
         // hidden both end the tear and restore the real ticket at once.
@@ -353,9 +353,9 @@
           timeline = gsap.timeline({ onComplete: cleanup });
           if (stubMode) {
             const clone = piece(stub, stacked
-              ? `polygon(${teeth(7, stubRect.width, 7, false).join(",")},` +
+              ? `polygon(${teeth(11, stubRect.width, 11, false).join(",")},` +
                 `100% 100%,0 100%)`
-              : `polygon(${teeth(7, stubRect.height, 7, true).join(",")},` +
+              : `polygon(${teeth(11, stubRect.height, 11, true).join(",")},` +
                 `100% 100%,100% 0)`);
             Object.assign(clone.style, {
               left: `${stubRect.left - ticketRect.left}px`,
@@ -364,21 +364,28 @@
               height: `${stubRect.height}px`
             });
             stub.style.visibility = "hidden";
+            // Tension first (a quick counter-pull against the perforation),
+            // then the rip: the stub tears far away and keeps falling past
+            // the reveal, fading only once it is clear of the settled code.
             timeline
               .to(clone, stacked
-                ? { x: 12, y: 68, rotation: 2.5, opacity: 0,
-                    transformOrigin: "50% 0%", duration: 0.6,
-                    ease: "power2.in" }
-                : { x: 54, y: 30, rotation: 4.5, opacity: 0,
-                    transformOrigin: "0% 50%", duration: 0.6,
-                    ease: "power2.in" }, 0.05)
+                ? { y: -7, rotation: -0.8, transformOrigin: "50% 0%",
+                    duration: 0.13, ease: "power2.out" }
+                : { x: -8, rotation: -1.2, transformOrigin: "0% 50%",
+                    duration: 0.13, ease: "power2.out" }, 0)
+              .to(clone, stacked
+                ? { x: 6, y: 128, rotation: 5, transformOrigin: "50% 0%",
+                    duration: 0.92, ease: "power2.in" }
+                : { x: 150, y: 90, rotation: 11, transformOrigin: "0% 50%",
+                    duration: 0.92, ease: "power2.in" }, 0.13)
+              .to(clone, { opacity: 0, duration: 0.45, ease: "power1.in" }, 0.6)
               .set(stub, { visibility: "visible" }, 0.58)
               .from(stub, stacked
-                ? { y: 24, opacity: 0, duration: 0.32, ease: "power3.out",
+                ? { y: 42, opacity: 0, duration: 0.42, ease: "back.out(1.6)",
                     clearProps: "transform,opacity,visibility,transformOrigin" }
-                : { x: 30, opacity: 0, rotation: 1.4,
-                    transformOrigin: "0% 50%", duration: 0.32,
-                    ease: "power3.out",
+                : { x: 56, opacity: 0, rotation: 2.2,
+                    transformOrigin: "0% 50%", duration: 0.42,
+                    ease: "back.out(1.6)",
                     clearProps: "transform,opacity,visibility,transformOrigin" }, 0.58);
             markAnimating(stub);
             timeline.eventCallback("onComplete", () => {
@@ -388,7 +395,7 @@
           } else {
             const split = stacked ? faceRect.height : faceRect.width;
             const length = stacked ? ticketRect.width : ticketRect.height;
-            const edge = teeth(split, length, 7, !stacked);
+            const edge = teeth(split, length, 11, !stacked);
             const first = piece(ticket, stacked
               ? `polygon(0 0,100% 0,${[...edge].reverse().join(",")})`
               : `polygon(0 0,${edge.join(",")},0 100%)`);
@@ -396,26 +403,31 @@
               ? `polygon(${edge.join(",")},100% 100%,0 100%)`
               : `polygon(${edge.join(",")},100% 100%,100% 0)`);
             ticket.style.visibility = "hidden";
+            // Split wide first and hold the jagged gap open long enough to
+            // read as a tear, then both halves drop away past the reveal,
+            // fading only once clear of the settled code.
             timeline
               .to(first, stacked
-                ? { y: -8, rotation: -0.5, duration: 0.3, ease: "power1.out" }
-                : { x: -8, rotation: -0.5, duration: 0.3, ease: "power1.out" }, 0)
+                ? { y: -22, rotation: -1.6, duration: 0.38, ease: "power2.out" }
+                : { x: -24, rotation: -2.2, duration: 0.38, ease: "power2.out" }, 0)
               .to(second, stacked
-                ? { y: 10, rotation: 0.6, duration: 0.3, ease: "power1.out" }
-                : { x: 10, rotation: 0.6, duration: 0.3, ease: "power1.out" }, 0)
+                ? { y: 26, rotation: 1.8, duration: 0.38, ease: "power2.out" }
+                : { x: 26, rotation: 2.6, duration: 0.38, ease: "power2.out" }, 0)
               .to(first, stacked
-                ? { x: -16, y: -34, rotation: -1.8, opacity: 0,
-                    duration: 0.55, ease: "power2.in" }
-                : { x: -40, y: 20, rotation: -2.4, opacity: 0,
-                    duration: 0.55, ease: "power2.in" }, 0.3)
+                ? { x: -48, y: 64, rotation: -6, duration: 0.68,
+                    ease: "power2.in" }
+                : { x: -92, y: 80, rotation: -7.5, duration: 0.68,
+                    ease: "power2.in" }, 0.42)
               .to(second, stacked
-                ? { x: 14, y: 58, rotation: 2, opacity: 0,
-                    duration: 0.55, ease: "power2.in" }
-                : { x: 54, y: 32, rotation: 2.8, opacity: 0,
-                    duration: 0.55, ease: "power2.in" }, 0.3)
+                ? { x: 44, y: 112, rotation: 6.5, duration: 0.68,
+                    ease: "power2.in" }
+                : { x: 98, y: 90, rotation: 8, duration: 0.68,
+                    ease: "power2.in" }, 0.42)
+              .to([first, second],
+                { opacity: 0, duration: 0.45, ease: "power1.in" }, 0.65)
               // Reveal the real ticket as the scramble settles (~600ms);
               // the separating halves uncover the new code.
-              .set(ticket, { visibility: "visible" }, 0.58);
+              .set(ticket, { visibility: "visible" }, 0.6);
           }
         });
       };
