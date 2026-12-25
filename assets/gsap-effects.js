@@ -6,7 +6,8 @@
   // gsap.from() tween on transform/opacity, so if GSAP fails to load, is
   // blocked, or the visitor prefers reduced motion, the page renders
   // exactly as it does without this file. Nothing here touches directory
-  // state, copy/save logic, or the skeleton release timing.
+  // state or the skeleton release timing; the only app.js coupling is the
+  // one-shot data-copy-confirmed marker it sets after a resolved copy.
   const gsap = window.gsap;
   if (!gsap || typeof gsap.matchMedia !== "function") return;
 
@@ -27,6 +28,26 @@
     const hasScrollTrigger = Boolean(window.ScrollTrigger);
     const cleanups = [];
     let started = false;
+    let revealsReady = false;
+    let refreshFrame = 0;
+
+    // Directory layout changes (search/filter/sort removing cards, Load
+    // more appending) move the reveal sections, so cached ScrollTrigger
+    // thresholds go stale — a section pulled above the fold could stay
+    // stuck at its from() opacity because its trigger point now sits past
+    // the maximum scroll. Coalesce refreshes into one per frame.
+    function scheduleRefresh() {
+      if (!hasScrollTrigger || !revealsReady || refreshFrame) return;
+      refreshFrame = window.requestAnimationFrame(() => {
+        refreshFrame = 0;
+        if (revealsReady) window.ScrollTrigger.refresh();
+      });
+    }
+    cleanups.push(() => {
+      revealsReady = false;
+      if (refreshFrame) window.cancelAnimationFrame(refreshFrame);
+      refreshFrame = 0;
+    });
 
     function introTimeline() {
       const heroBits = gsap.utils.toArray(
@@ -82,36 +103,90 @@
             scrollTrigger: { trigger: section, start: "top 90%", once: true }
           });
         });
+      revealsReady = true;
       const refresh = () => window.ScrollTrigger.refresh();
       window.addEventListener("load", refresh);
       cleanups.push(() => window.removeEventListener("load", refresh));
     }
 
-    // Card stagger: first render and pure appends (Load more / auto-scroll)
-    // only. Search, filter, sort and pagination replace the grid with a
-    // different sequence and must stay instant, so they never animate.
+    // Card stagger: first render, true appends (Load more / auto-scroll)
+    // and deliberate pagination turns. Search, filter and sort re-render
+    // the grid with fresh card nodes and must stay instant, so appends are
+    // detected by retained DOM node identity — app.js appends via
+    // grid.append() but replaces via grid.replaceChildren(...new cards).
+    // Code-sequence comparison cannot tell those apart (an emptied grid, or
+    // a broadened filter whose results start with the previous codes, looks
+    // like an append by sequence alone). Pagination also replaces, so it is
+    // distinguished by the control interaction itself: a one-shot flag set
+    // in the capture phase, consumed by the next grid mutation, and expired
+    // on the next macrotask if that mutation never comes (no-op page turn),
+    // so it can never leak into a later search/filter replacement.
     function watchCards() {
       if (!grid) return;
-      let previousCodes = [];
-      let firstRender = true;
+      let previousCards = null;
+      let seenCards = false;
       let queued = false;
+      let pageTurnPending = false;
+      let activeBatch = [];
+
+      const armPageTurn = () => {
+        pageTurnPending = true;
+        window.setTimeout(() => { pageTurnPending = false; }, 0);
+      };
+      const onPageControlClick = event => {
+        if (event.target.closest("#previous-page, #next-page")) armPageTurn();
+      };
+      const onPageControlChange = event => {
+        const target = event.target;
+        // Page select, plus page-size / browse-mode in view preferences:
+        // deliberate view changes, treated as pagination turns.
+        if (target.id === "directory-page" || target.id === "view-page-size" ||
+            target.name === "browse") armPageTurn();
+      };
+      document.addEventListener("click", onPageControlClick, true);
+      document.addEventListener("change", onPageControlChange, true);
 
       const inspect = () => {
         queued = false;
         const cards = [...grid.querySelectorAll(":scope > .code-card")];
-        const codes = cards.map(card => card.dataset.code || "");
-        const isAppend = codes.length > previousCodes.length &&
-          previousCodes.every((code, index) => codes[index] === code);
-        let batch = [];
-        if (firstRender && codes.length) {
-          batch = cards.slice(0, MAX_CARD_BATCH);
-          firstRender = false;
-        } else if (isAppend) {
-          batch = cards.slice(previousCodes.length, previousCodes.length + MAX_CARD_BATCH);
+        // Any grid change can move the reveal sections; refresh trigger
+        // positions whether or not this change animates.
+        scheduleRefresh();
+        if (previousCards === null) {
+          // Cards already in the DOM when the watcher attached are only
+          // recorded, never animated: the skeleton has already released
+          // and they may already be on screen, so a late stagger would
+          // flash visible content. Recording them also stops the next
+          // replacement being mistaken for the first render.
+          previousCards = cards;
+          seenCards = cards.length > 0;
+          return;
         }
-        previousCodes = codes;
+        const isAppend = previousCards.length > 0 &&
+          cards.length > previousCards.length &&
+          previousCards.every((card, index) => cards[index] === card);
+        const pageTurn = pageTurnPending;
+        pageTurnPending = false;
+        let batch = [];
+        if (!seenCards && cards.length) {
+          batch = cards.slice(0, MAX_CARD_BATCH);
+          seenCards = true;
+        } else if (isAppend) {
+          batch = cards.slice(previousCards.length, previousCards.length + MAX_CARD_BATCH);
+        } else if (pageTurn && cards.length) {
+          batch = cards.slice(0, MAX_CARD_BATCH);
+        }
+        previousCards = cards;
         if (!batch.length) return;
         context.add(() => {
+          // Rapid page turns: settle any previous batch instantly instead
+          // of stacking tweens or stranding cards below full opacity.
+          if (activeBatch.length) {
+            gsap.killTweensOf(activeBatch);
+            gsap.set(activeBatch, { clearProps: "transform,opacity" });
+            activeBatch.forEach(el => el.classList.remove("gsap-animating"));
+          }
+          activeBatch = batch;
           markAnimating(batch);
           gsap.from(batch, {
             y: 18, opacity: 0, duration: 0.45, stagger: 0.04,
@@ -128,30 +203,30 @@
         queueMicrotask(inspect);
       });
       observer.observe(grid, { childList: true });
-      cleanups.push(() => observer.disconnect());
+      // Establish the baseline now so pre-existing cards are inspected
+      // instead of leaving the first-render state armed indefinitely.
+      inspect();
+      cleanups.push(() => {
+        observer.disconnect();
+        document.removeEventListener("click", onPageControlClick, true);
+        document.removeEventListener("change", onPageControlChange, true);
+      });
     }
 
-    // Copy success pulse: app.js flips data-copied to "true" only after a
-    // resolved clipboard write. Pulse only when that follows a real click
-    // on the same button, so cross-tab syncs stay quiet.
+    // Copy success pulse: app.js sets data-copy-confirmed="true" on the
+    // button only after a resolved clipboard write/fallback, immediately
+    // before syncCopiedCards(). Consuming that one-shot marker pulses
+    // exactly on real copies — however long the clipboard took — while
+    // cross-tab data-copied re-syncs (which never set the marker) and
+    // failed copies stay quiet.
     function watchCopy() {
       if (!grid) return;
-      let clickedButton = null;
-      let clickedAt = 0;
-      const onClick = event => {
-        const button = event.target.closest(".card-copy");
-        if (button) {
-          clickedButton = button;
-          clickedAt = performance.now();
-        }
-      };
-      grid.addEventListener("click", onClick);
       const observer = new MutationObserver(mutations => {
         for (const mutation of mutations) {
           const button = mutation.target;
+          if (button.dataset.copyConfirmed !== "true") continue;
+          delete button.dataset.copyConfirmed;
           if (button.dataset.copied !== "true") continue;
-          if (button !== clickedButton || performance.now() - clickedAt > 1500) continue;
-          clickedButton = null;
           context.add(() => {
             markAnimating(button);
             gsap.fromTo(button, { scale: 0.96 }, {
@@ -163,19 +238,23 @@
         }
       });
       observer.observe(grid, {
-        attributes: true, attributeFilter: ["data-copied"], subtree: true
+        attributes: true, attributeFilter: ["data-copy-confirmed"], subtree: true
       });
-      cleanups.push(() => {
-        grid.removeEventListener("click", onClick);
-        observer.disconnect();
-      });
+      cleanups.push(() => observer.disconnect());
     }
 
     function start() {
-      if (started) return;
+      // Re-check the query: start() is reached from observers/timers that
+      // can fire after the visitor switches to reduced motion, and the
+      // tweens must be created inside the matchMedia context so a later
+      // revert kills them instead of leaving reveals stranded.
+      if (started ||
+          !window.matchMedia("(prefers-reduced-motion: no-preference)").matches) return;
       started = true;
-      introTimeline();
-      scrollReveals();
+      context.add(() => {
+        introTimeline();
+        scrollReveals();
+      });
     }
 
     // The full-page skeleton hides <main> until app.js releases it; starting

@@ -283,6 +283,9 @@
       } catch { /* Disabled storage should not undo a successful clipboard copy. */ }
       if (stored) copiedCodes = new Set(stored);
       else copiedCodes.add(value);
+      // One-shot marker for the GSAP copy pulse: set only here, after a
+      // resolved clipboard write/fallback, never on cross-tab re-sync.
+      button.dataset.copyConfirmed = "true";
       syncCopiedCards();
       if (isCurrent()) button.replaceChildren(icon("fa-solid fa-check"), document.createTextNode(" Copied!"));
       announcer.textContent = "Copied " + value + " on this device. This does not confirm Muse redemption.";
@@ -291,6 +294,9 @@
       announcer.textContent = "Unable to copy automatically. Open details to select the code.";
     }
     window.setTimeout(() => {
+      // The pulse normally consumes the marker immediately; clear it here
+      // too so it never lingers when GSAP is absent or motion is reduced.
+      delete button.dataset.copyConfirmed;
       if (button.isConnected && isCurrent()) {
         const card = button.closest(".code-card");
         if (card) updateCopiedCard(card);
