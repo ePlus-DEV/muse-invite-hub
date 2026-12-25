@@ -560,6 +560,7 @@
       setCopiedAppearance(true);
       setLabel("Copied!", "fa-solid fa-check");
       live.textContent = "Copied invitation code " + value + " on this device. This does not confirm Muse redemption.";
+      window.dispatchEvent?.(new CustomEvent("muse:code-copied"));
       restoreCopyLabel();
     } catch {
       setLabel("Copy failed", "fa-solid fa-xmark");

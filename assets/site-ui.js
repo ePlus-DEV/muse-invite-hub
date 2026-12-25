@@ -624,6 +624,7 @@
       </div>
     </div>
     <p class="contribute-dialog-safety"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Telegram requires your consent before publishing your public @username. Submissions require review; invite code validity is not guaranteed.</p>
+    <p class="contribute-dialog-channel"><i class="fa-brands fa-telegram" aria-hidden="true"></i> Just want new-code alerts? <a href="https://t.me/muse_invite_hub" target="_blank" rel="noopener noreferrer">Join @muse_invite_hub on Telegram</a>.</p>
   </dialog>`;
       shareDialog = template.content?.firstElementChild || null;
       if (shareDialog) document.body.append(shareDialog);
@@ -680,6 +681,57 @@
         if (window.location.hash === "#about") revealAbout();
       });
       if (window.location.hash === "#about") revealAbout();
+    }
+
+    // After-copy channel prompt: shown once per session after a successful
+    // copy (app.js/detail.js dispatch muse:code-copied), never on page load
+    // and never gating the copy. Dismissing (or joining) persists locally.
+    if (document.body && typeof document.createElement === "function" &&
+        typeof window.addEventListener === "function") {
+      const promptKey = "muse.channelPrompt.dismissed.v1";
+      let promptShown = false;
+      const promptDismissed = () => {
+        try { return window.localStorage?.getItem(promptKey) === "1"; }
+        catch { return false; }
+      };
+      window.addEventListener("muse:code-copied", () => {
+        if (promptShown || promptDismissed()) return;
+        promptShown = true;
+        const toast = document.createElement("div");
+        toast.className = "channel-toast";
+        toast.setAttribute("role", "status");
+        const icon = document.createElement("i");
+        icon.className = "fa-brands fa-telegram";
+        icon.setAttribute("aria-hidden", "true");
+        const text = document.createElement("p");
+        const strong = document.createElement("strong");
+        strong.textContent = "Code copied!";
+        const span = document.createElement("span");
+        span.textContent = "Get new codes on Telegram.";
+        text.append(strong, span);
+        const join = document.createElement("a");
+        join.className = "button button-primary channel-toast-join";
+        join.href = "https://t.me/muse_invite_hub";
+        join.target = "_blank";
+        join.rel = "noopener noreferrer";
+        join.textContent = "Join channel";
+        const close = document.createElement("button");
+        close.type = "button";
+        close.className = "channel-toast-close";
+        close.setAttribute("aria-label", "Dismiss Telegram channel prompt");
+        close.textContent = "×";
+        const dismiss = persist => {
+          if (persist) {
+            try { window.localStorage?.setItem(promptKey, "1"); } catch {}
+          }
+          toast.remove();
+        };
+        close.addEventListener("click", () => dismiss(true));
+        join.addEventListener("click", () => dismiss(true));
+        toast.append(icon, text, join, close);
+        document.body.append(toast);
+        window.setTimeout?.(() => dismiss(false), 14000);
+      });
     }
 
     if (topButton) {
