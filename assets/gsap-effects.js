@@ -47,6 +47,11 @@
       revealsReady = false;
       if (refreshFrame) window.cancelAnimationFrame(refreshFrame);
       refreshFrame = 0;
+      // Switching to reduced motion mid-animation reverts the tweens, but
+      // the marker class is ours: leaving it behind would keep
+      // transition:none on those elements for the rest of the visit.
+      document.querySelectorAll(".gsap-animating")
+        .forEach(el => el.classList.remove("gsap-animating"));
     });
 
     function introTimeline() {
@@ -177,6 +182,14 @@
           batch = cards.slice(0, MAX_CARD_BATCH);
         }
         previousCards = cards;
+        // A replacement (search/filter/sort) detaches the previous batch:
+        // settle and release it instead of tweening detached nodes and
+        // retaining them until the next animated batch.
+        if (activeBatch.length && !activeBatch.every(card => card.isConnected)) {
+          gsap.killTweensOf(activeBatch);
+          activeBatch.forEach(el => el.classList.remove("gsap-animating"));
+          activeBatch = [];
+        }
         if (!batch.length) return;
         context.add(() => {
           // Rapid page turns: settle any previous batch instantly instead
@@ -188,11 +201,15 @@
           }
           activeBatch = batch;
           markAnimating(batch);
+          const releaseBatch = function () {
+            unmarkAnimating.call(this);
+            if (activeBatch === batch) activeBatch = [];
+          };
           gsap.from(batch, {
             y: 18, opacity: 0, duration: 0.45, stagger: 0.04,
             ease: "power2.out", overwrite: "auto",
             clearProps: "transform,opacity",
-            onComplete: unmarkAnimating, onInterrupt: unmarkAnimating
+            onComplete: releaseBatch, onInterrupt: releaseBatch
           });
         });
       };
@@ -210,6 +227,8 @@
         observer.disconnect();
         document.removeEventListener("click", onPageControlClick, true);
         document.removeEventListener("change", onPageControlChange, true);
+        activeBatch = [];
+        previousCards = null;
       });
     }
 
