@@ -58,3 +58,31 @@ test("start re-checks reduced motion and creates tweens inside the context", () 
     /!window\.matchMedia\("\(prefers-reduced-motion: no-preference\)"\)\.matches\) return;/);
   assert.match(effects, /context\.add\(\(\) => \{\n\s+introTimeline\(\);\n\s+scrollReveals\(\);\n\s+\}\);/);
 });
+
+test("voucher tear alternates stub and full-ticket modes per shuffle", () => {
+  assert.match(effects, /function watchTicketTear\(\)/);
+  assert.match(effects, /let tearStubNext = true;/);
+  assert.match(effects, /tearStubNext = !tearStubNext;/);
+  // Capture phase: clones are taken before app.js starts scrambling, so
+  // they show the outgoing code; a disabled/hidden shuffle never tears.
+  assert.match(effects,
+    /document\.addEventListener\("click", onShuffleClick, true\)/);
+  assert.match(effects, /button\.getAttribute\("aria-disabled"\) === "true"/);
+  assert.match(effects, /if \(!ticket \|\| ticket\.hidden \|\| !face \|\| !stub\) return;/);
+});
+
+test("tear clones are decorative and always cleaned up", () => {
+  assert.match(effects, /clone\.setAttribute\("aria-hidden", "true"\)/);
+  assert.match(effects, /clone\.inert = true;/);
+  assert.match(effects, /el\.setAttribute\("tabindex", "-1"\)/);
+  // Cleanup removes the overlay and restores the real ticket/stub, and is
+  // wired to grid replacement, ticket hiding, resize, a safety timeout
+  // and matchMedia revert — no stranded clones or hidden real ticket.
+  assert.match(effects, /layer\.remove\(\);/);
+  assert.match(effects,
+    /gsap\.set\(\[ticket, stub\],\s*\n?\s*\{ clearProps: "transform,opacity,visibility,transformOrigin" \}\)/);
+  assert.match(effects, /const gridWatch = new MutationObserver\(cleanup\);/);
+  assert.match(effects, /if \(ticket\.hidden\) cleanup\(\);/);
+  assert.match(effects, /safety = window\.setTimeout\(cleanup, 1400\);/);
+  assert.match(effects, /if \(activeCleanup\) activeCleanup\(\);/);
+});
