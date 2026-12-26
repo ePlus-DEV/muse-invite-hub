@@ -114,7 +114,7 @@ test("signed Worker paging batches D1 markers and resumes after a lost first res
     logger:{warn:m=>logs.push(m),info:m=>logs.push(m)}});
   assert.equal(result.pages,3);
   assert.equal(reads,2,"only first page and its retry read the full catalog");
-  assert.deepEqual(delivered,[1,2,3,5,6,7,8]);
+  assert.deepEqual(delivered,[1,2,3,5,6,7,8,"@muse_invite_hub"],"subscribers plus exactly one channel digest");
   assert.ok(counts.every(n=>n<30),JSON.stringify(counts));
   const {makeWorkerNotifyState}=await import("../telegram/notify-worker.mjs");
   const deliveredState=makeWorkerNotifyState(store);
@@ -125,7 +125,7 @@ test("signed Worker paging batches D1 markers and resumes after a lost first res
   assert.equal(JSON.parse(await store.get("notify:baseline")).length,1600);
   assert.doesNotMatch(logs.join(" "),/profile:|notify:sent:/);
   await reconcileTelegramNotifications({...settings,fetchImpl});
-  assert.equal(delivered.length,7);
+  assert.equal(delivered.length,8,"replay sends neither subscriber nor channel duplicates");
 });
 
 test("timeout while reading the response body retries the same page",async()=>{
