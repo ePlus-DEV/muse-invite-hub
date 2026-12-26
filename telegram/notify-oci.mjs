@@ -23,9 +23,12 @@ export function makeNodeNotifyState(dataDir) {
       delete digest[id];
     }
   }
+  // Channel digest state shares the private file; absent in old files.
+  // Shape is validated by channel-digest.mjs before any post.
+  let channel=saved.channel&&typeof saved.channel==="object"?saved.channel:null;
   const save=()=>{
     const tmp=filename+".tmp";
-    writeFileSync(tmp,JSON.stringify({baseline:saved.baseline,sent:[...sent],digest}),{mode:0o600});
+    writeFileSync(tmp,JSON.stringify({baseline:saved.baseline,sent:[...sent],digest,channel}),{mode:0o600});
     renameSync(tmp,filename);
   };
   return {
@@ -51,6 +54,9 @@ export function makeNodeNotifyState(dataDir) {
         if(Date.now()-item.at>3600000)delete digest[key];
       save();
     },
+    // No lease: this runtime is a single Node process owning the file.
+    async getChannelDigest(){return channel;},
+    async setChannelDigest(value){channel=value;save();},
     async wasSent(id,code){return sent.has(id+":"+code);},
     async markSent(id,code) {
       if(!isNotificationKey(code))throw Error("Bad delivered code");

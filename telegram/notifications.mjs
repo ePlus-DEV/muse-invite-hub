@@ -2,6 +2,7 @@
  * A signed Pages event never establishes Muse validity or code ownership.
  */
 import { notificationView } from "./notification-view.mjs";
+import { runChannelDigest } from "./channel-digest.mjs";
 import { tr } from "./i18n.mjs";
 import { notificationSettings } from "./profiles.mjs";
 export const NOTIFY_PATH="/telegram/notify";
@@ -172,8 +173,11 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
     return [];
   });
   if(!newCodes.length){
+    // A held channel digest flushes on any later publication event, even
+    // one with no new listings, once its cadence window has passed.
+    const channel=await runChannelDigest({state,send,now,logger});
     if(JSON.stringify(current)!==JSON.stringify(previous))await state.setBaseline(current);
-    return {sent:0,complete:true};
+    return {sent:0,complete:true,...(channel?{channel}:{})};
   }
   // Keep each Worker request short: Telegram API/D1 latency can trigger 503
   // when a single request attempts too many subscribers.
@@ -246,8 +250,13 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
     }
   }
   if(cursor)return {sent,complete:false,nextCursor:cursor};
+  // Channel digest runs once, after the last subscriber page: first
+  // listings only (bare codes), never quota updates. A channel send
+  // failure keeps codes pending and does not fail this request.
+  const channel=await runChannelDigest({state,send,now,logger,
+    newCodes:newCodes.filter(code=>CODE.test(code))});
   await state.setBaseline(current);
-  return {sent,complete:true};
+  return {sent,complete:true,...(channel?{channel}:{})};
 }
 
 export async function notificationResponse(request,{secret,state,catalog,send,edit,logger}) {
