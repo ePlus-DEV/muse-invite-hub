@@ -119,7 +119,7 @@ test("overlapping D1 workers send once and only success advances the baseline",a
   assert.equal(await store.get("notify:sent:7:BBB222"),"1");
   assert.equal(JSON.parse(await store.get("notify:digest:7")).messageId,1);
   assert.equal((await run({send})).sent,0);
-  assert.equal(attempts,1);
+  assert.equal(attempts,2,"one subscriber send plus one channel digest post");
 });
 
 test("D1 rejects stale lease writes and releases only the current owner's lock",async()=>{
@@ -197,7 +197,7 @@ test("a batch commits two rows and retries honor packed and individual markers",
   assert.equal(await store.get("notify:sent:7:CCC333"),null);
   await store.put("notify:baseline",'["U:AAA111"]');
   await run({catalog,send});
-  assert.equal(sends,1);
+  assert.equal(sends,2,"subscriber batch plus one channel digest; retry sends neither");
   const state=makeWorkerNotifyState(store);
   assert.deepEqual(await state.pendingCodes(7,["OLD111","BBB222","CCC333","DDD444"]),["DDD444"]);
   assert.deepEqual(await state.pendingCodes(8,["CCC333"]),["CCC333"]);
@@ -380,7 +380,7 @@ test("sparse pages retain signed snapshot, delivery cap and retry deduplication"
   assert.equal((await run(first.nextCursor)).sent, 0);
   assert.equal(await store.get("notify:baseline"), '["U:AAA111"]');
   assert.equal((await run(second.nextCursor)).complete, true);
-  assert.deepEqual(sent, [118,119,120,121]);
+  assert.deepEqual(sent, [118,119,120,121,"@muse_invite_hub"]);
 });
 
 test("notification telemetry retains first-row and lease behavior without extra queries",async()=>{

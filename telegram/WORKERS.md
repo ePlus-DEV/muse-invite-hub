@@ -205,6 +205,27 @@ D1 state (processed update IDs, rate limits) is unaffected by redeploys.
 
 After the interactive menu is merged, set `TELEGRAM_NOTIFY_SECRET` with `npx wrangler secret put TELEGRAM_NOTIFY_SECRET`. Reuse the **same private value** in the GitHub Actions repository secret and configure the repository Actions variable `TELEGRAM_NOTIFY_URL` with the HTTPS Worker `/telegram/notify` URL. This is not the public GitHub Pages host. Do not put secrets in wrangler.toml or URLs. D1 holds private `profile:` preferences, notification baseline and per-recipient delivery markers. No cron is required. The first verified deployment initializes the catalog baseline without messaging subscribers about old codes; subsequent deployments send only newly published codes. Failed/retried requests can rarely repeat a message. Senders can opt out through the bot.
 
+### Channel digest posts
+
+The same signed publication event also feeds the public channel
+[@muse_invite_hub](https://t.me/muse_invite_hub) (`telegram/channel-digest.mjs`,
+username reused from `channel-gate.mjs`; no new secret, env var or cron).
+Newly listed codes — first listings only, never quota updates — accumulate
+in D1 key `channel:digest` (`pending`/`posted` lists plus `lastPostAt`;
+OCI keeps the same shape in `notification-state.json`), deduplicated
+against both lists so publication retries never re-post a code. State
+starts empty, so deploying never backfills historic codes. A digest posts
+when at least 5 codes are pending or 6 hours have passed since the last
+post, with a hard minimum of 2 hours between posts (typically 2–4 posts a
+day; the first digest posts on the first new listing). Posts show at most
+3 codes linked to their detail pages, an "…and X more" line, and Browse /
+Share buttons. Triggers only arrive on publication events, so a held digest
+flushes on the next event after its window. A channel send failure keeps
+codes pending and never fails subscriber delivery or the notify request;
+the bot must stay a channel administrator with Post messages permission.
+There is no kill-switch env var: disabling channel posts is a code change
+(remove the `runChannelDigest` calls in `notifications.mjs`).
+
 ## Telegram bot languages
 
 The Telegram bot supports **Tiếng Việt, English and 日本語** consistently
