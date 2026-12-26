@@ -56,7 +56,7 @@
 
     function introTimeline() {
       const heroBits = gsap.utils.toArray(
-        ".hero .eyebrow, #hero-title, .hero-intro, .hero-actions > *"
+        ".hero .eyebrow, #hero-title, .hero-intro"
       );
       const stats = gsap.utils.toArray(".overview-stat");
       const tl = gsap.timeline({ defaults: { ease: "power3.out" } });
@@ -67,6 +67,17 @@
           clearProps: "transform,opacity",
           onComplete: unmarkAnimating, onInterrupt: unmarkAnimating
         }, 0);
+      }
+      const heroActions = gsap.utils.toArray(".hero-actions > *");
+      if (heroActions.length) {
+        // Rise only, no fade: action buttons must never look disabled
+        // or lose their icons mid-entrance.
+        markAnimating(heroActions);
+        tl.from(heroActions, {
+          y: 16, duration: 0.55, stagger: 0.06,
+          clearProps: "transform",
+          onComplete: unmarkAnimating, onInterrupt: unmarkAnimating
+        }, 0.18);
       }
       const art = document.querySelector(".hero-art");
       if (art) {

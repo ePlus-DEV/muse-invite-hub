@@ -714,7 +714,10 @@
         join.href = "https://t.me/muse_invite_hub";
         join.target = "_blank";
         join.rel = "noopener noreferrer";
-        join.textContent = "Join channel";
+        const joinIcon = document.createElement("i");
+        joinIcon.className = "fa-brands fa-telegram";
+        joinIcon.setAttribute("aria-hidden", "true");
+        join.append(joinIcon, document.createTextNode("Join channel"));
         const close = document.createElement("button");
         close.type = "button";
         close.className = "channel-toast-close";
