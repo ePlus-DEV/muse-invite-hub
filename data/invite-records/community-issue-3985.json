@@ -7,7 +7,8 @@
   "submittedBy": "jcfeal",
   "note": "Reported by the original contributor in GitHub Issue #3985. Ownership, redemption and remaining invites are unverified.",
   "submittedById": 8267460,
-  "reportedRemaining": 16,
-  "usageReportedAt": "2026-12-23",
-  "quotaUpdateCount": 1
+  "usageReportedAt": "2026-12-25",
+  "quotaUpdateCount": 2,
+  "reportedCapacity": 30,
+  "reportedUses": 20
 }
