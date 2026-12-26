@@ -21,15 +21,22 @@ function channelState(seed = null) {
   };
 }
 
-test("channel digest view: singular, three-code cap, links and buttons", () => {
-  const one = channelDigestView(["AAA111"]);
+test("channel digest view: singular, fifteen-code cap, links and buttons", () => {
+  const one = channelDigestView(["AAA111"], 2583);
   assert.match(one.text, /1 new Muse invite code<\/b>/);
   assert.match(one.text, /https:\/\/muse\.eplus\.dev\/codes\/AAA111\//);
   assert.doesNotMatch(one.text, /more on the site/);
+  assert.match(one.text, /📚 2,583 codes listed on muse\.eplus\.dev/);
+  assert.match(one.text, /⏰ Redeem within 48 hours of joining Muse/);
 
-  const many = channelDigestView(codes(7));
-  assert.match(many.text, /7 new Muse invite codes<\/b>/);
-  assert.equal((many.text.match(/🔑/g) || []).length, 3);
+  const all = channelDigestView(codes(15));
+  assert.equal((all.text.match(/🔑/g) || []).length, 15);
+  assert.doesNotMatch(all.text, /more on the site/);
+  assert.doesNotMatch(all.text, /📚/, "no total line without a catalog count");
+
+  const many = channelDigestView(codes(19));
+  assert.match(many.text, /19 new Muse invite codes<\/b>/);
+  assert.equal((many.text.match(/🔑/g) || []).length, 15);
   assert.match(many.text, /…and 4 more on the site\./);
   assert.match(many.text, /community-reported; availability isn't guaranteed/);
   const buttons = many.reply_markup.inline_keyboard.flat();
@@ -37,29 +44,30 @@ test("channel digest view: singular, three-code cap, links and buttons", () => {
     ["https://muse.eplus.dev/", "https://t.me/muse_invite_hub_bot"]);
 });
 
-test("accumulates below threshold, flushes after six hours with no new codes", async () => {
+test("accumulates below threshold, flushes after one hour with no new codes", async () => {
   const state = channelState({ pending: [], posted: [], lastPostAt: T0 });
   const sent = [];
   const send = async (chat, text) => { sent.push({ chat, text }); };
-  let result = await runChannelDigest({ state, send, newCodes: codes(3), now: T0 + HOUR });
-  assert.deepEqual(result, { held: true, pending: 3 });
+  let result = await runChannelDigest({ state, send, newCodes: codes(2), now: T0 + HOUR / 2 });
+  assert.deepEqual(result, { held: true, pending: 2 });
   assert.equal(sent.length, 0);
-  result = await runChannelDigest({ state, send, newCodes: [], now: T0 + 6 * HOUR });
-  assert.deepEqual(result, { posted: 3, pending: 0 });
+  result = await runChannelDigest({ state, send, newCodes: [], totalListed: 2583, now: T0 + HOUR });
+  assert.deepEqual(result, { posted: 2, pending: 0 });
   assert.equal(sent[0].chat, "@muse_invite_hub");
-  assert.equal(state.digest.lastPostAt, T0 + 6 * HOUR);
-  assert.deepEqual(state.digest.posted, codes(3));
+  assert.match(sent[0].text, /📚 2,583 codes listed/);
+  assert.equal(state.digest.lastPostAt, T0 + HOUR);
+  assert.deepEqual(state.digest.posted, codes(2));
 });
 
-test("five codes post after the hard two-hour cap, never sooner", async () => {
+test("three codes post after the hard thirty-minute cap, never sooner", async () => {
   const state = channelState({ pending: [], posted: [], lastPostAt: T0 });
   const sent = [];
   const send = async (chat, text) => { sent.push(text); };
-  let result = await runChannelDigest({ state, send, newCodes: codes(5), now: T0 + HOUR });
-  assert.deepEqual(result, { held: true, pending: 5 });
+  let result = await runChannelDigest({ state, send, newCodes: codes(3), now: T0 + HOUR / 4 });
+  assert.deepEqual(result, { held: true, pending: 3 });
   assert.equal(sent.length, 0, "hard cap holds burst even at threshold");
-  result = await runChannelDigest({ state, send, newCodes: [], now: T0 + 2 * HOUR });
-  assert.deepEqual(result, { posted: 5, pending: 0 });
+  result = await runChannelDigest({ state, send, newCodes: [], now: T0 + HOUR / 2 });
+  assert.deepEqual(result, { posted: 3, pending: 0 });
   assert.equal(sent.length, 1);
 });
 
@@ -86,12 +94,12 @@ test("send failure keeps codes pending; next trigger posts them", async () => {
     if (fail) throw Error("Bad Request: chat not found");
     sent.push(text);
   };
-  let result = await runChannelDigest({ state, send, newCodes: codes(5), now: T0 + 2 * HOUR });
+  let result = await runChannelDigest({ state, send, newCodes: codes(5), now: T0 + HOUR / 2 });
   assert.deepEqual(result, { error: true, pending: 5 });
   assert.deepEqual(state.digest.pending, codes(5));
   assert.equal(state.digest.lastPostAt, T0);
   fail = false;
-  result = await runChannelDigest({ state, send, newCodes: [], now: T0 + 3 * HOUR });
+  result = await runChannelDigest({ state, send, newCodes: [], now: T0 + HOUR });
   assert.deepEqual(result, { posted: 5, pending: 0 });
   assert.equal(sent.length, 1);
 });
