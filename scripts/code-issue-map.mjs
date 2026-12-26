@@ -11,6 +11,13 @@ export class CanonicalMappingConflict extends Error {}
 // malformed or duplicate tokens: each code must be reviewed individually.
 export function parseInviteCodes(value) {
   const input=String(value ?? "").trim();
+  const dated=/^([A-Za-z0-9]{6})[,，]\s*(\d{4})\.(\d{2})\.(\d{2})$/.exec(input);
+  if(dated){
+    const day=dated.slice(2).join("-");
+    const stamp=Date.parse(day);
+    if(Number.isFinite(stamp)&&new Date(stamp).toISOString().startsWith(day))
+      return [dated[1].toUpperCase()];
+  }
   const tokens=input.toUpperCase().split(/[\s,;，；]+/).filter(Boolean);
   const valid=tokens.length >= 1 && tokens.length <= 10 &&
     tokens.every(code => CODE.test(code)) &&
@@ -39,9 +46,11 @@ export function parseInviteCodes(value) {
   // line. Accept exactly one explicit label, not arbitrary 6-character tokens
   // from promotional text or links. Preserve consent/source validation.
   const labelled=input.split(/\r?\n/).filter(line =>
-    /^\s*(?:Invite\s+code|Code|C[oó]digo|邀请码|邀請碼|邀请代码|邀請代碼)\s*[:：]/iu.test(line));
+    /^\s*(?:Invite\s+code|Code|C[oó]digo|邀请码 \/ Code|邀请码|邀請碼|邀请代码|邀請代碼)\s*[:：]/iu.test(line));
   if (labelled.length === 1) {
-    const exact=/^\s*(?:Invite\s+code|Code|C[oó]digo|邀请码|邀請碼|邀请代码|邀請代碼)\s*[:：]\s*([A-Z0-9]{6})\s*$/iu.exec(labelled[0]);
+    const exact=/^\s*(?:Invite\s+code|Code|C[oó]digo|邀请码 \/ Code|邀请码|邀請碼|邀请代码|邀請代碼)\s*[:：]\s*([A-Z0-9]{6})\s*$/iu.exec(labelled[0]);
+    if(exact && labelled[0].includes("邀请码 / Code") &&
+        input.split(/\r?\n/).some(line=>/^\s*[A-Za-z0-9]{6}\s*$/.test(line)))throw Error("Invite code must contain a single unambiguous referral code");
     if (exact) return [exact[1].toUpperCase()];
   }
   throw Error("Invite code must contain 1–10 distinct 6-character codes (letters A–Z or digits 0–9; no hyphens), separated by whitespace, commas or semicolons; or a single standalone 'Code: ABC123' / 'Código: ABC123' line in a pasted referral message.");
@@ -50,9 +59,23 @@ export function parseInviteCodes(value) {
 
 // GitHub Issue Form titles are editable. Identify structured Share Code forms
 // by the submitted fields, not by an optional [Invite] prefix.
+// A copied form can lose all Markdown headings. Require the entire ordered
+// template, including the contributor's own checklist, before restoring them.
+export function normalizeShareForm(raw) {
+  const body=String(raw??"");
+  if(!/^Invite code\r?\n/.test(body)||/^#/m.test(body))return body;
+  const headings=["Invite code","Code source","Social post or profile URL (optional)",
+    "Public confirmation or context (optional)","Remaining invites (optional; self-reported)",
+    "Notes (optional)","Contributor checklist"];
+  const lines=body.split(/\r?\n/);
+  const found=lines.filter(line=>headings.includes(line));
+  if(found.length!==headings.length||found.some((line,i)=>line!==headings[i]))return body;
+  return lines.map(line=>headings.includes(line)?"### "+line:line).join("\n");
+}
+
 export function isShareCodeIssue(issue) {
   if (!issue || issue.pull_request) return false;
-  const body = String(issue.body || "");
+  const body = normalizeShareForm(issue.body);
   return /^### Invite code\s*$/m.test(body) &&
     /^### Code source\s*$/m.test(body) &&
     (/^### Contributor checklist\s*$/m.test(body) ||
@@ -110,7 +133,7 @@ export function reviewedFreeformInviteCode(issue) {
 
 export function issueCodes(issue) {
   if (issue?.pull_request) return [];
-  const body = String(issue?.body || "");
+  const body = normalizeShareForm(issue?.body);
   const marker = new RegExp("<!-- " + MARKER + ": ([A-Z0-9]{6}) -->").exec(body) ||
     /<!-- muse-code-feedback-root:([A-Z0-9]{6}) -->/.exec(body);
   if (marker) return [marker[1]];

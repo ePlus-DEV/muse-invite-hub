@@ -6,13 +6,14 @@ import { validateCatalog } from "./validate.mjs";
 import { MAX_INVITES_PER_CODE } from "./invite-quota-policy.mjs";
 import { loadProposalCatalog, changedRecord, changedRecords } from "./catalog.mjs";
 import { parsePublicSource, listedPlatform, LISTING_PLATFORMS } from "./source-platform.mjs";
-import { isShareCodeIssue, issueCodes, originalIssueNumber, parseInviteCodes, withCanonicalIssueRefs } from "./code-issue-map.mjs";
+import { normalizeShareForm, isShareCodeIssue, issueCodes, originalIssueNumber, parseInviteCodes, withCanonicalIssueRefs } from "./code-issue-map.mjs";
 import { CHANNEL_PROMO_LINE } from "./channel-promo.mjs";
 
 const REPO = "ePlus-DEV/muse-invite-hub";
 const MARKER = "<!-- muse-issue-draft-pr -->";
 const CODE_PATTERN = /^[A-Z0-9]{6}$/;
 const USER_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+const GITHUB_SHARED = "GitHub (my own or family code, shared with authorization)";
 const GITHUB_OWN = "GitHub (my own code)";
 export const AUTO_PUBLISH_NEW_INVITE_MARKER = "<!-- muse-auto-publish-new-github-v1 -->";
 export const AUTO_PUBLISH_NEW_SOCIAL_INVITE_MARKER = "<!-- muse-auto-publish-new-public-post-v1 -->";
@@ -38,7 +39,7 @@ function threadsReference(value) {
 
 export function readIssueFields(body) {
   const values = {};
-  const sections = String(body ?? "").split(/^### /m).slice(1);
+  const sections = normalizeShareForm(body).split(/^### /m).slice(1);
   for (const section of sections) {
     const firstBreak = section.indexOf("\n");
     if (firstBreak < 0) continue;
@@ -492,7 +493,7 @@ export function planIssueChange(issue, current, {deferValidation=false,commentRe
       throw Error("Contributor permission and privacy confirmations are required.");
     }
     const selectedSource = field(f,"Code source").trim();
-    if (selectedSource && !SUBMISSION_PLATFORMS.has(selectedSource)) {
+    if (selectedSource && selectedSource!==GITHUB_SHARED && !SUBMISSION_PLATFORMS.has(selectedSource)) {
       return {outcome:"needs-review",kind,code,
         reason:"Choose GitHub, Threads, X (Twitter) or Facebook as the code source."};
     }
@@ -505,7 +506,7 @@ export function planIssueChange(issue, current, {deferValidation=false,commentRe
     const socialFallback = publicPlatform && (!suppliedSocial ||
       suppliedSocial.platform !== requestedPlatform ||
       (!suppliedSocial.post && suppliedSocial.platform !== "Facebook"));
-    const githubFallback = telegramFallback || socialFallback ||
+    const githubFallback = selectedSource===GITHUB_SHARED || telegramFallback || socialFallback ||
       (requestedPlatform === "GitHub" && hasSocialClaim);
     const sourcePlatform = githubFallback ? "GitHub" : requestedPlatform;
     if (sourcePlatform === "Telegram") {
