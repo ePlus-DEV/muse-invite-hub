@@ -63,8 +63,10 @@ test("Telegram and GitHub use the exact same Share Code Issue Form headings and 
   assert.deepEqual(headings,labels);
   assert.match(form,/I am authorized to share this code publicly; I understand this Issue is public\./);
   assert.ok(form.includes("https://t.me/muse_invite_hub_bot"));
+  assert.ok(form.includes("[@muse_invite_hub](https://t.me/muse_invite_hub)"),"share form promotes the alerts channel");
   const chooser=readFileSync(new URL("../.github/ISSUE_TEMPLATE/config.yml",import.meta.url),"utf8");
   assert.ok(chooser.includes("https://t.me/muse_invite_hub_bot"));
+  assert.ok(chooser.includes('url: "https://t.me/muse_invite_hub"'),"chooser promotes the alerts channel");
   assert.ok(!form.includes("t.me/share/url"));
   assert.equal(readIssueFields(body)["Code source"],"Telegram (community code shared through bot)");
   assert.equal(hasRequiredInviteConfirmations(body),true);
