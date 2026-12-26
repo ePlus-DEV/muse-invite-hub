@@ -1207,3 +1207,14 @@ test("continuous main movement defers without retrying unrelated errors or late 
   await withCurrentMain(read,async()=>({outcome:"deferred"}));
   assert.equal(reads,4);
 });
+
+test("authorized family share is credited only to the reporter",()=>{
+  const body=share.replace("### Invite code","### Code source\n\nGitHub (my own or family code, shared with authorization)\n\n### Invite code").replace("\n30\n","\n_No response_\n");
+  const issue={body,number:42,title:"[Invite] PNSMZZ",user:{login:"reporter",id:4,type:"User"},state:"open",created_at:date};
+  const plan=planIssueChange(issue,[]);
+  assert.equal(plan.outcome,"proposal");
+  assert.equal(plan.data[0].reporterOnly,true);
+  assert.equal(plan.data[0].submittedById,undefined);
+  assert.equal(isAutoPublishableNewGithubInvite(issue,plan),false);
+  assert.throws(()=>planIssueChange({...issue,body:body.replaceAll("[x]","[ ]")},[]),/confirmations/);
+});

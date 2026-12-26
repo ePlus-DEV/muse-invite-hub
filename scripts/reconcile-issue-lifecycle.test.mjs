@@ -362,3 +362,44 @@ test("localized and command counts require exact code, date and consistent amoun
     assert.notEqual(planCommentProposal(issue,{...comment,body},[item]).action,"update quota");
   }
 });
+
+test("recover copied forms and authorized shares without granting ownership",()=>{
+  const body=["Invite code","ABC123","Code source","GitHub (my own code)",
+    "Social post or profile URL (optional)","No response","Public confirmation or context (optional)",
+    "No response","Remaining invites (optional; self-reported)","3","Notes (optional)","No response",
+    "Contributor checklist","- [x] I am authorized to share this code publicly.",
+    "- [x] This code is not a password, 2FA code, session token or private credential."].join("\n\n");
+  const classify=body=>decide({issue:{...issue,body},comments:[],catalog:[],live:[]}).kind;
+  for(const code of ["ABC123","ABC123，2026.12.26","邀请码 / Code：ABC123"])
+    assert.equal(classify(body.replace("ABC123",code)),"recover-issue");
+  assert.equal(classify(body.replace("ABC123","ABC123，2026.02.30")),"contributor");
+  assert.equal(classify(body.replace("ABC123","邀请码 / Code：ABC123\nDEF456")),"contributor");
+  assert.equal(classify(body.replaceAll("[x]","[ ]")),"contributor");
+  const published={...item,reportedRemaining:3};
+  const check=(record,live)=>decide({issue:{...issue,body},comments:[],catalog:[record],live}).kind;
+  const missing={...item};
+  delete missing.reportedRemaining;
+  delete missing.usageReportedAt;
+  assert.equal(check(missing,[missing]),"recover-issue");
+  assert.equal(check(published,[missing]),"pending-publication");
+  assert.equal(check(published,[published]),"complete");
+});
+
+test("owner updates enforce numeric identity, source, arithmetic and live publication",()=>{
+  const source={...issue,body:issue.body+"\n\n### Code source\n\nGitHub (my own code)"};
+  const body="Update from owner: remaining invites are now **2** (1 of 3 slots redeemed).";
+  const plan=(text,origin=source,author=comment.user)=>planCommentProposal(origin,{...comment,body:text,user:author},[item]);
+  const proposal=plan(body);
+  assert.equal(proposal.outcome,"proposal");
+  assert.equal(proposal.data[0].reportedUses,1);
+  assert.equal(proposal.data[0].reportedCapacity,3);
+  assert.notEqual(plan(body,source,{...comment.user,id:99}).outcome,"proposal");
+  assert.notEqual(plan(body,issue).outcome,"proposal");
+  assert.notEqual(plan(body.replace("1 of","2 of")).outcome,"proposal");
+  const active="Update 2026-12-01: code **ABC123** is still active with **2 uses left**.";
+  assert.equal(plan(active).outcome,"proposal");
+  assert.notEqual(plan(active.replace("12-01","11-30")).outcome,"proposal");
+  const check=live=>decide({issue:source,comments:[{...comment,body}],catalog:proposal.data,live}).kind;
+  assert.equal(check([item]),"pending-publication");
+  assert.equal(check(proposal.data),"complete");
+});

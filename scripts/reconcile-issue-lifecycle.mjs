@@ -6,7 +6,7 @@ import {execFileSync,spawnSync} from "node:child_process";
 import {readFileSync,appendFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
-import {REPO,issueCodes,isShareCodeIssue,reviewedFreeformInviteCode,originalIssueNumber,withCanonicalIssueRefs} from "./code-issue-map.mjs";
+import {REPO,normalizeShareForm,issueCodes,isShareCodeIssue,reviewedFreeformInviteCode,originalIssueNumber,withCanonicalIssueRefs} from "./code-issue-map.mjs";
 import {readCatalog} from "./catalog.mjs";
 import {readIssueFields,inviteNeedsConfirmationReview,existingInviteForReview,planIssueChange,runIssueAutomation,meetsInviteChecklistPolicy} from "./issue-to-pr.mjs";
 import {planCommentProposal,proposeCommentDraft} from "./feedback-comment-to-pr.mjs";
@@ -217,6 +217,13 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
     }
     if(pendingPublication)return {kind:"pending-publication"};
     if(correction)return {kind:"contributor",reason:"feedback-format"};
+    // A copied form can refer to a live code whose count was never published.
+    // Replay it before treating the listing itself as proof of completion.
+    if(!humans.length && codes.length===1 && normalizeShareForm(issue.body)!==String(issue.body??"")){
+      const planned=safePlan(issue,catalog);
+      if(planned.outcome==="proposal")return {kind:"recover-issue"};
+      if(planned.outcome==="needs-review")return {kind:"maintainer-review"};
+    }
     // A manually reviewed batch PR may have published the original form without
     // a bot acceptance marker. Check all records, attribution and live quota.
     const allLive=codes.every(code=>matchingLive(catalog.find(x=>x.code===code),live.find(x=>x.code===code)));

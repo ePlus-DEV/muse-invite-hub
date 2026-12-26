@@ -28,6 +28,14 @@ export function eligibleSelfReportedOwnerIssue(issue, record, comment) {
   const codes=issueCodes(issue);
   if(codes.length!==1 || codes[0]!==record.code)return false;
 
+  if(isAdditionalOwnerFormat(comment.body)){
+    const sources=String(issue.body??"").split(/^### Code source[ \t]*\r?\n/m);
+    if(sources.length!==2||sources[1].split(/^### /m)[0].trim()!=="GitHub (my own code)"||
+       !hasBoundGitHubOwner(record,comment))return false;
+    const report=parseSelfReportedOwnerCount(comment,record.code);
+    if(!report || (report.total!==undefined && record.reportedCapacity!==undefined &&
+        record.reportedCapacity!==report.total))return false;
+  }
   if(record.reporterOnly || record.sourceUrl) {
     // Exclude generated feedback threads and inconsistent attribution.
     if(record.id!=="community-issue-"+issue.number ||
@@ -39,6 +47,9 @@ export function eligibleSelfReportedOwnerIssue(issue, record, comment) {
   return hasBoundGitHubOwner(record,comment);
 }
 
+function isAdditionalOwnerFormat(body){
+  return /^(?:Update from owner: remaining invites are now |Remaining invites: \d+\r?\n\r?\nOwner update \(|Update \d{4}-\d{2}-\d{2}: code \*\*|Update \(\w{3} \d{1,2}\): code )/.test(String(body??"").trim());
+}
 const count = /^(0|[1-9]\d?)$/;
 const whole=n=>count.test(String(n))&&Number(n)<=MAX_INVITES_PER_CODE;
 function reportDate(createdAt, day, offset=0) {
@@ -61,6 +72,21 @@ export function parseSelfReportedOwnerCount(comment, code) {
   const text=comment.body.trim();
   const result=(remaining,reportedAt=date)=>whole(remaining)&&reportedAt?
     {remaining:Number(remaining),date:reportedAt}:null;
+  // Accept only complete statements. Cross-check both counts and the
+  // canonical GitHub source before granting the informal owner update path.
+  const breakdown=/^Update from owner: remaining invites are now \*\*(\d{1,2})\*\* \((\d{1,2}) of (\d{1,2}) slots redeemed\)\.$/.exec(text);
+  const snapshot=/^Remaining invites: (\d{1,2})\r?\n\r?\nOwner update \((\w{3} \d{1,2}, \d{4})\): (\d{1,2}) of (\d{1,2}) referrals used — (\d{1,2}) invites left on code ([A-Z0-9]{6}), per my Muse invite screen\.(?: Disclosure: my own code, posted by my Muse assistant at my request\. Free — never pay for a code\.)?$/.exec(text);
+  if(breakdown||snapshot){
+    if(snapshot&&(snapshot[6]!==code||snapshot[1]!==snapshot[5]||englishDate(snapshot[2])!==date))return null;
+    const [left,used,total]=breakdown?breakdown.slice(1):[snapshot[1],snapshot[3],snapshot[4]];
+    if([left,used,total].every(whole)&&Number(total)>0&&Number(left)+Number(used)===Number(total))
+      return {...result(left),total:Number(total),used:Number(used)};
+    return null;
+  }
+  const active=/^Update (\d{4}-\d{2}-\d{2}): code \*\*([A-Z0-9]{6})\*\* is still active with \*\*(\d{1,2}) uses left\*\*\.(?: Redeem in Settings within 48 hours of joining; both sides get 1 billion tokens per the in-app offer terms\. Disclosure: my own code, I benefit too\.)?$/.exec(text);
+  if(active&&active[2]===code)return result(active[3],reportDate(comment.created_at,active[1]));
+  const repeated=/^Update \((\w{3} \d{1,2})\): code ([A-Z0-9]{6}) still has (\d{1,2}) uses left\. Both sides get 1B tokens, redeem within 48h of joining\. 更新：还剩 (\d{1,2}) 次，双方各得 10 亿 token，加入后 48 小时内兑换。$/.exec(text);
+  if(repeated&&repeated[2]===code&&repeated[3]===repeated[4]&&englishDate(repeated[1]+", "+date.slice(0,4))===date)return result(repeated[3]);
   const redeemed=/^Owner update \((\d{4}-\d{2}-\d{2})\): invite code ([A-Z0-9]{6}) has been fully redeemed — 0 invites remaining\.(?: Please update the listing to 0 remaining \/ remove it from the directory\.(?: Thank you!)?)?$/.exec(text);
   if(redeemed && redeemed[2]===code)return result(0,reportDate(comment.created_at,redeemed[1]));
   const exhausted=parseScreenExhaustionProse(comment,code);
