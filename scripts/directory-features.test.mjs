@@ -301,7 +301,8 @@ test("detail owner-count uses the same browser dialog as homepage with immediate
     "actions must work before Issue-map network request completes");
   const style=read("assets/styles.css");
   assert.match(style,/\.detail-feedback \.detail-quick-feedback,\.detail-feedback>a\{gap:9px\}/);
-  assert.match(style,/\.footer-links a\{display:inline-flex;min-height:30px/);
+  assert.match(style,/\.footer-links a\{display:inline-flex;min-height:36px;justify-content:center/);
+  assert.match(style,/\.footer-links\{display:flex;flex-wrap:wrap;align-items:center;justify-content:center/);
   assert.match(style,/\.footer-links a:last-child:nth-child\(odd\)\{grid-column:auto\}/);
 });
 
