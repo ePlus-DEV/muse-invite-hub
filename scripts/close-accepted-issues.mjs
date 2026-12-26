@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { planTelegramIssue } from "./issue-to-pr.mjs";
 import { readCatalog, recordPath } from "./catalog.mjs";
 import { isShareCodeIssue, issueCodes, originalIssueNumber, parseInviteCodes } from "./code-issue-map.mjs";
+import { CHANNEL_PROMO_LINE } from "./channel-promo.mjs";
 
 const REPO = "ePlus-DEV/muse-invite-hub";
 const ORIGIN = "https://muse.eplus.dev";
@@ -61,7 +62,9 @@ export function acceptanceComment({ code, codes=[code], prNumber }) {
     "This confirms your contribution was added to our public directory (or its report was updated). " +
       "It does **not** mean Muse has verified redemption, eligibility, or remaining slots.",
     "",
-    "We are closing this Issue now. Thank you for contributing!"
+    "We are closing this Issue now. Thank you for contributing!",
+    "",
+    CHANNEL_PROMO_LINE
   ].join("\n");
 }
 
@@ -379,7 +382,9 @@ export async function closeAcceptedIssues({
           {body:duplicate ? [MARKER,
             "This invite is already published under #" + duplicate + ".",
             "[View " + code + "](" + ORIGIN + "/codes/" + code + "/)",
-            "Closing this duplicate submission. The original listing is unchanged."
+            "Closing this duplicate submission. The original listing is unchanged.",
+            "",
+            CHANNEL_PROMO_LINE
           ].join("\n") : acceptanceComment({code,codes,prNumber})});
         summary.notified++;
         if(!closedTelegram && !await stillMatches()){defer("Issue changed after notification");continue;}

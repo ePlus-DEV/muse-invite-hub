@@ -102,6 +102,8 @@ test("only merged bot PRs with trusted Issue provenance qualify",()=>{
   assert.equal(acceptedCandidate(pr({head:{ref:"feature/issue-90-invite",repo:{full_name:repo}}})),null);
   assert.match(acceptanceComment({code,prNumber:91}),/View ALFA12/);
   assert.match(acceptanceComment({code,prNumber:91}),/does \*\*not\*\* mean Muse has verified/);
+  assert.ok(acceptanceComment({code,prNumber:91}).startsWith("<!-- muse-accepted-contribution -->"),"idempotency marker stays first");
+  assert.ok(acceptanceComment({code,prNumber:91}).endsWith("[@muse_invite_hub](https://t.me/muse_invite_hub)"),"acceptance comment promotes the alerts channel");
 });
 
 test("after deployed merge and live detail verification, comment comes before close",async()=>{

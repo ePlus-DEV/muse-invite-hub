@@ -7,6 +7,7 @@ import { MAX_INVITES_PER_CODE } from "./invite-quota-policy.mjs";
 import { loadProposalCatalog, changedRecord, changedRecords } from "./catalog.mjs";
 import { parsePublicSource, listedPlatform, LISTING_PLATFORMS } from "./source-platform.mjs";
 import { isShareCodeIssue, issueCodes, originalIssueNumber, parseInviteCodes, withCanonicalIssueRefs } from "./code-issue-map.mjs";
+import { CHANNEL_PROMO_LINE } from "./channel-promo.mjs";
 
 const REPO = "ePlus-DEV/muse-invite-hub";
 const MARKER = "<!-- muse-issue-draft-pr -->";
@@ -1354,7 +1355,9 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
          "",
          "**Do not auto-merge without maintainer authorization.** This is not Muse redemption verification."]),
     "",
-    "Tracks Issue #"+issue.number+". The Issue is closed only after the reviewed change is merged, live, and a detail link has been posted."
+    "Tracks Issue #"+issue.number+". The Issue is closed only after the reviewed change is merged, live, and a detail link has been posted.",
+    "",
+    CHANNEL_PROMO_LINE
   ].join("\n");
   // The source Issue may have been deleted while preparing Git objects.
   // A bot must not open a data PR based on a missing or edited submission.
