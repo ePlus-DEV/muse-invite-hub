@@ -121,7 +121,7 @@ test("dialog links the Telegram channel for alerts, distinct from the bot",()=>{
     assert.match(html, /contribute-dialog-channel[\s\S]*?https:\/\/t\.me\/muse_invite_hub"/);
   }
   // Homepage placements: hero, banner, empty state and footer.
-  assert.match(home, /Get code alerts/);
+  assert.match(home, /Telegram alerts/);
   assert.match(home, /channel-banner[\s\S]*?Never miss a new Muse invite code/);
   assert.match(home, /empty-actions[\s\S]*?Get alerts on Telegram/);
   assert.match(home, /footer-links[\s\S]*?Telegram channel/);
