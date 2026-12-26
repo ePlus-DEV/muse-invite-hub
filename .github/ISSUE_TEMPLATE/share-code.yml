@@ -9,6 +9,8 @@ body:
 
         **Prefer Telegram?** [Open @muse_invite_hub_bot](https://t.me/muse_invite_hub_bot) to submit a code or report feedback without GitHub sign-in.
 
+        📣 New-code alerts on Telegram: [@muse_invite_hub](https://t.me/muse_invite_hub)
+
         Using GitHub? Share 1–10 codes (6 letters or digits each). For a code found on social media, prefer the original public post link when available. Without a usable reference, your GitHub profile is credited as reporter only and a maintainer reviews the submission. Issues are public. Share only codes you are allowed to publish; never include passwords, OTPs or private data.
   - type: textarea
     id: invite_code
