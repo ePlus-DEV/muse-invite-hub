@@ -215,11 +215,11 @@ in D1 key `channel:digest` (`pending`/`posted` lists plus `lastPostAt`;
 OCI keeps the same shape in `notification-state.json`), deduplicated
 against both lists so publication retries never re-post a code. State
 starts empty, so deploying never backfills historic codes. A digest posts
-when at least 5 codes are pending or 6 hours have passed since the last
-post, with a hard minimum of 2 hours between posts (typically 2–4 posts a
-day; the first digest posts on the first new listing). Posts show at most
-3 codes linked to their detail pages, an "…and X more" line, and Browse /
-Share buttons. Triggers only arrive on publication events, so a held digest
+when at least 3 codes are pending or 1 hour has passed since the last
+post, with a hard minimum of 30 minutes between posts (the first digest
+posts on the first new listing). Posts show every pending code linked to
+its detail page, up to 15, then an "…and X more" line, plus the total
+listed count, a 48-hour redeem reminder, and Browse / Share buttons. Triggers only arrive on publication events, so a held digest
 flushes on the next event after its window. A channel send failure keeps
 codes pending and never fails subscriber delivery or the notify request;
 the bot must stay a channel administrator with Post messages permission.

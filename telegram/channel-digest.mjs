@@ -2,7 +2,7 @@
  *
  * The channel is one more recipient of the signed publication pipeline:
  * newly listed codes accumulate in private state and post in batches, so
- * the channel sees a few digests a day instead of one message per code.
+ * the channel sees regular digests instead of one message per code.
  * Only first listings accumulate — quota updates never post. State is
  * initialized empty, so deploying this never backfills historic codes.
  * The bot must stay a channel administrator with Post messages permission.
@@ -10,15 +10,16 @@
 import { SUBMIT_CHANNEL_USERNAME } from "./channel-gate.mjs";
 import { SITE, codeUrl, escapeHtml } from "./html.mjs";
 
-export const CHANNEL_POST_THRESHOLD = 5;
-export const CHANNEL_MIN_INTERVAL_MS = 2 * 60 * 60 * 1000;
-export const CHANNEL_MAX_INTERVAL_MS = 6 * 60 * 60 * 1000;
+export const CHANNEL_POST_THRESHOLD = 3;
+export const CHANNEL_MIN_INTERVAL_MS = 30 * 60 * 1000;
+export const CHANNEL_MAX_INTERVAL_MS = 60 * 60 * 1000;
+export const CHANNEL_MAX_VISIBLE_CODES = 15;
 const MAX_PENDING = 100;
 const MAX_POSTED = 200;
 const CODE = /^[A-Z0-9]{6}$/;
 
-export function channelDigestView(codes) {
-  const visible = codes.slice(0, 3);
+export function channelDigestView(codes, totalListed = null) {
+  const visible = codes.slice(0, CHANNEL_MAX_VISIBLE_CODES);
   const more = codes.length - visible.length;
   const lines = [
     "🚀 <b>" + codes.length + " new Muse invite code" +
@@ -29,6 +30,12 @@ export function channelDigestView(codes) {
       escapeHtml(code) + "</a>"),
     ...(more > 0 ? ["…and " + more + " more on the site."] : []),
     "",
+    ...(Number.isSafeInteger(totalListed) && totalListed > 0
+      ? ["📚 " + totalListed.toLocaleString("en-US") +
+        " codes listed on muse.eplus.dev"]
+      : []),
+    "⏰ Redeem within 48 hours of joining Muse — both sides get " +
+      "1 billion tokens.",
     "<i>Codes are community-reported; availability isn't guaranteed.</i>"
   ];
   return {
@@ -67,7 +74,7 @@ function due(state, now) {
  * whole event (subscriber markers make that replay duplicate-safe)
  * instead of advancing the baseline past codes the channel never saved.
  */
-export async function runChannelDigest({ state, send, newCodes = [], now = Date.now(), logger = () => {} }) {
+export async function runChannelDigest({ state, send, newCodes = [], totalListed = null, now = Date.now(), logger = () => {} }) {
   if (typeof state?.getChannelDigest !== "function" ||
       typeof state?.setChannelDigest !== "function" ||
       typeof send !== "function") return null;
@@ -99,7 +106,7 @@ export async function runChannelDigest({ state, send, newCodes = [], now = Date.
       return { held: digest.pending.length > 0, pending: digest.pending.length };
 
     const codes = digest.pending;
-    const view = channelDigestView(codes);
+    const view = channelDigestView(codes, totalListed);
     try {
       await send("@" + SUBMIT_CHANNEL_USERNAME, view.text, view);
     } catch {

@@ -175,7 +175,7 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
   if(!newCodes.length){
     // A held channel digest flushes on any later publication event, even
     // one with no new listings, once its cadence window has passed.
-    const channel=await runChannelDigest({state,send,now,logger});
+    const channel=await runChannelDigest({state,send,now,logger,totalListed:current.length});
     if(JSON.stringify(current)!==JSON.stringify(previous))await state.setBaseline(current);
     return {sent:0,complete:true,...(channel?{channel}:{})};
   }
@@ -253,7 +253,7 @@ export async function publishNotifications({event,state,catalog,send,edit,now=Da
   // Channel digest runs once, after the last subscriber page: first
   // listings only (bare codes), never quota updates. A channel send
   // failure keeps codes pending and does not fail this request.
-  const channel=await runChannelDigest({state,send,now,logger,
+  const channel=await runChannelDigest({state,send,now,logger,totalListed:current.length,
     newCodes:newCodes.filter(code=>CODE.test(code))});
   await state.setBaseline(current);
   return {sent,complete:true,...(channel?{channel}:{})};
