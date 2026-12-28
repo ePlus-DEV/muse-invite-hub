@@ -5,6 +5,6 @@
   "addedAt": "2026-12-28",
   "feedbackIssueNumber": 6411,
   "submittedBy": "liuhuaxin-ship",
-  "note": "Community-submitted in issue #6411; redemption not independently verified.",
-  "submittedById": 341257795
+  "reporterOnly": true,
+  "note": "The contributor shared a friend's code with permission in GitHub Issue #6411. Redemption and availability are unverified."
 }
