@@ -27,7 +27,8 @@ const html=(target=code)=>'<!doctype html><html><head><title>'+target+
   '/"></head><body>Community-shared, unverified.</body></html>';
 
 function mock({pull=pr(),posted=false,reopened=false,live=true,comparison="ahead",initialIssue=issue(),
-  failComment=false,files=[{filename:"data/invites.json"}],missingHistoricalSource=false,extraIssues=null}={}) {
+  failComment=false,files=[{filename:"data/invites.json"}],missingHistoricalSource=false,extraIssues=null,
+  openPRs=[],followupComments=[]}={}) {
   const events=[], savedIssue=structuredClone(initialIssue);
   const issueNo=savedIssue.number, prNo=pull.number;
   let accepted=posted;
@@ -45,7 +46,8 @@ function mock({pull=pr(),posted=false,reopened=false,live=true,comparison="ahead
     const op=method+" "+path;
     events.push(op);
     let data;
-    if(method==="GET" && path==="pulls") data=url.searchParams.get("page")==="1"
+    if(method==="GET" && path==="pulls" && url.searchParams.get("state")==="open") data=openPRs;
+    else if(method==="GET" && path==="pulls") data=url.searchParams.get("page")==="1"
       ? [
           ...(missingHistoricalSource ? [pr({
             number:385,title:"data: review JI0B4N invite (issue #384)",
@@ -68,7 +70,8 @@ function mock({pull=pr(),posted=false,reopened=false,live=true,comparison="ahead
       ...(accepted?[{user:{login:"eplus-bot"},
         body:"<!-- muse-accepted-contribution -->"}]:[]),
       ...(reopened?[{user:{login:"github-actions[bot]"},
-        body:"<!-- muse-code-feedback-reopened -->"}]:[])
+        body:"<!-- muse-code-feedback-reopened -->"}]:[]),
+      ...(typeof followupComments==="function"?followupComments(accepted):followupComments)
     ];
     else if(op==="POST issues/"+issueNo+"/comments") {
       if(failComment) return {ok:false,status:500,text:async()=>"failure"};
@@ -117,6 +120,26 @@ test("after deployed merge and live detail verification, comment comes before cl
   assert.ok(commentIndex>0 && closeIndex>commentIndex);
   assert.ok(m.events.indexOf("live")<commentIndex);
   assert.equal(m.issue.state,"closed");
+});
+
+test("#6153: initial invite publication never closes a discussion with an outstanding owner update",async()=>{
+  const report={id:8115861901,user:{login:"jimmyQxQ",type:"User",id:85978813},body:"Code: ALFA12\nUpdate type: Owner count\nRemaining invites: 2"};
+  const proposal={id:8115868069,user:{login:"github-actions[bot]"},body:"<!-- muse-comment-draft-pr:8115861901 -->\nPrepared [Draft PR #6153](https://github.com/ePlus-DEV/muse-invite-hub/pull/6153)"};
+  const pending=pr({number:6153,state:"open",merged_at:null,head:{ref:"auto/comment-90-8115861901-count",repo:{full_name:repo}}});
+  for(const extra of [{followupComments:[report,proposal],openPRs:[pending]},
+    {followupComments:[report]}, {followupComments:[proposal]}, {openPRs:[pending]},
+    {openPRs:[{...pending,user:{login:"hoangsvit"},head:{ref:"fix-owner-count",repo:{full_name:repo}},body:"Original Issue: #90"}]},
+    {posted:true,followupComments:[report,proposal],openPRs:[pending]}]){
+    const m=mock(extra);
+    const result=await closeAcceptedIssues({request:m.request,token:"test-token",deployedSha:deployed,catalog:[{code}]});
+    assert.equal(result.closed,0);assert.equal(result.notified,0);assert.equal(m.issue.state,"open");
+    assert.ok(!m.events.some(event=>event.startsWith("PATCH issues/90")));
+  }
+  const racing=mock({followupComments:accepted=>accepted?[report]:[]});
+  const result=await closeAcceptedIssues({request:racing.request,token:"test-token",deployedSha:deployed,catalog:[{code}]});
+  assert.equal(result.notified,1);assert.equal(result.closed,0);assert.equal(racing.issue.state,"open");
+  const unrelated=mock({openPRs:[{...pending,head:{ref:"auto/comment-190-8115861901-count",repo:{full_name:repo}}}]});
+  assert.equal((await closeAcceptedIssues({request:unrelated.request,token:"test-token",deployedSha:deployed,catalog:[{code}]})).closed,1);
 });
 
 test("deleted original Issue does not prevent closing other published contributions",async()=>{
@@ -391,7 +414,7 @@ test("transient comment lookup HTTP 502 is retried before a single acceptance wr
     return m.request(url,options);
   };
   const result=await closeAcceptedIssues({request,token:"test-token",deployedSha:deployed,catalog:[{code}]});
-  assert.equal(attempts,2);
+  assert.equal(attempts,3); // Failed read, successful retry, fresh pre-close check.
   assert.equal(result.closed,1);
   assert.equal(m.events.filter(e=>e==="POST issues/90/comments").length,1);
 });
@@ -433,6 +456,7 @@ test("a newer undeployed merge and repeated page boundary do not hide the deploy
   const request=async(url,options)=>{
     const {pathname,searchParams}=new URL(url);
     if(!pathname.endsWith("/pulls")) return m.request(url,options);
+    if(searchParams.get("state")==="open")return m.request(url,options);
     assert.equal(searchParams.get("sort"),"created");
     assert.equal(searchParams.get("direction"),"asc");
     const page=Number(searchParams.get("page"));
@@ -449,8 +473,8 @@ test("one failed source does not block later Issues and still fails the job",asy
   const broken=pr({number:82,title:pr().title.replace("#90","#81"),
     body:pr().body.replace("#90","#81"),head:{...pr().head,ref:"auto/issue-81-invite"}});
   const request=async(url,options)=>{
-    const {pathname}=new URL(url);
-    if(pathname.endsWith("/pulls")) return response([broken,pr()]);
+    const {pathname,searchParams}=new URL(url);
+    if(pathname.endsWith("/pulls")&&searchParams.get("state")!=="open") return response([broken,pr()]);
     if(pathname.endsWith("/issues/81")) return {ok:false,status:410};
     return m.request(url,options);
   };
@@ -606,6 +630,7 @@ test("D1 closed-prs skips verified closed Telegram PRs on repeat runs and uses l
     const path=u.pathname.replace("/repos/"+repo+"/","");
     calls.push((options.method||"GET")+" "+path);
     if(path==="pulls/89/files")throw Error("should use readPullFiles");
+    if(path==="pulls"&&u.searchParams.get("state")==="open")return response([]);
     if(path==="issues/88")return {ok:true,status:200,json:async()=>closedTg};
     if(path==="issues/88/comments")return {ok:true,status:200,json:async()=>[{user:{login:"eplus-bot"},body:"<!-- muse-accepted-contribution -->"}]};
     if(path==="issues/90")return {ok:true,status:200,json:async()=>openOther};
