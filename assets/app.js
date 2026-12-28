@@ -37,6 +37,7 @@
   let codes = [];
   let loadFailed = false;
   let codeIssueMap = {};
+  let issueMapLoaded = false;
   let feedbackCounts = null;
   let quotaUpdateBaselines = {};
   const pending = new Map();
@@ -88,10 +89,19 @@
     grid.setAttribute("aria-busy","true");
     directory = null;
     revision++;
-    codeIssueMap = {};
-    feedbackCounts = null;
+    // Hosted previews receive their final maps from Pages. Keep successful
+    // responses while recovering a missing shard, including an empty map.
+    if (!isHostedPreview()) {
+      codeIssueMap = {};
+      issueMapLoaded = false;
+      feedbackCounts = null;
+    }
     quotaUpdateBaselines = {};
     await initializeLegacy();
+  }
+
+  function isHostedPreview() {
+    return Boolean(document.querySelector?.('base[href^="/pr-preview/pr-"]'));
   }
 
   function feedbackIssue(code, outcome = "other") {
@@ -1006,6 +1016,7 @@
       const received = await mapResponse.json();
       if (received && typeof received === "object" && !Array.isArray(received)) {
         codeIssueMap = received;
+        issueMapLoaded = true;
       }
     } catch (error) {
       // Use the repository Issue list, never an extra feedback Issue Form.
@@ -1038,7 +1049,12 @@
       if (!Array.isArray(list)) throw Error("Invite catalog must be an array");
       codes = list.filter(item => item && typeof item.code === "string" &&
         typeof item.addedAt === "string" && Object.hasOwn(STATUS, item.status));
-      await loadIssueMap(controller.signal);
+      // The raw catalog can contain a PR-supplied number even when Pages
+      // intentionally omitted that code. Never route to it on hosted previews.
+      if (isHostedPreview()) {
+        for (const item of codes) delete item.feedbackIssueNumber;
+      }
+      if (!issueMapLoaded) await loadIssueMap(controller.signal);
       try {
         const baselineResponse = await fetch("./data/quota-update-baseline.json",
           {cache:"no-store",signal:controller.signal});
@@ -1051,7 +1067,7 @@
         // Historical count missing: show only catalog-tracked updates.
         quotaUpdateBaselines = {};
       }
-      await loadFeedbackCounts(controller.signal);
+      if (feedbackCounts === null) await loadFeedbackCounts(controller.signal);
     } catch (error) {
       console.error("Could not load invite directory:", error);
       loadFailed = true;

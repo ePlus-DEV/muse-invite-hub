@@ -871,3 +871,48 @@ test("busy grid ignores repeat appends and missing membership leaves saved count
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(context.savedCount.textContent,"1");
 });
+
+test("shard recovery respects the publisher's Issue map and reuses loaded preview metadata", async () => {
+  const app = read("assets/app.js");
+  const section = (from,to)=>app.slice(app.indexOf(from),app.indexOf(to,app.indexOf(from)));
+  for (const hosted of [true,false]) {
+    const calls = [];
+    const dialogs = [];
+    const context = {
+      features:{...features,openFeedbackDialog:(code,outcome,number)=>dialogs.push(number)},
+      AbortController, window:{setTimeout,clearTimeout}, STATUS:{unverified:{}},
+      document:{querySelector:()=>hosted ? {} : null,documentElement:{classList:{remove(){}}}},
+      grid:{setAttribute(){}},updateStats(){},setStat(){},syncSavedUi(){},render(){},loadLifecycle(){},
+      fetch:async url=>{
+        calls.push(url);
+        const files = {
+          "./data/invites.json":["CD0000","CD0001"].map((code,i)=>({
+            code,status:"unverified",addedAt:"2026-12-01",feedbackIssueNumber:111+i
+          })),
+          "./data/code-issues.json":{CD0000:222},
+          "./data/feedback-counts.json":{source:"reviewed-github-feedback",generatedAt:"2026-12-01",
+            codes:{CD0000:{worked:3,failed:0}}},
+          "./data/quota-update-baseline.json":{}
+        };
+        return {ok:true,json:async()=>files[url]};
+      }
+    };
+    await runInNewContext(section("  let directory = null;","  function readSavedCodes(") +
+      section("  async function loadIssueMap(","  async function loadLifecycle(") + `
+      (async()=>{
+        directory = {preview:true};
+        if (isHostedPreview()) await Promise.all([loadIssueMap(),loadFeedbackCounts()]);
+        await recover(directory);
+        globalThis.links = codes.map(item=>feedbackIssue(item.code));
+        for (const item of codes) prepareFeedback({preventDefault(){}}, item, "worked");
+        globalThis.worked = feedbackCounts.CD0000.worked;
+      })();`,context);
+    assert.match(context.links[0],/issues\/222#issuecomment-new$/);
+    assert.match(context.links[1],hosted ? /\/issues$/ : /issues\/112#issuecomment-new$/);
+    assert.deepEqual(dialogs,[222,hosted ? null : 112]);
+    assert.equal(context.worked,3);
+    for (const name of ["code-issues","feedback-counts"]) {
+      assert.equal(calls.filter(url=>url.endsWith(name+".json")).length,1);
+    }
+  }
+});
