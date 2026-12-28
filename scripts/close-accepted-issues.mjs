@@ -107,17 +107,45 @@ export async function listOpenIssueNumbers(api) {
 }
 
 async function issueCommentFlags(api, issueNumber) {
-  let accepted = false, feedbackReopened = false;
+  let accepted = false, feedbackReopened = false, followup = false;
   for (let page = 1; page <= 10; page++) {
     const comments = await api("GET", "issues/" + issueNumber + "/comments?per_page=100&page=" + page);
     for (const entry of comments) {
-      if (!["github-actions[bot]","eplus-bot"].includes(entry.user?.login)) continue;
+      if (!["github-actions[bot]","eplus-bot"].includes(entry.user?.login)) {
+        if (entry.user?.type!=="Bot" && !entry.user?.login?.endsWith("[bot]") &&
+            String(entry.body||"").trim()) followup=true;
+        continue;
+      }
       if (entry.body?.includes(MARKER)) accepted = true;
       if (entry.body?.includes("<!-- muse-code-feedback-reopened -->")) feedbackReopened = true;
+      // Even if the source comment was removed, an outstanding comment proposal
+      // belongs to the feedback/owner-count reconciler, not this initial PR.
+      if (/^<!-- muse-comment-draft-pr:[1-9][0-9]* -->/.test(entry.body||"")) followup=true;
     }
-    if (comments.length < 100) return { accepted, feedbackReopened };
+    if (comments.length < 100) return { accepted, feedbackReopened, followup };
   }
   throw Error("Too many comments to confirm idempotency on Issue #" + issueNumber);
+}
+
+// Read the open proposal inventory once per reconciliation pass, rather than
+// rescanning it for each published Issue. Unreadable or partial data fails closed.
+async function openProposalIssues(api) {
+  const numbers=new Set();
+  for(let page=1;page<=20;page++){
+    const prs=await api("GET","pulls?state=open&sort=created&direction=asc&per_page=100&page="+page);
+    if(!Array.isArray(prs))throw Error("Invalid open PR list");
+    for(const pr of prs){
+      if(pr.state!=="open" || pr.head?.repo?.full_name!==REPO || pr.base?.ref!=="main")continue;
+      const ref=/^auto\/(?:issue|comment)-([1-9][0-9]*)-/.exec(pr.head.ref||"");
+      if(ref && ["github-actions[bot]","eplus-bot"].includes(pr.user?.login))numbers.add(Number(ref[1]));
+      if(["github-actions[bot]","eplus-bot","hoangsvit"].includes(pr.user?.login)){
+        const linked=/(?:^|\n)(?:Original Issue:|Tracks Issue)\s*#([1-9][0-9]*)\b/i.exec(pr.body||"");
+        if(linked)numbers.add(Number(linked[1]));
+      }
+    }
+    if(prs.length<100)return numbers;
+  }
+  throw Error("Too many open PRs to confirm outstanding proposals");
 }
 
 // Give Pages caches time to converge. A unique probe prevents reusing
@@ -232,6 +260,7 @@ export async function closeAcceptedIssues({
   const pending = new Set();
   const failures = [];
   const queue = candidates ? [...candidates] : await reviewQueue(api, acceptedCandidate);
+  let openProposals;
   // Finish canonical submissions before checking duplicates in this deployment.
   const priority = ({candidate:c}) =>
     c.kind === "invite" && mapping?.[c.code] && mapping[c.code] !== c.issueNumber ? 1 : 0;
@@ -370,7 +399,11 @@ export async function closeAcceptedIssues({
       flags ??= await issueCommentFlags(api,issueNumber);
       // Once a user has reported on a closed canonical Issue, do not let the
       // historical acceptance PR close it again on every production deploy.
-      if (flags.feedbackReopened) { summary.skipped++; continue; }
+      if (flags.feedbackReopened || (!closedTelegram && flags.followup)) { summary.skipped++; continue; }
+      if(!closedTelegram){
+        openProposals ??= await openProposalIssues(api);
+        if(openProposals.has(issueNumber)){summary.skipped++;continue;}
+      }
       const stillMatches=async()=>{
         const latest=await api("GET","issues/"+issueNumber);
         return latest.state===issue.state && latest.title===issue.title &&
@@ -396,6 +429,13 @@ export async function closeAcceptedIssues({
         // generate another comment on the next successful deployment.
         summary.skipped++;
         continue;
+      }
+      // A report can arrive during live verification or notification. Never
+      // close it from the older invite PR; the owner-count/feedback job will
+      // acknowledge the actual reviewed update after its own publication.
+      const freshFlags=await issueCommentFlags(api,issueNumber);
+      if(freshFlags.followup || freshFlags.feedbackReopened || !await stillMatches()){
+        summary.skipped++;continue;
       }
       await api("PATCH","issues/" + issueNumber,{state:"closed",state_reason:"completed"});
       seen.add(issueNumber);
