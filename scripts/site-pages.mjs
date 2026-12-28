@@ -1,5 +1,6 @@
+import { buildDirectory, dataBlock } from "./directory-bundle.mjs";
 import { aggregate, writeContributors } from "./contributors.mjs";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateCatalog } from "./validate.mjs";
 import { displayQuota } from "./invite-quota-policy.mjs";
@@ -290,11 +291,28 @@ export function generateSite(root, { origin = SITE_ORIGIN, basePath = "/", previ
   const items = JSON.parse(readFileSync(join(root, "data/invites.json"), "utf8"));
   const errors = validateCatalog(items);
   if (errors.length) throw Error("Invalid catalog for static pages: " + errors.join("; "));
+  const {manifest, byCode, generatedAt} = buildDirectory(root, items, lifecycle);
+  const home = join(root, "index.html");
+  if (existsSync(home)) {
+    const html = readFileSync(home, "utf8");
+    const links = manifest.first.slice(0, PAGE_SIZE).map(({code}) =>
+      '<a href="./codes/' + code + '/">Invite code ' + code + '</a>').join(" · ");
+    const loading = '<div class="loading-card">Loading community codes…</div>';
+    const initial = links ? '<div class="loading-card">' + links + '</div>' : loading;
+    writeFileSync(home, html.replace(loading, initial)
+      .replace("</head>", () => dataBlock("directory-v1", manifest) + "\n</head>"));
+  }
   let created = 0;
   for (const item of items) {
     const folder = join(root, DETAIL_PATH, item.code);
     mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, "index.html"), renderDetailPage(item, { origin, basePath, preview, lifecycle }));
+    const row = byCode.get(item.code);
+    const html = renderDetailPage({...item, feedbackIssueNumber:row.feedbackIssueNumber},
+      { origin, basePath, preview, lifecycle });
+    const {code, feedbackIssueNumber, feedback, baseline, quotaUpdateCount, sourceUrl} = row;
+    writeFileSync(join(folder, "index.html"), html.replace("</head>", () =>
+      dataBlock("invite-v1", {code, feedbackIssueNumber, feedback, generatedAt, baseline, quotaUpdateCount, sourceUrl}) +
+      "\n</head>"));
     created++;
   }
   writeContributors(root, contributors ?? {

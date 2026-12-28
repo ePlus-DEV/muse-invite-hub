@@ -10,6 +10,13 @@
   if(typeof window.setInterval==="function")window.setInterval(()=>features?.refreshRelativeTimes?.(document),60000);
   const detailSave = document.getElementById("detail-save");
   const detailCode = code.textContent.trim();
+  // Production and new previews carry only this code's metadata. Older builds
+  // still resolve sidecars when served with a newer asset during a deployment.
+  let inline = null;
+  try {
+    const data = JSON.parse(document.getElementById("invite-v1")?.textContent || "null");
+    if (data?.code === detailCode) inline = data;
+  } catch { /* Fall through to the legacy data paths. */ }
   const exhausted = Boolean(document.querySelector(".detail-exhausted-notice")) ||
     button.getAttribute?.("aria-disabled") === "true";
   // Counts are published human GitHub reports, not votes cast by clicking here.
@@ -17,9 +24,15 @@
   void (async () => {
     if (typeof fetch !== "function") return;
     try {
-      const response = await fetch("../../data/feedback-counts.json",{cache:"no-store"});
-      if (!response.ok) return;
-      const snapshot = await response.json();
+      let snapshot;
+      if (inline) {
+        snapshot = {source:"reviewed-github-feedback", generatedAt:inline.generatedAt,
+          codes:{[detailCode]:inline.feedback}};
+      } else {
+        const response = await fetch("../../data/feedback-counts.json",{cache:"no-store"});
+        if (!response.ok) return;
+        snapshot = await response.json();
+      }
       if (snapshot?.source !== "reviewed-github-feedback" ||
           !Number.isFinite(Date.parse(snapshot.generatedAt || ""))) return;
       const counts = snapshot.codes?.[detailCode];
@@ -175,28 +188,33 @@
       void (async () => {
         if (typeof fetch !== "function" || !updateStat) return;
         let baseline=0,tracked=0;
-        for (const url of ["../../data/quota-update-baseline.json",
-          "/data/quota-update-baseline.json"]) {
-          try {
-            const response=await fetch(url,{cache:"no-store"});
-            if (!response.ok) continue;
-            const data=await response.json();
-            if (Number.isSafeInteger(data?.[detailCode]) && data[detailCode] > 0) {
-              baseline=data[detailCode];
-            }
-            break;
-          } catch { /* A preview may omit the optional sidecar. */ }
-        }
-        try {
-          const response=await fetch("../../data/invites.json",{cache:"no-store"});
-          if (response.ok) {
-            const items=await response.json();
-            const item=Array.isArray(items) ?
-              items.find(entry=>entry?.code===detailCode) : null;
-            if (Number.isSafeInteger(item?.quotaUpdateCount) &&
-                item.quotaUpdateCount>0) tracked=item.quotaUpdateCount;
+        if (inline) {
+          if (Number.isSafeInteger(inline.baseline) && inline.baseline > 0) baseline = inline.baseline;
+          if (Number.isSafeInteger(inline.quotaUpdateCount) && inline.quotaUpdateCount > 0) tracked = inline.quotaUpdateCount;
+        } else {
+          for (const url of ["../../data/quota-update-baseline.json",
+            "/data/quota-update-baseline.json"]) {
+            try {
+              const response=await fetch(url,{cache:"no-store"});
+              if (!response.ok) continue;
+              const data=await response.json();
+              if (Number.isSafeInteger(data?.[detailCode]) && data[detailCode] > 0) {
+                baseline=data[detailCode];
+              }
+              break;
+            } catch { /* A preview may omit the optional sidecar. */ }
           }
-        } catch { /* Keep the reviewed baseline, if known. */ }
+          try {
+            const response=await fetch("../../data/invites.json",{cache:"no-store"});
+            if (response.ok) {
+              const items=await response.json();
+              const item=Array.isArray(items) ?
+                items.find(entry=>entry?.code===detailCode) : null;
+              if (Number.isSafeInteger(item?.quotaUpdateCount) &&
+                  item.quotaUpdateCount>0) tracked=item.quotaUpdateCount;
+            }
+          } catch { /* Keep the reviewed baseline, if known. */ }
+        }
         const count=baseline+tracked;
         if (count>0) {
           updateStat.textContent=count+(count===1?" update":" updates");
@@ -368,6 +386,7 @@
         });
       }
       refreshLinks();
+      if (inline) return;
 
       // Supplemental code→Issue JSON can correct an old HTML link but must
       // never create a new Issue, switch codes or silently submit reports.
@@ -391,11 +410,14 @@
   // remains untrusted data: inspect a strict public URL, never inject its HTML.
   async function showSocialProvenance() {
     try {
-      const response = await fetch("../../data/invites.json", { cache: "no-store" });
-      if (!response.ok) return;
-      const entries = await response.json();
-      if (!Array.isArray(entries)) return;
-      const entry = entries.find(item => item?.code === code.textContent.trim());
+      let entry = inline;
+      if (!entry) {
+        const response = await fetch("../../data/invites.json", { cache: "no-store" });
+        if (!response.ok) return;
+        const entries = await response.json();
+        if (!Array.isArray(entries)) return;
+        entry = entries.find(item => item?.code === code.textContent.trim());
+      }
       if (!entry || typeof entry.sourceUrl !== "string") return;
       const url = new URL(entry.sourceUrl);
       if (url.protocol !== "https:" || url.username || url.password) return;

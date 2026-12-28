@@ -32,13 +32,69 @@
   const validPageSize = value => PAGE_SIZES.find(size => value === size || value === String(size)) ?? DEFAULT_PAGE_SIZE;
   let pageSize = DEFAULT_PAGE_SIZE;
   let displayLimit = pageSize;
+  let directory = null;
+  let revision = 0;
   let codes = [];
   let loadFailed = false;
   let codeIssueMap = {};
   let feedbackCounts = null;
   let quotaUpdateBaselines = {};
+  const pending = new Map();
+
+  // One request per content hash, even while typing, scrolling or switching views.
+  function readPart(hash) {
+    if (!pending.has(hash)) {
+      const request = (async () => {
+        if (!/^[a-f0-9]{24}$/.test(hash)) throw Error("Invalid directory hash");
+        const response = await fetch("./data/directory/" + hash + ".json", {
+          cache:"force-cache", signal:AbortSignal.timeout(7500)
+        });
+        if (!response.ok) throw Error("Directory HTTP " + response.status);
+        const rows = await response.json();
+        if (!Array.isArray(rows)) throw Error("Invalid directory data");
+        return rows;
+      })();
+      pending.set(hash, request);
+      request.catch(() => pending.delete(hash));
+    }
+    return pending.get(hash);
+  }
+
+  function prepareRows(rows) {
+    for (const item of rows) {
+      if (!/^[A-Z0-9]{6}$/.test(item.code)) throw Error("Invalid directory code");
+      item.status ??= "unverified";
+      if (item.baseline) quotaUpdateBaselines[item.code] = item.baseline;
+      if (item.feedback) (feedbackCounts ??= {})[item.code] = item.feedback;
+      if (item.feedbackIssueNumber) codeIssueMap[item.code] = item.feedbackIssueNumber;
+    }
+    return rows;
+  }
+
+  async function loadRange(snapshot, start, end) {
+    const parts = snapshot.chunks.filter(part =>
+      part.end > start && part.start < end && !snapshot.rows[part.start]);
+    await Promise.all(parts.map(async part => {
+      const rows = await readPart(part.hash);
+      if (directory !== snapshot) return;
+      if (rows.length !== part.end - part.start) throw Error("Incomplete directory page");
+      prepareRows(rows).forEach((item, i) => { snapshot.rows[part.start + i] = item; });
+    }));
+  }
+
+  // A deploy may retire an older content hash. Recover once via the legacy feed.
+  async function recover(snapshot) {
+    if (directory !== snapshot) return;
+    directory = null;
+    revision++;
+    codeIssueMap = {};
+    feedbackCounts = null;
+    quotaUpdateBaselines = {};
+    await initializeLegacy();
+  }
+
   function feedbackIssue(code, outcome = "other") {
-    const item = codes.find(entry => entry.code === code);
+    const item = directory || codeIssueMap[code] ? null : codes.find(entry => entry.code === code);
     const number = features.issueNumberFor(codeIssueMap, code) ??
       (Number.isSafeInteger(item?.feedbackIssueNumber) ? item.feedbackIssueNumber : null);
     return features.quickFeedbackUrl(code, outcome, number);
@@ -102,7 +158,17 @@
     button.replaceChildren(icon(saved ? "fa-solid fa-bookmark" : "fa-regular fa-bookmark"));
   }
   function syncSavedUi() {
-    savedCount.textContent = String(codes.filter(item => savedCodes.has(item.code)).length);
+    const snapshot = directory;
+    if (snapshot && savedCodes.size && !snapshot.members) {
+      readPart(snapshot.membership).then(values => {
+        if (snapshot !== directory) return;
+        snapshot.members = new Set(values);
+        syncSavedUi();
+      }).catch(() => { /* The saved filter still resolves against the full index. */ });
+    }
+    savedCount.textContent = String(snapshot ?
+      [...savedCodes].filter(code => !snapshot.members || snapshot.members.has(code)).length :
+      codes.filter(item => savedCodes.has(item.code)).length);
     grid.querySelectorAll(".card-save").forEach(updateSaveButton);
   }
   function toggleSaved(code) {
@@ -242,13 +308,15 @@
       const origin = sourceInfo(c);
       return origin.handle ? origin.platform.toLowerCase() + ":" + origin.handle.toLowerCase() : null;
     }).filter(Boolean));
-    setStat("stat-total", codes.length);
-    setStat("stat-contributors", contributors.size);
-    const potential = features.tokenPotential(codes);
+    setStat("stat-total", directory?.total ?? codes.length);
+    setStat("stat-contributors", directory?.contributors ?? contributors.size);
+    const potential = directory?.potential ?? features.tokenPotential(codes);
     const now = Date.now();
     const today = new Date(now).toISOString().slice(0, 10);
     const firstDay = new Date(now - 6 * 86400000).toISOString().slice(0, 10);
-    setStat("stat-weekly", codes.filter(({ addedAt }) => addedAt >= firstDay && addedAt <= today).length);
+    if (directory) setStat("stat-weekly", Object.entries(directory.days)
+      .reduce((sum,[day,n]) => sum + (day >= firstDay && day <= today ? n : 0), 0));
+    else setStat("stat-weekly", codes.filter(({ addedAt }) => addedAt >= firstDay && addedAt <= today).length);
     setStat("stat-tokens", potential.reportedCodes ? potential.potentialBillions : "—",
       n => potential.potentialBillions >= 1000 ? (n / 1000).toFixed(2) + "T" : Math.round(n).toLocaleString("en-US") + "B");
     setStat("stat-token-context", potential.reportedCodes ?
@@ -699,8 +767,26 @@
     shuffle.hidden = pool.length < 2;
   }
 
-  shuffle.addEventListener("click", () => {
-    if (pool.length < 2 || ticketScrambling) return;
+  shuffle.addEventListener("click", async () => {
+    if (pool.length < 2 || ticketScrambling || shuffle.disabled) return;
+    // Random draws need only the code list and the selected row's shard.
+    const snapshot = directory;
+    const token = snapshot && revision;
+    if (snapshot && browse !== "pages") {
+      if (grid.hasAttribute("aria-busy")) return;
+      shuffle.disabled = true;
+      try {
+        const keys = await readPart(snapshot.membership);
+        if (keys.length !== snapshot.total) throw Error("Incomplete ticket pool");
+        if (token !== revision || snapshot !== directory) return;
+        const previous = pool[current].code;
+        pool = keys.slice(0, snapshot.available).map((code,i) => snapshot.rows[i] ?? {code});
+        current = pool.findIndex(item => item.code === previous);
+      } catch {
+        await recover(snapshot);
+        return;
+      } finally { shuffle.disabled = false; }
+    }
     const currentCode = pool[current]?.code;
     const alternatives = pool.map((item, index) => ({ item, index })).filter(({item}) => item.code !== currentCode);
     const unseen = alternatives.filter(({item}) => !seenTickets.has(item.code));
@@ -709,6 +795,17 @@
     const candidates = restart ? alternatives : unseen;
     if (!candidates.length) return;
     const next = candidates[Math.floor(Math.random() * candidates.length)].index;
+    if (snapshot && browse !== "pages" && !snapshot.rows[next]) {
+      shuffle.disabled = true;
+      try {
+        await loadRange(snapshot, next, next + 1);
+        if (token !== revision || snapshot !== directory) return;
+        pool[next] = snapshot.rows[next];
+      } catch {
+        await recover(snapshot);
+        return;
+      } finally { shuffle.disabled = false; }
+    }
     const settle = () => {
       if (restart) {
         for (const item of pool) seenTickets.delete(item.code);
@@ -780,13 +877,52 @@
     showTicket(!reset && retained >= 0 ? retained : unseen >= 0 ? unseen : Math.max(0, retained));
   }
 
+  function useIndex(snapshot, rows) {
+    const [notes, ...entries] = rows;
+    if (!Array.isArray(notes) || entries.length !== snapshot.total) throw Error("Incomplete directory index");
+    codes = prepareRows(entries.map(([code, addedAt, submittedBy, sourceUrl, noteId,
+      feedbackIssueNumber, reviewed, extra]) => ({
+      code, addedAt, submittedBy, sourceUrl, note:notes[noteId], feedbackIssueNumber,
+      feedback:reviewed ? {worked:0, failed:0} : undefined, ...extra
+    })));
+    directory = null;
+    pending.clear();
+    syncSavedUi();
+  }
+
   function render(resetLimit = false) {
+    const token = ++revision;
     if (resetLimit) {
       displayLimit = pageSize;
       pageIndex = 0;
     }
     const q = searchInput.value.trim().toLowerCase();
-    const visible = codes.filter(item =>
+    const paged = browse === "pages";
+    const snapshot = directory;
+    if (snapshot) {
+      const start = paged ? pageIndex * pageSize : 0;
+      const end = paged ? start + pageSize : displayLimit;
+      const global = q || availabilityFilter !== "not-exhausted" ||
+        sourceFilter !== "all" || sortValue !== "newest";
+      const missing = snapshot.chunks.some(part =>
+        part.end > start && part.start < end && !snapshot.rows[part.start]);
+      if (global || missing) {
+        observer?.disconnect();
+        more.hidden = true;
+        if (pager) pager.hidden = true;
+        grid.setAttribute("aria-busy","true");
+        const task = global ? readPart(snapshot.index) : loadRange(snapshot, start, end);
+        task.then(rows => {
+          if (revision !== token || directory !== snapshot) return;
+          if (global) useIndex(snapshot, rows);
+          render();
+          if (paged && !resetLimit) focusPage();
+        }).catch(() => { if (revision === token) void recover(snapshot); });
+        return false;
+      }
+    }
+    grid.removeAttribute?.("aria-busy");
+    const visible = snapshot ? snapshot.rows : codes.filter(item =>
       (availabilityFilter === "reported"
         ? Boolean(item.usageReportedAt && reportedRemaining(item)?.remaining > 0)
         : features.matchesAvailability(item, availabilityFilter)) &&
@@ -798,13 +934,12 @@
        String(sourceInfo(item).handle || "").toLowerCase().includes(q) ||
        String(item.note || "").toLowerCase().includes(q))
     );
-    visible.sort((a, b) => features.compareCodes(a, b, sortValue));
+    if (!snapshot) visible.sort((a, b) => features.compareCodes(a, b, sortValue));
     matches = visible;
-    const paged = browse === "pages";
     pageIndex = Math.min(pageIndex, Math.max(0, Math.ceil(visible.length / pageSize) - 1));
     const start = paged ? pageIndex * pageSize : 0;
     const page = paged ? visible.slice(start, start + pageSize) : visible.slice(0, displayLimit);
-    updateTicket(layout === "ticket" ? (paged ? page : visible) : [], resetLimit);
+    updateTicket(layout === "ticket" ? (paged || snapshot ? page : visible) : [], resetLimit);
     grid.replaceChildren(...page.map(createCard));
     const range = paged && page.length ? (start + 1) + "–" + (start + page.length)
       : page.length.toLocaleString("en-US");
@@ -816,18 +951,42 @@
       const title = document.getElementById("empty-title");
       const description = document.getElementById("empty-description");
       title.textContent = loadFailed ? "Couldn't load invite codes." :
-        codes.length === 0 ? "Be the first to share." :
+        (snapshot?.total ?? codes.length) === 0 ? "Be the first to share." :
         sourceFilter === "saved" && savedCodes.size === 0 ?
         "No saved codes yet." : "No matching codes.";
       description.textContent = loadFailed ?
         "Check your connection and refresh. You can still share codes through GitHub." :
-        codes.length === 0 ? "No invite codes have been published yet." :
+        (snapshot?.total ?? codes.length) === 0 ? "No invite codes have been published yet." :
         sourceFilter === "saved" && savedCodes.size === 0 ?
         "Use the bookmark icon on a code to save it on this device." :
         "Try another search term, source or availability filter. Saved codes stay only in this browser.";
     }
   }
   async function initialize() {
+    const block = document.getElementById("directory-v1");
+    if (block) {
+      try {
+        const data = JSON.parse(block.textContent);
+        if (data.version !== 1 || data.first.length > data.available ||
+            data.available > data.total) throw Error("Invalid directory manifest");
+        const rows = new Array(data.available);
+        codes = prepareRows(data.first);
+        codes.forEach((item,i) => { rows[i] = item; });
+        directory = {...data, rows};
+        updateStats();
+        setStat("exhausted-count", String(data.total - data.available));
+        syncSavedUi();
+        render();
+        document.documentElement.classList.remove("is-page-loading");
+        return;
+      } catch (error) {
+        console.warn("Using compatibility catalog", error);
+        directory = null;
+      }
+    }
+    await initializeLegacy();
+  }
+  async function initializeLegacy() {
     const controller = new AbortController();
     const requestTimeout = window.setTimeout(() => controller.abort(), 7500);
     try {
@@ -1100,6 +1259,23 @@
   function appendCodes(manual) {
     if (more.hidden || browse === "pages") return;
     const start = displayLimit;
+    const snapshot = directory;
+    if (snapshot && snapshot.chunks.some(part => part.end > start &&
+        part.start < start + pageSize && !snapshot.rows[part.start])) {
+      const token = ++revision;
+      observer?.disconnect();
+      grid.setAttribute("aria-busy","true");
+      loadRange(snapshot, start, start + pageSize).then(() => {
+        if (token !== revision || directory !== snapshot) return;
+        grid.removeAttribute?.("aria-busy");
+        appendCodes(manual);
+      }).catch(() => {
+        if (token !== revision) return;
+        displayLimit = start + pageSize;
+        void recover(snapshot);
+      });
+      return;
+    }
     const batch = matches.slice(start, start + pageSize);
     displayLimit += batch.length;
     grid.append(...batch.map(createCard));
@@ -1117,7 +1293,10 @@
   function goToPage(index) {
     if (browse !== "pages" || !Number.isSafeInteger(index) || index < 0 || index * pageSize >= matches.length) return;
     pageIndex = index;
-    render();
+    if (render() !== false) focusPage();
+  }
+
+  function focusPage() {
     const first = grid.children[0];
     if (first) {
       first.tabIndex = -1;
