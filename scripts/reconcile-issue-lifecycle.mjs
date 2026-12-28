@@ -259,6 +259,27 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
   if(isShareCodeIssue(issue)||/^\[(?:Invite|Count update|Code feedback)\]/.test(issue.title||"")) {
     if(isShareCodeIssue(issue)&&!meetsInviteChecklistPolicy(issue.body))return {kind:"contributor",reason:"issue-format"};
     const planned=safePlan(issue,catalog);
+    // A quota-free repeat by the original GitHub contributor needs no second
+    // PR. The post-deploy closure pass can resolve it as soon as it is live.
+    if(planned.outcome==="already-listed" && isShareCodeIssue(issue) &&
+      codes.length===1 && comments.every(c=>BOT.has(c.user?.login))){
+      const fields=readIssueFields(issue.body);
+      const item=catalog.find(x=>x.code===codes[0]);
+      const online=live.find(x=>x.code===codes[0]);
+      const original=originalIssueNumber(item);
+      const form=normalizeShareForm(issue.body);
+      if(/^### Invite code\r?\n/.test(form) &&
+        (form.match(/^### /gm)||[]).length===Object.keys(fields).length &&
+        fields["Invite code"]===codes[0] && fields["Code source"]==="GitHub (my own code)" &&
+        Object.entries(fields).every(([key,value])=>!value||["Invite code","Code source","Contributor checklist"].includes(key)) &&
+        Number.isSafeInteger(original) && original>0 && original!==issue.number &&
+        Number.isSafeInteger(item?.submittedById) && item.submittedById===issue.user?.id &&
+        item.submittedBy===issue.user?.login && !item.sourceUrl && !item.reporterOnly){
+        if(matchingLive(item,online) && item.id===online.id && originalIssueNumber(online)===original)
+          return {kind:"duplicate",codes,canonicalIssueNumber:original};
+        return {kind:"pending-publication"};
+      }
+    }
     // A separately reviewed quota form may already match a canonical code
     // owned by the same contributor. Use the original submission timestamp,
     // never the bot acknowledgement timestamp, to identify an exact replay.
@@ -382,7 +403,7 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
       const comments=issue.comments===0?[]:await pages(api,"issues/"+issue.number+"/comments");
       const decision=classifyIssue({issue,comments,prs,catalog,live,now,loadLedger:readReviewedFeedback,ledgerPublished});
       let kind=decision.kind;
-      if(closureOnly && !["complete","no-new-report","withdrawal"].includes(kind)){
+      if(closureOnly && !["complete","no-new-report","withdrawal","duplicate"].includes(kind)){
         summary.reasons[kind]=(summary.reasons[kind]||0)+1;
         continue;
       }
@@ -397,10 +418,10 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
       if(kind==="contributor"){wait=waitDecision(issue,comments,now);kind=wait.kind;}
       summary.reasons[kind]=(summary.reasons[kind]||0)+1;
       console.log("Issue #"+issue.number+": "+kind);
-      if(!["recover-comment","recover-issue","remind","expire","complete","no-new-report","withdrawal"].includes(kind))continue;
+      if(!["recover-comment","recover-issue","remind","expire","complete","no-new-report","withdrawal","duplicate"].includes(kind))continue;
       // Closure gets a separate budget; an old backlog of malformed comments
       // or branch recovery cannot prevent newer published Issues from closing.
-      const closing=["expire","complete","no-new-report","withdrawal"].includes(kind);
+      const closing=["expire","complete","no-new-report","withdrawal","duplicate"].includes(kind);
       if(closing?summary.closures>=30:summary.recoveries>=10)continue;
       if(closing)summary.closures++;else summary.recoveries++;
       summary.actions++;
@@ -436,9 +457,9 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
           if(!authorToken)throw Error("Missing reminder author token");
           await github("PATCH","issues/comments/"+wait.notice.id,authorToken,{body});
         }else await api("POST","issues/"+issue.number+"/comments",{body});
-      } else if(kind==="expire" || kind==="complete" || kind==="no-new-report" || kind==="withdrawal"){
+      } else if(closing){
         let links="";
-        if(kind==="complete" || kind==="no-new-report") {
+        if(kind==="complete" || kind==="no-new-report" || kind==="duplicate") {
           // Verify canonical HTML too, not only the public JSON feed.
           for(const code of decision.codes){
             const url=ORIGIN+"/codes/"+code+"/";
@@ -448,6 +469,14 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
               !html.includes('rel="canonical" href="'+url+'"')||html.includes('name="robots" content="noindex'))throw Error("Live detail not confirmed for "+code);
           }
           links=decision.codes.map(code=>"[View "+code+"]("+ORIGIN+"/codes/"+code+"/)").join(" · ");
+        }
+        if(kind==="duplicate"){
+          // A catalog ID alone is not evidence that the original discussion
+          // still identifies this exact code and contributor.
+          if(!freshComments.every(c=>BOT.has(c.user?.login)))continue;
+          const original=await api("GET","issues/"+decision.canonicalIssueNumber);
+          if(original.pull_request || original.number!==decision.canonicalIssueNumber ||
+            original.user?.id!==latest.user?.id || !issueCodes(original).includes(decision.codes[0]))continue;
         }
         if(kind==="withdrawal"){
           if(!productionHead)continue;
@@ -466,7 +495,9 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
           await api("POST","issues/"+issue.number+"/comments",{body:marker+"\n"+(kind==="withdrawal"?
             "✅ **Owner withdrawal completed.** The reviewed record is absent from the current catalog, public catalog, live canonical map and detail page. Closing this removal request. The code is not eligible for republication.":kind==="complete"?
             "✅ **Published report reconciled.** The reviewed catalog entry and live detail match. "+links+
-            "\n\nClosing this completed discussion; new valid feedback can reopen it. Publication is not verification by Muse.":kind==="no-new-report"?
+            "\n\nClosing this completed discussion; new valid feedback can reopen it. Publication is not verification by Muse.":kind==="duplicate"?
+            "ℹ️ **Duplicate invite submission — already published.** "+links+" · Original discussion: #"+decision.canonicalIssueNumber+
+            ". Closing this repeat; no attribution, quota or catalog data changed. Publication is not verification by Muse.":kind==="no-new-report"?
             "ℹ️ **No new actionable feedback.** The code is already published: "+links+
             ". Closing this discussion because the latest comments contain only referral promotions, bare codes or acknowledgements. No new availability or quota was verified or changed. Post valid feedback to reopen it.":
             "Closing as **not planned**: no corrected report was received within "+WAIT_DAYS+" days of the reminder. No quota or availability status was changed. For canonical feedback, edit the original comment or post corrected feedback to reopen the discussion. For a submission form, request reopening or use the official form when ready.")});
@@ -476,7 +507,8 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
         const lastComments=last.comments===0&&freshComments.length===0?[]:await pages(api,"issues/"+issue.number+"/comments");
         const lastPrs=await refreshOpenPrs(closing);
         if(last.state==="open"&&!last.locked&&!last.labels?.some(l=>["do-not-close","keep-open","pinned"].includes(l.name))&&await mainUnchanged()&&fingerprint(last,lastComments)===fingerprint(issue,comments)&&
-          !lastPrs.some(pr=>relevantPR(last,pr)))await api("PATCH","issues/"+issue.number,{state:"closed",state_reason:["complete","withdrawal"].includes(kind)?"completed":"not_planned"});
+          !lastPrs.some(pr=>relevantPR(last,pr))&&
+          (kind!=="duplicate"||lastComments.every(c=>BOT.has(c.user?.login))))await api("PATCH","issues/"+issue.number,{state:"closed",state_reason:kind==="duplicate"?"duplicate":["complete","withdrawal"].includes(kind)?"completed":"not_planned"});
       }
     }catch(error){
       // Proposal handlers use their own API wrappers; their 403 bodies include
