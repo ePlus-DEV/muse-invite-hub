@@ -822,3 +822,52 @@ test("published HTML serves the first batch and details offline, then loads only
   assert.equal(context.api.all()[0].feedback.worked,3);
   assert.ok(features.isReportedExhausted(context.api.all().at(-1)));
 });
+
+test("preview reads final publisher metadata without baking stale feedback or Issue links into shards", async t => {
+  const root = mkdtempSync(join(tmpdir(),"muse-preview-directory-"));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  mkdirSync(join(root,"data"));
+  const write = (key,value)=>writeFileSync(join(root,"data",key+".json"),JSON.stringify(value));
+  const output = file=>readFileSync(join(root,file),"utf8");
+  const overlay = (issue,worked)=>{
+    write("code-issues",{CD0000:issue});
+    write("feedback-counts",{source:"reviewed-github-feedback",generatedAt:"2026-12-01T00:00:00Z",
+      codes:{CD0000:{worked,failed:0}}});
+  };
+  writeFileSync(join(root,"index.html"),home);
+  write("invites",[{id:"code-0",code:"CD0000",status:"unverified",addedAt:"2026-12-01",feedbackIssueNumber:111}]);
+  overlay(111,1);
+  generateSite(root,{preview:true,basePath:"/pr-preview/pr-23/"});
+  overlay(222,3);
+  const detail = output("codes/CD0000/index.html");
+  assert.doesNotMatch(detail,/issues\/111/);
+  const inline = JSON.parse(detail.match(/id="invite-v1">(.+?)<\/script>/)[1]);
+  assert.equal(inline.preview,true);
+  assert.equal(inline.feedback,undefined);
+  const manifest = output("data/directory/index.json");
+  assert.equal(JSON.parse(manifest).first[0].feedbackIssueNumber,undefined);
+  const app = read("assets/app.js");
+  const context = {AbortSignal,console,document:{getElementById:()=>({textContent:manifest}),
+    documentElement:{classList:{remove(){}}}},updateStats(){},setStat(){},syncSavedUi(){},render(){},
+    fetch:async url=>({ok:true,json:async()=>JSON.parse(output(url))})};
+  await runInNewContext(app.slice(app.indexOf("  let directory = null;"),app.indexOf("  function feedbackIssue(")) +
+    app.slice(app.indexOf("  async function initialize()"),app.indexOf("  async function initializeLegacy()")) +
+    "\ninitialize().then(()=>{globalThis.result=[codeIssueMap.CD0000, feedbackCounts.CD0000.worked];});",context);
+  assert.deepEqual([...context.result],[222,3]);
+});
+
+test("busy grid ignores repeat appends and missing membership leaves saved count unknown", async () => {
+  const app = read("assets/app.js");
+  const context = {directory:{total:1},savedCodes:new Set(["CD0000","GONE00"]),savedCount:{},
+    grid:{hasAttribute:key=>key==="aria-busy",querySelectorAll:()=>[]},updateSaveButton(){},
+    more:{hidden:false},browse:"more",readPart:async()=>{throw Error("missing shard");}};
+  runInNewContext(app.slice(app.indexOf("  function syncSavedUi()"),app.indexOf("  function toggleSaved(")) +
+    app.slice(app.indexOf("  function appendCodes("),app.indexOf("  function goToPage(")) +
+    "\nappendCodes(true); syncSavedUi();",context);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(context.savedCount.textContent,"—");
+  context.readPart = async()=>["CD0000"];
+  context.syncSavedUi();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(context.savedCount.textContent,"1");
+});

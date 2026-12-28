@@ -5,14 +5,15 @@ import features from "../assets/directory-features.js";
 import {parsePublicSource} from "./source-platform.mjs";
 
 // Build only from the post-publication catalog. Never scan raw PR records here.
-export function buildDirectory(root, items, lifecycle) {
+export function buildDirectory(root, items, lifecycle, preview = false) {
   const read = name => {
     const file = join(root, "data", name + ".json");
     return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   };
-  const issues = read("code-issues");
+  // The publisher installs trusted Issue links and counts after preview generation.
+  const issues = preview ? {} : read("code-issues");
   const baseline = read("quota-update-baseline");
-  const feedback = read("feedback-counts");
+  const feedback = preview ? {} : read("feedback-counts");
   const counts = feedback?.source === "reviewed-github-feedback" &&
     Number.isFinite(Date.parse(feedback.generatedAt)) ? feedback.codes : null;
   const contributors = new Set();
@@ -31,7 +32,7 @@ export function buildDirectory(root, items, lifecycle) {
       if (item[key] !== undefined) row[key] = item[key];
     }
     if (item.status !== "unverified") row.status = item.status;
-    row.feedbackIssueNumber = issues?.[code] ?? item.feedbackIssueNumber;
+    if (!preview) row.feedbackIssueNumber = issues?.[code] ?? item.feedbackIssueNumber;
     if (baseline?.[code]) row.baseline = baseline[code];
     if (counts?.[code]) {
       const {worked, failed} = counts[code];
@@ -72,7 +73,7 @@ export function buildDirectory(root, items, lifecycle) {
       feedback ? 1 : 0, Object.keys(extra).length ? extra : null];
   });
   const manifest = {
-    version:1, first, chunks:chunks.reverse(), index:publish([[...notes.keys()], ...index]),
+    version:1, preview, first, chunks:chunks.reverse(), index:publish([[...notes.keys()], ...index]),
     membership:publish(all.map(item => item.code)),
     total:all.length, available:visible.length, contributors:contributors.size,
     days, potential:features.tokenPotential(items)

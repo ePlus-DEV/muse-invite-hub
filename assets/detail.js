@@ -25,7 +25,7 @@
     if (typeof fetch !== "function") return;
     try {
       let snapshot;
-      if (inline) {
+      if (inline && !inline.preview) {
         snapshot = {source:"reviewed-github-feedback", generatedAt:inline.generatedAt,
           codes:{[detailCode]:inline.feedback}};
       } else {
@@ -386,7 +386,7 @@
         });
       }
       refreshLinks();
-      if (inline) return;
+      if (inline && !inline.preview) return;
 
       // Supplemental code→Issue JSON can correct an old HTML link but must
       // never create a new Issue, switch codes or silently submit reports.

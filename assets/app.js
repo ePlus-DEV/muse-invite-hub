@@ -85,6 +85,7 @@
   // A deploy may retire an older content hash. Recover once via the legacy feed.
   async function recover(snapshot) {
     if (directory !== snapshot) return;
+    grid.setAttribute("aria-busy","true");
     directory = null;
     revision++;
     codeIssueMap = {};
@@ -162,13 +163,19 @@
     if (snapshot && savedCodes.size && !snapshot.members) {
       readPart(snapshot.membership).then(values => {
         if (snapshot !== directory) return;
-        snapshot.members = new Set(values);
+        const members = new Set(values);
+        if (members.size !== snapshot.total || members.size !== values.length) return;
+        snapshot.members = members;
         syncSavedUi();
       }).catch(() => { /* The saved filter still resolves against the full index. */ });
     }
-    savedCount.textContent = String(snapshot ?
-      [...savedCodes].filter(code => !snapshot.members || snapshot.members.has(code)).length :
-      codes.filter(item => savedCodes.has(item.code)).length);
+    if (snapshot && savedCodes.size && !snapshot.members) {
+      savedCount.textContent = "—";
+    } else {
+      savedCount.textContent = String(snapshot ?
+        [...savedCodes].filter(code => snapshot.members.has(code)).length :
+        codes.filter(item => savedCodes.has(item.code)).length);
+    }
     grid.querySelectorAll(".card-save").forEach(updateSaveButton);
   }
   function toggleSaved(code) {
@@ -969,6 +976,11 @@
         const data = JSON.parse(block.textContent);
         if (data.version !== 1 || data.first.length > data.available ||
             data.available > data.total) throw Error("Invalid directory manifest");
+        if (data.preview) {
+          // Only previews need the maps overlaid by the trusted Pages publisher.
+          const signal = AbortSignal.timeout(5000);
+          await Promise.all([loadIssueMap(signal), loadFeedbackCounts(signal)]);
+        }
         const rows = new Array(data.available);
         codes = prepareRows(data.first);
         codes.forEach((item,i) => { rows[i] = item; });
@@ -986,6 +998,36 @@
     }
     await initializeLegacy();
   }
+  async function loadIssueMap(signal) {
+    try {
+      const mapResponse = await fetch("./data/code-issues.json",
+        { cache: "no-store", signal });
+      if (!mapResponse.ok) throw Error("Issue map HTTP " + mapResponse.status);
+      const received = await mapResponse.json();
+      if (received && typeof received === "object" && !Array.isArray(received)) {
+        codeIssueMap = received;
+      }
+    } catch (error) {
+      // Use the repository Issue list, never an extra feedback Issue Form.
+      console.warn("Canonical issue links unavailable:", error);
+    }
+  }
+  async function loadFeedbackCounts(signal) {
+    try {
+      const feedbackResponse = await fetch("./data/feedback-counts.json",
+        {cache:"no-store",signal});
+      if (!feedbackResponse.ok) throw Error("Feedback totals unavailable");
+      const snapshot = await feedbackResponse.json();
+      if (snapshot?.source === "reviewed-github-feedback" && snapshot.codes &&
+          !Array.isArray(snapshot.codes) && typeof snapshot.codes === "object" &&
+          Number.isFinite(Date.parse(snapshot.generatedAt || ""))) {
+        feedbackCounts = snapshot.codes;
+      }
+    } catch {
+      // Missing/incomplete GitHub snapshots must not be rendered as fake zero votes.
+      feedbackCounts = null;
+    }
+  }
   async function initializeLegacy() {
     const controller = new AbortController();
     const requestTimeout = window.setTimeout(() => controller.abort(), 7500);
@@ -996,18 +1038,7 @@
       if (!Array.isArray(list)) throw Error("Invite catalog must be an array");
       codes = list.filter(item => item && typeof item.code === "string" &&
         typeof item.addedAt === "string" && Object.hasOwn(STATUS, item.status));
-      try {
-        const mapResponse = await fetch("./data/code-issues.json",
-          { cache: "no-store", signal: controller.signal });
-        if (!mapResponse.ok) throw Error("Issue map HTTP " + mapResponse.status);
-        const received = await mapResponse.json();
-        if (received && typeof received === "object" && !Array.isArray(received)) {
-          codeIssueMap = received;
-        }
-      } catch (error) {
-        // Use the repository Issue list, never an extra feedback Issue Form.
-        console.warn("Canonical issue links unavailable:", error);
-      }
+      await loadIssueMap(controller.signal);
       try {
         const baselineResponse = await fetch("./data/quota-update-baseline.json",
           {cache:"no-store",signal:controller.signal});
@@ -1020,20 +1051,7 @@
         // Historical count missing: show only catalog-tracked updates.
         quotaUpdateBaselines = {};
       }
-      try {
-        const feedbackResponse = await fetch("./data/feedback-counts.json",
-          {cache:"no-store",signal:controller.signal});
-        if (!feedbackResponse.ok) throw Error("Feedback totals unavailable");
-        const snapshot = await feedbackResponse.json();
-        if (snapshot?.source === "reviewed-github-feedback" && snapshot.codes &&
-            !Array.isArray(snapshot.codes) && typeof snapshot.codes === "object" &&
-            Number.isFinite(Date.parse(snapshot.generatedAt || ""))) {
-          feedbackCounts = snapshot.codes;
-        }
-      } catch {
-        // Missing/incomplete GitHub snapshots must not be rendered as fake zero votes.
-        feedbackCounts = null;
-      }
+      await loadFeedbackCounts(controller.signal);
     } catch (error) {
       console.error("Could not load invite directory:", error);
       loadFailed = true;
@@ -1257,7 +1275,7 @@
   }
 
   function appendCodes(manual) {
-    if (more.hidden || browse === "pages") return;
+    if (more.hidden || browse === "pages" || grid.hasAttribute?.("aria-busy")) return;
     const start = displayLimit;
     const snapshot = directory;
     if (snapshot && snapshot.chunks.some(part => part.end > start &&

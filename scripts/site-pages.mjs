@@ -291,7 +291,7 @@ export function generateSite(root, { origin = SITE_ORIGIN, basePath = "/", previ
   const items = JSON.parse(readFileSync(join(root, "data/invites.json"), "utf8"));
   const errors = validateCatalog(items);
   if (errors.length) throw Error("Invalid catalog for static pages: " + errors.join("; "));
-  const {manifest, byCode, generatedAt} = buildDirectory(root, items, lifecycle);
+  const {manifest, byCode, generatedAt} = buildDirectory(root, items, lifecycle, preview);
   const home = join(root, "index.html");
   if (existsSync(home)) {
     const html = readFileSync(home, "utf8");
@@ -311,7 +311,7 @@ export function generateSite(root, { origin = SITE_ORIGIN, basePath = "/", previ
       { origin, basePath, preview, lifecycle });
     const {code, feedbackIssueNumber, feedback, baseline, quotaUpdateCount, sourceUrl} = row;
     writeFileSync(join(folder, "index.html"), html.replace("</head>", () =>
-      dataBlock("invite-v1", {code, feedbackIssueNumber, feedback, generatedAt, baseline, quotaUpdateCount, sourceUrl}) +
+      dataBlock("invite-v1", {preview, code, feedbackIssueNumber, feedback, generatedAt, baseline, quotaUpdateCount, sourceUrl}) +
       "\n</head>"));
     created++;
   }
