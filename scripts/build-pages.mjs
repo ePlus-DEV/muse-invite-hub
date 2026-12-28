@@ -2,7 +2,7 @@ import { projectActivity, syncContributors } from "./sync-contributors.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, copyFileSync, lstatSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { buildPreview, isSafeSiteFile } from "./preview-core.mjs";
+import { applyPreviewIssueLinks, buildPreview, isSafeSiteFile } from "./preview-core.mjs";
 import { publishHostedArtifact } from "./preview-artifact.mjs";
 import { generateSite } from "./site-pages.mjs";
 import { stampSiteAssets } from "./asset-version.mjs";
@@ -251,6 +251,7 @@ for (const pr of previewPRs.slice(0, MAX_PREVIEWS)) {
     const feedbackPath = join(output,"data","feedback-counts.json");
     if (existsSync(feedbackPath)) copyFileSync(feedbackPath,
       join(dest,"data","feedback-counts.json"));
+    if (built.detail_pages) applyPreviewIssueLinks(dest, issueMap);
     record.detail_pages = built.detail_pages;
     if (!hosted) stampSiteAssets(dest); // Hosted artifact already uses its validated asset bytes.
     // Parse JavaScript but never execute scripts from the untrusted PR ref.

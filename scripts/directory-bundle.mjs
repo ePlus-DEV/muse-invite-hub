@@ -5,13 +5,16 @@ import features from "../assets/directory-features.js";
 import {parsePublicSource} from "./source-platform.mjs";
 
 // Build only from the post-publication catalog. Never scan raw PR records here.
-export function buildDirectory(root, items, lifecycle, preview = false) {
+export function buildDirectory(root, items, lifecycle, preview = false, downloadable = false) {
   const read = name => {
     const file = join(root, "data", name + ".json");
     return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   };
   // The publisher installs trusted Issue links and counts after preview generation.
-  const issues = preview ? {} : read("code-issues");
+  // Downloadable previews never receive that overlay. Prefer the copied map,
+  // then use the validated catalog number for codes missing from the map.
+  const hosted = preview && !downloadable;
+  const issues = hosted ? {} : read("code-issues");
   const baseline = read("quota-update-baseline");
   const feedback = preview ? {} : read("feedback-counts");
   const counts = feedback?.source === "reviewed-github-feedback" &&
@@ -32,7 +35,9 @@ export function buildDirectory(root, items, lifecycle, preview = false) {
       if (item[key] !== undefined) row[key] = item[key];
     }
     if (item.status !== "unverified") row.status = item.status;
-    if (!preview) row.feedbackIssueNumber = issues?.[code] ?? item.feedbackIssueNumber;
+    if (!hosted) {
+      row.feedbackIssueNumber = features.issueNumberFor(issues, code) ?? item.feedbackIssueNumber;
+    }
     if (baseline?.[code]) row.baseline = baseline[code];
     if (counts?.[code]) {
       const {worked, failed} = counts[code];
