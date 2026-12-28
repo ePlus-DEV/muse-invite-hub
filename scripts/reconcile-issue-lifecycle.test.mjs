@@ -31,6 +31,33 @@ test("pending PR blocks all closure and reminder paths",()=>{
   assert.equal(decide({prs:[pr]}).kind,"pending-pr");
   assert.equal(decide({prs:[{...pr,state:"closed"}]}).kind,"complete");
 });
+test("#6306: same-owner duplicate closes on publication without the hourly retry",()=>{
+  const duplicate={...issue,number:6306,title:"B9FUE1",user:{login:"ssjbr",id:240229038},body:[
+    "### Invite code","B9FUE1","### Code source","GitHub (my own code)",
+    "### Social post or profile URL (optional)","_No response_",
+    "### Public confirmation or context (optional)","_No response_",
+    "### Remaining invites (optional; self-reported)","_No response_",
+    "### Notes (optional)","_No response_","### Contributor checklist",
+    "- [ ] I am authorized to share this code publicly; I understand this Issue is public.\n- [ ] This code is not a password, 2FA code, session token or private credential."
+  ].join("\n\n")};
+  const original={id:"community-issue-6305",code:"B9FUE1",status:"unverified",addedAt:"2026-12-28",feedbackIssueNumber:6305,submittedBy:"ssjbr",submittedById:240229038};
+  const waiting={id:102,user:{login:"eplus-bot"},created_at:date,body:"<!-- muse-issue-draft-pr -->\nAnother open automated PR already changes one of these codes: https://github.com/ePlus-DEV/muse-invite-hub/pull/6334. The queue will recheck automatically. No competing PR was created."};
+  const check=(overrides={})=>decide({issue:duplicate,catalog:[original],live:[original],comments:[waiting],...overrides});
+  assert.deepEqual(check(),{kind:"duplicate",codes:["B9FUE1"],canonicalIssueNumber:6305});
+  assert.equal(check({live:[]}).kind,"pending-publication");
+  for(const record of [{...original,id:"community-issue-6306"},{...original,feedbackIssueNumber:6306},{...original,status:"expired"},{...original,submittedById:7}])
+    assert.equal(check({live:[record]}).kind,"pending-publication");
+  const pr={state:"open",title:"data: review B9FUE1 invite (issue #6305)",head:{repo:{full_name:"ePlus-DEV/muse-invite-hub"},ref:"auto/issue-6305-invite"},base:{ref:"main"}};
+  assert.equal(check({prs:[pr]}).kind,"pending-pr");
+  assert.equal(check({issue:{...duplicate,locked:true}}).kind,"skip");
+  assert.equal(check({issue:{...duplicate,labels:[{name:"keep-open"}]}}).kind,"skip");
+  assert.notEqual(check({issue:{...duplicate,user:{login:"ssjbr",id:99}}}).kind,"duplicate");
+  assert.notEqual(check({issue:{...duplicate,body:duplicate.body.replace("GitHub (my own code)","Threads (public code I found)")}}).kind,"duplicate");
+  assert.notEqual(check({issue:{...duplicate,body:duplicate.body.replace("### Remaining invites (optional; self-reported)\n\n_No response_","### Remaining invites (optional; self-reported)\n\n7")}}).kind,"duplicate");
+  assert.notEqual(check({issue:{...duplicate,body:duplicate.body.replace("### Notes (optional)\n\n_No response_","### Notes (optional)\n\nNew redemption report")}}).kind,"duplicate");
+  assert.notEqual(check({issue:{...duplicate,body:duplicate.body+"\n\n### Remaining invites (optional; self-reported)\n\n7"}}).kind,"duplicate");
+  assert.notEqual(check({comments:[waiting,{...comment,body:"I redeemed this code and it failed."}]}).kind,"duplicate");
+});
 test("confirmed matching published owner report reconciles, stale live data cannot close",()=>{
   assert.equal(decide().kind,"complete");
   assert.equal(decide({live:[{...item,reportedRemaining:25}]}).kind,"pending-publication");
