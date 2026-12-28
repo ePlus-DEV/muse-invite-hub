@@ -6,5 +6,7 @@
   "feedbackIssueNumber": 5600,
   "submittedBy": "2025e",
   "reporterOnly": true,
-  "note": "Reported in GitHub Issue #5600. GitHub reporter is not a verified code owner; social source, redemption and quota are unverified."
+  "note": "Reported in GitHub Issue #5600. GitHub reporter is not a verified code owner; social source, redemption and quota are unverified.",
+  "reportedRemaining": 2,
+  "usageReportedAt": "2026-12-25"
 }
