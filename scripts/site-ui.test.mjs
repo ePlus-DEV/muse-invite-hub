@@ -638,9 +638,11 @@ test("ticket draws scramble only decorative glyphs, avoid repeats and preserve c
   const app=read("assets/app.js");
   const block=app.slice(app.indexOf("  // The ticket is an enhancement."),app.indexOf("  function render(resetLimit"));
   assert.ok(block.includes("function updateTicket"));
-  function browser({stored=null,reduced=true,blocked=false}={}) {
+  function browser({stored=null,reduced=true,blocked=false,snapshot=null,parts={},shardRows=[],browse="more"}={}) {
     const timers=new Map();let nextTimer=0,history=stored;
     const pending=[];
+    const requests=[];
+    const recoveries=[];
     const announcer={textContent:""};
     const nodes=[];
     const el=(tag,className,textContent="")=>{
@@ -655,14 +657,18 @@ test("ticket draws scramble only decorative glyphs, avoid repeats and preserve c
       nodes.push(node);return node;
     };
     const hero=el("div","hero");
-    const context={directory:null,document:{querySelector:()=>hero,createTextNode:text=>({textContent:text})},el,icon:c=>el("i",c),announcer,
+    const context={directory:snapshot,browse,revision:0,grid:{hasAttribute:()=>false},
+      async readPart(hash){requests.push(hash);if(!Object.hasOwn(parts,hash))throw Error("Missing part");return parts[hash];},
+      async loadRange(snapshot,start,end){requests.push(["range",start,end]);for(let i=start;i<end;i++)snapshot.rows[i]=shardRows[i];},
+      async recover(snapshot){recoveries.push(snapshot);},
+      document:{querySelector:()=>hero,createTextNode:text=>({textContent:text})},el,icon:c=>el("i",c),announcer,
       features:{isReportedExhausted:item=>item.exhausted},reportedRemaining:item=>item.remaining===undefined?null:{remaining:item.remaining},
       sourceInfo:()=>({}),copyCode:(code,button,isCurrent)=>new Promise(resolve=>pending.push({code,finish(){if(isCurrent())button.replaceChildren({textContent:"Copied!"});resolve();}})),Math:Object.assign(Object.create(Math),{random:()=>0}),
       window:{sessionStorage:{getItem(){if(blocked)throw Error("blocked");return history;},setItem(k,v){if(blocked)throw Error("blocked");history=v;}},
         matchMedia:()=>({matches:reduced}),setTimeout(fn){const id=++nextTimer;timers.set(id,fn);return id;},clearTimeout:id=>timers.delete(id)}};
     runInNewContext(block+"\nglobalThis.api={updateTicket,shuffle,ticket,serial,serialGlyphs,face,stub,ticketCopy};",context);
     const api=context.api;
-    return {api,timers,pending,announcer,history:()=>history,current:()=>api.serialGlyphs.map(g=>g.textContent).join(""),draw:()=>api.shuffle.listeners.get("click")(),copy:()=>api.ticketCopy.listeners.get("click")(),
+    return {api,timers,pending,requests,recoveries,announcer,history:()=>history,current:()=>api.serialGlyphs.map(g=>g.textContent).join(""),draw:()=>api.shuffle.listeners.get("click")(),copy:()=>api.ticketCopy.listeners.get("click")(),
       update:(items,reset=false)=>api.updateTicket(items,reset),tick(){const [id,fn]=timers.entries().next().value;timers.delete(id);fn();}};
   }
   const items=["AAA001","AAA002","AAA003","AAA004"].map(code=>({code}));
@@ -689,6 +695,54 @@ test("ticket draws scramble only decorative glyphs, avoid repeats and preserve c
     const safe=browser({stored:invalid});safe.update(items);assert.ok(items.some(i=>i.code===safe.current()));
   }
   const blocked=browser({blocked:true});blocked.update(items);blocked.draw();assert.equal(blocked.current(),"AAA002");
+  // The lazy draw pool must follow shard order, not the all-code saved membership.
+  // The generator currently sorts exhausted records last; deliberately vary
+  // membership ordering here to protect the independent draw contract.
+  const eligible=Array.from({length:25},(_,i)=>({code:"TK"+String(i).padStart(4,"0")}));
+  const keys=eligible.map(item=>item.code);
+  for(const membership of [
+    ["BAD001",...keys], [...keys.slice(0,12),"BAD001",...keys.slice(12)], [...keys,"BAD001"]
+  ]){
+    const snapshot={available:25,total:26,membership:"members",drawKeys:"draws",rows:eligible.slice(0,24)};
+    snapshot.rows.length=25;
+    const lazy=browser({snapshot,parts:{members:membership,draws:keys},shardRows:eligible,stored:JSON.stringify(keys.slice(0,23))});
+    lazy.update(eligible.slice(0,24));
+    assert.equal(lazy.current(),keys[23]);
+    await lazy.draw();
+    assert.equal(lazy.current(),keys[24],"draw the final unseen code before restarting");
+    assert.deepEqual(lazy.requests,["draws",["range",24,25]]);
+    assert.equal(lazy.recoveries.length,0);
+    await lazy.draw();
+    assert.equal(lazy.current(),keys[0],"restart only after the complete eligible cycle");
+  }
+  // An old/mismatched manifest must recover rather than silently repeat or
+  // treat an all-code membership offset as a visible shard offset.
+  const old={available:25,total:26,membership:"members",rows:eligible.slice(0,24)};
+  old.rows.length=25;
+  const stale=browser({snapshot:old,parts:{members:["BAD001",...keys]},shardRows:eligible});
+  stale.update(eligible.slice(0,24));
+  await stale.draw();
+  assert.equal(stale.current(),keys[0]);
+  assert.equal(stale.recoveries.length,1);
+  const allVisible={...old,total:25,rows:eligible.slice(0,24)};
+  allVisible.rows.length=25;
+  const compatible=browser({snapshot:allVisible,parts:{members:keys},shardRows:eligible,stored:JSON.stringify(keys.slice(0,23))});
+  compatible.update(eligible.slice(0,24));await compatible.draw();
+  assert.equal(compatible.current(),keys[24],"old manifest with no exhausted rows can still draw lazily");
+  assert.deepEqual(compatible.requests,["members",["range",24,25]]);
+  const malformed={...old,drawKeys:"draws"};
+  const bad=browser({snapshot:malformed,parts:{draws:["BAD001",...keys.slice(1)]},shardRows:eligible});
+  bad.update(eligible.slice(0,24));await bad.draw();
+  assert.equal(bad.recoveries.length,1,"an eligible list must agree with already loaded rows");
+  const wrongShard={...old,drawKeys:"draws"};
+  const mismatched=browser({snapshot:wrongShard,parts:{draws:keys},shardRows:[...eligible.slice(0,24),{code:"BAD001"}],stored:JSON.stringify(keys.slice(0,23))});
+  mismatched.update(eligible.slice(0,24));await mismatched.draw();
+  assert.equal(mismatched.current(),keys[23],"mismatched shard never settles a draw");
+  assert.equal(mismatched.recoveries.length,1);
+  const paged=browser({snapshot:old,browse:"pages"});
+  paged.update(eligible.slice(0,12));await paged.draw();
+  assert.equal(paged.current(),keys[1]);assert.deepEqual(paged.requests,[],"paged draws stay on the visible page");
+
   const instant=browser({reduced:true});instant.update(items);
   const originalFace=instant.api.ticket.children[0], originalStub=instant.api.stub, originalCopy=instant.api.ticketCopy;
   const initialCopyLabel=originalCopy.children[1].textContent;
@@ -791,6 +845,8 @@ test("published HTML serves the first batch and details offline, then loads only
   const part = hash => JSON.parse(output("data/directory/"+hash+".json"));
   const rebuilt = manifest.first.concat(...manifest.chunks.map(chunk=>part(chunk.hash)));
   assert.deepEqual(rebuilt.map(row=>row.code),items.slice(0,-1).map(row=>row.code));
+  assert.deepEqual(part(manifest.drawKeys), rebuilt.map(row=>row.code),"draw keys must exactly match visible shard offsets");
+  assert.deepEqual(part(manifest.membership),items.map(row=>row.code),"saved membership retains exhausted listings");
 
   const requests = [];
   const app = read("assets/app.js");

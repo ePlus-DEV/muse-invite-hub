@@ -79,7 +79,10 @@ export function buildDirectory(root, items, lifecycle, preview = false, download
   });
   const manifest = {
     version:1, preview, first, chunks:chunks.reverse(), index:publish([[...notes.keys()], ...index]),
+    // Saved membership includes exhausted records; ticket offsets must follow
+    // exactly the ordered visible rows used by first and chunks.
     membership:publish(all.map(item => item.code)),
+    drawKeys:publish(visible.map(item => item.code)),
     total:all.length, available:visible.length, contributors:contributors.size,
     days, potential:features.tokenPotential(items)
   };

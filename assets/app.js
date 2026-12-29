@@ -793,12 +793,22 @@
       if (grid.hasAttribute("aria-busy")) return;
       shuffle.disabled = true;
       try {
-        const keys = await readPart(snapshot.membership);
-        if (keys.length !== snapshot.total) throw Error("Incomplete ticket pool");
+        // All-code membership serves Saved, not shard offsets. Old manifests
+        // can share that list only when every record is eligible for a draw.
+        const hash = snapshot.drawKeys ?? (snapshot.available === snapshot.total ? snapshot.membership : null);
+        if (!hash) throw Error("Missing ticket pool");
+        const keys = await readPart(hash);
         if (token !== revision || snapshot !== directory) return;
-        const previous = pool[current].code;
-        pool = keys.slice(0, snapshot.available).map((code,i) => snapshot.rows[i] ?? {code});
-        current = pool.findIndex(item => item.code === previous);
+        if (keys.length !== snapshot.available || new Set(keys).size !== keys.length ||
+            keys.some(code => typeof code !== "string" || !/^[A-Z0-9]{6}$/.test(code)) ||
+            snapshot.rows.some((row,i) => row && row.code !== keys[i])) {
+          throw Error("Invalid ticket pool");
+        }
+        const previous = pool[current]?.code;
+        const previousIndex = keys.indexOf(previous);
+        if (previousIndex < 0) throw Error("Missing current ticket");
+        pool = keys.map((code,i) => snapshot.rows[i] ?? {code});
+        current = previousIndex;
       } catch {
         await recover(snapshot);
         return;
@@ -817,6 +827,11 @@
       try {
         await loadRange(snapshot, next, next + 1);
         if (token !== revision || snapshot !== directory) return;
+        if (snapshot.rows[next]?.code !== pool[next].code ||
+            features.isReportedExhausted(snapshot.rows[next]) ||
+            reportedRemaining(snapshot.rows[next])?.remaining === 0) {
+          throw Error("Invalid ticket shard row");
+        }
         pool[next] = snapshot.rows[next];
       } catch {
         await recover(snapshot);
