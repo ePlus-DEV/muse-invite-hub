@@ -1,8 +1,11 @@
+import features from "../assets/directory-features.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { renderDetailPage } from "./site-pages.mjs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { generateSite, renderDetailPage } from "./site-pages.mjs";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const home = read("index.html");
@@ -652,7 +655,7 @@ test("ticket draws scramble only decorative glyphs, avoid repeats and preserve c
       nodes.push(node);return node;
     };
     const hero=el("div","hero");
-    const context={document:{querySelector:()=>hero,createTextNode:text=>({textContent:text})},el,icon:c=>el("i",c),announcer,
+    const context={directory:null,document:{querySelector:()=>hero,createTextNode:text=>({textContent:text})},el,icon:c=>el("i",c),announcer,
       features:{isReportedExhausted:item=>item.exhausted},reportedRemaining:item=>item.remaining===undefined?null:{remaining:item.remaining},
       sourceInfo:()=>({}),copyCode:(code,button,isCurrent)=>new Promise(resolve=>pending.push({code,finish(){if(isCurrent())button.replaceChildren({textContent:"Copied!"});resolve();}})),Math:Object.assign(Object.create(Math),{random:()=>0}),
       window:{sessionStorage:{getItem(){if(blocked)throw Error("blocked");return history;},setItem(k,v){if(blocked)throw Error("blocked");history=v;}},
@@ -749,4 +752,167 @@ test("ticket draws scramble only decorative glyphs, avoid repeats and preserve c
   assert.doesNotMatch(app,/ticketTransition|ticketOutgoing|is-tearing|is-revealing/);
   assert.doesNotMatch(css,/ticket-tear|ticket-reveal|ticket-outgoing|is-tearing|is-revealing/);
   assert.match(app,/if \(isCurrent\(\)\) button\.replaceChildren/);
+});
+
+test("published HTML serves the first batch and details offline, then loads only requested shards", async t => {
+  const root = mkdtempSync(join(tmpdir(),"muse-directory-"));
+  t.after(() => rmSync(root,{recursive:true,force:true}));
+  mkdirSync(join(root,"data"));
+  const items = Array.from({length:130}, (_,i) => ({
+    id:"code-"+i, code:"CD"+String(i).padStart(4,"0"), submittedBy:"user"+i,
+    addedAt:"2026-12-01", status:"unverified",
+    note:i===0 ? "</script><script>bad()</script>" : "Shared by community",
+    ...(i===129 ? {usageReportedAt:"2026-12-02",reportedRemaining:0} : {})
+  }));
+  const write = (name, data) => writeFileSync(join(root,"data",name+".json"),JSON.stringify(data));
+  const output = file => readFileSync(join(root,file),"utf8");
+  writeFileSync(join(root,"index.html"),home);
+  write("invites",items);
+  write("code-issues",{CD0000:1234});
+  write("feedback-counts",{source:"reviewed-github-feedback",generatedAt:"2026-12-01T00:00:00Z",
+    codes:{CD0000:{worked:3,failed:0}}});
+  generateSite(root);
+  const html = output("index.html");
+  const manifest = JSON.parse(output("data/directory/index.json"));
+  assert.ok(read("llms.txt").includes("https://muse.eplus.dev/data/directory/index.json"));
+  assert.equal(manifest.first.length,24);
+  assert.equal(manifest.available,129);
+  assert.equal(manifest.total,130);
+  assert.doesNotMatch(html,/<script>bad/);
+  assert.ok(html.includes('href="./codes/CD0000/"'));
+  assert.ok(html.includes('rel="canonical" href="https://muse.eplus.dev/"'));
+  assert.equal(JSON.parse(html.match(/id="directory-v1">(.+?)<\/script>/)[1]).total,130);
+  const detail = output("codes/CD0000/index.html");
+  assert.match(detail,/issues\/1234/);
+  const local = JSON.parse(detail.match(/id="invite-v1">(.+?)<\/script>/)[1]);
+  assert.equal(local.feedback.worked,3);
+  assert.equal(local.code,"CD0000");
+  assert.match(output("sitemap.xml"),/codes\/CD0129\//);
+  const part = hash => JSON.parse(output("data/directory/"+hash+".json"));
+  const rebuilt = manifest.first.concat(...manifest.chunks.map(chunk=>part(chunk.hash)));
+  assert.deepEqual(rebuilt.map(row=>row.code),items.slice(0,-1).map(row=>row.code));
+
+  const requests = [];
+  const app = read("assets/app.js");
+  const section = (a,b) => app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a)));
+  const context = {
+    features, AbortSignal, codes:[], codeIssueMap:{}, feedbackCounts:null, quotaUpdateBaselines:{},
+    syncSavedUi(){}, fetch:async (url, options) => {
+      assert.equal(options.cache,"force-cache");
+      requests.push(url);
+      return {ok:true,json:async()=>JSON.parse(output(url))};
+    }
+  };
+  runInNewContext(section("  let directory = null;", "  function feedbackIssue(") +
+    section("  function useIndex(", "  function render(resetLimit") +
+    "\nglobalThis.api={loadRange,readPart,useIndex,start:d=>directory=d,all:()=>codes};",context);
+  const snapshot = {...manifest,rows:new Array(manifest.available)};
+  context.api.start(snapshot);
+  const range = (a,b)=>context.api.loadRange(snapshot,a,b);
+  await range(0,24);
+  assert.equal(requests.length,0);
+  await Promise.all([range(120,129),range(120,129)]);
+  assert.equal(requests.length,1);
+  assert.equal(snapshot.rows[128].code,"CD0128");
+  await range(108,120);
+  assert.equal(requests.length,1);
+  context.api.useIndex(snapshot,await context.api.readPart(manifest.index));
+  assert.equal(context.api.all().length,130);
+  assert.equal(context.api.all()[0].note,items[0].note);
+  assert.equal(context.api.all()[0].feedback.worked,3);
+  assert.ok(features.isReportedExhausted(context.api.all().at(-1)));
+});
+
+test("preview reads final publisher metadata without baking stale feedback or Issue links into shards", async t => {
+  const root = mkdtempSync(join(tmpdir(),"muse-preview-directory-"));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  mkdirSync(join(root,"data"));
+  const write = (key,value)=>writeFileSync(join(root,"data",key+".json"),JSON.stringify(value));
+  const output = file=>readFileSync(join(root,file),"utf8");
+  const overlay = (issue,worked)=>{
+    write("code-issues",{CD0000:issue});
+    write("feedback-counts",{source:"reviewed-github-feedback",generatedAt:"2026-12-01T00:00:00Z",
+      codes:{CD0000:{worked,failed:0}}});
+  };
+  writeFileSync(join(root,"index.html"),home);
+  write("invites",[{id:"code-0",code:"CD0000",status:"unverified",addedAt:"2026-12-01",feedbackIssueNumber:111}]);
+  overlay(111,1);
+  generateSite(root,{preview:true,basePath:"/pr-preview/pr-23/"});
+  overlay(222,3);
+  const detail = output("codes/CD0000/index.html");
+  assert.doesNotMatch(detail,/issues\/111/);
+  const inline = JSON.parse(detail.match(/id="invite-v1">(.+?)<\/script>/)[1]);
+  assert.equal(inline.preview,true);
+  assert.equal(inline.feedback,undefined);
+  const manifest = output("data/directory/index.json");
+  assert.equal(JSON.parse(manifest).first[0].feedbackIssueNumber,undefined);
+  const app = read("assets/app.js");
+  const context = {AbortSignal,console,document:{getElementById:()=>({textContent:manifest}),
+    documentElement:{classList:{remove(){}}}},updateStats(){},setStat(){},syncSavedUi(){},render(){},
+    fetch:async url=>({ok:true,json:async()=>JSON.parse(output(url))})};
+  await runInNewContext(app.slice(app.indexOf("  let directory = null;"),app.indexOf("  function feedbackIssue(")) +
+    app.slice(app.indexOf("  async function initialize()"),app.indexOf("  async function initializeLegacy()")) +
+    "\ninitialize().then(()=>{globalThis.result=[codeIssueMap.CD0000, feedbackCounts.CD0000.worked];});",context);
+  assert.deepEqual([...context.result],[222,3]);
+});
+
+test("busy grid ignores repeat appends and missing membership leaves saved count unknown", async () => {
+  const app = read("assets/app.js");
+  const context = {directory:{total:1},savedCodes:new Set(["CD0000","GONE00"]),savedCount:{},
+    grid:{hasAttribute:key=>key==="aria-busy",querySelectorAll:()=>[]},updateSaveButton(){},
+    more:{hidden:false},browse:"more",readPart:async()=>{throw Error("missing shard");}};
+  runInNewContext(app.slice(app.indexOf("  function syncSavedUi()"),app.indexOf("  function toggleSaved(")) +
+    app.slice(app.indexOf("  function appendCodes("),app.indexOf("  function goToPage(")) +
+    "\nappendCodes(true); syncSavedUi();",context);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(context.savedCount.textContent,"—");
+  context.readPart = async()=>["CD0000"];
+  context.syncSavedUi();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(context.savedCount.textContent,"1");
+});
+
+test("shard recovery respects the publisher's Issue map and reuses loaded preview metadata", async () => {
+  const app = read("assets/app.js");
+  const section = (from,to)=>app.slice(app.indexOf(from),app.indexOf(to,app.indexOf(from)));
+  for (const hosted of [true,false]) {
+    const calls = [];
+    const dialogs = [];
+    const context = {
+      features:{...features,openFeedbackDialog:(code,outcome,number)=>dialogs.push(number)},
+      AbortController, window:{setTimeout,clearTimeout}, STATUS:{unverified:{}},
+      document:{querySelector:()=>hosted ? {} : null,documentElement:{classList:{remove(){}}}},
+      grid:{setAttribute(){}},updateStats(){},setStat(){},syncSavedUi(){},render(){},loadLifecycle(){},
+      fetch:async url=>{
+        calls.push(url);
+        const files = {
+          "./data/invites.json":["CD0000","CD0001"].map((code,i)=>({
+            code,status:"unverified",addedAt:"2026-12-01",feedbackIssueNumber:111+i
+          })),
+          "./data/code-issues.json":{CD0000:222},
+          "./data/feedback-counts.json":{source:"reviewed-github-feedback",generatedAt:"2026-12-01",
+            codes:{CD0000:{worked:3,failed:0}}},
+          "./data/quota-update-baseline.json":{}
+        };
+        return {ok:true,json:async()=>files[url]};
+      }
+    };
+    await runInNewContext(section("  let directory = null;","  function readSavedCodes(") +
+      section("  async function loadIssueMap(","  async function loadLifecycle(") + `
+      (async()=>{
+        directory = {preview:true};
+        if (isHostedPreview()) await Promise.all([loadIssueMap(),loadFeedbackCounts()]);
+        await recover(directory);
+        globalThis.links = codes.map(item=>feedbackIssue(item.code));
+        for (const item of codes) prepareFeedback({preventDefault(){}}, item, "worked");
+        globalThis.worked = feedbackCounts.CD0000.worked;
+      })();`,context);
+    assert.match(context.links[0],/issues\/222#issuecomment-new$/);
+    assert.match(context.links[1],hosted ? /\/issues$/ : /issues\/112#issuecomment-new$/);
+    assert.deepEqual(dialogs,[222,hosted ? null : 112]);
+    assert.equal(context.worked,3);
+    for (const name of ["code-issues","feedback-counts"]) {
+      assert.equal(calls.filter(url=>url.endsWith(name+".json")).length,1);
+    }
+  }
 });

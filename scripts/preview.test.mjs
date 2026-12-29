@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildPreview, cleanPreviewHtml, isSafeSiteFile } from "./preview-core.mjs";
+import { applyPreviewIssueLinks, buildPreview, cleanPreviewHtml, isSafeSiteFile } from "./preview-core.mjs";
 
 const head = "a".repeat(40);
 const source = new Map([
@@ -103,4 +103,47 @@ test("publication hold removes the preview listing and its raw record",()=>{
     assert.deepEqual(JSON.parse(readFileSync(join(dir,"data/invites.json"),"utf8")),[]);
     assert.throws(()=>readFileSync(join(dir,path)),{code:"ENOENT"});
   }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test("downloaded previews prefer copied mappings and keep catalog links when the map is incomplete", t => {
+  const dest = mkdtempSync(join(tmpdir(), "muse-preview-download-"));
+  t.after(() => rmSync(dest, {recursive:true,force:true}));
+  const files = new Map(source);
+  const records = ["TEST01","TEST02"].map((code,i) => ({
+    code,id:"test-"+i,addedAt:"2026-12-01",status:"unverified",feedbackIssueNumber:111+i
+  }));
+  files.set("assets/detail.js",Buffer.from("// preview"));
+  files.set("data/invites.json",Buffer.from(JSON.stringify(records)));
+  files.set("data/code-issues.json",Buffer.from(JSON.stringify({TEST02:222})));
+  buildPreview({files:[...files.keys()],readFile:path=>files.get(path),dest,
+    hosted:false,number:42,sha:head,origin:"https://muse.eplus.dev"});
+  const read = file => readFileSync(join(dest,file),"utf8");
+  const manifest = JSON.parse(read("data/directory/index.json"));
+  const index = JSON.parse(read("data/directory/"+manifest.index+".json"));
+  for (const [code,number] of [["TEST01",111],["TEST02",222]]) {
+    assert.equal(manifest.first.find(row=>row.code===code).feedbackIssueNumber,number);
+    assert.equal(index.slice(1).find(row=>row[0]===code)[5],number);
+    const html = read("codes/"+code+"/index.html");
+    assert.ok(html.includes("/issues/"+number+"#issuecomment-new"));
+    assert.doesNotMatch(html,/issues\/112#|data-preview-feedback/);
+  }
+});
+
+test("hosted static feedback links use only the final Pages map, even before JavaScript runs", t => {
+  const dest = mkdtempSync(join(tmpdir(),"muse-preview-publisher-"));
+  t.after(()=>rmSync(dest,{recursive:true,force:true}));
+  const files = new Map(source);
+  files.set("assets/detail.js",Buffer.from("// preview"));
+  files.set("data/invites.json",Buffer.from(JSON.stringify(["TEST01","TEST02"].map((code,i)=>({
+    code,id:"test-"+i,submittedBy:"person",addedAt:"2026-12-01",status:"unverified",feedbackIssueNumber:111+i
+  })))));
+  files.set("data/code-issues.json",Buffer.from('{"TEST01":333}'));
+  buildPreview({files:[...files.keys()],readFile:path=>files.get(path),dest,
+    hosted:true,number:42,sha:head,origin:"https://muse.eplus.dev"});
+  const detail = code=>readFileSync(join(dest,"codes",code,"index.html"),"utf8");
+  assert.doesNotMatch(detail("TEST01"),/issues\/[0-9]/);
+  applyPreviewIssueLinks(dest,{TEST01:222});
+  assert.equal(detail("TEST01").split("/issues/222#issuecomment-new").length-1,4);
+  assert.doesNotMatch(detail("TEST02"),/issues\/[0-9]/);
+  assert.match(detail("TEST01"),/noindex,nofollow,noarchive/);
 });

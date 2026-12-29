@@ -1,5 +1,6 @@
+import { buildDirectory, dataBlock } from "./directory-bundle.mjs";
 import { aggregate, writeContributors } from "./contributors.mjs";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateCatalog } from "./validate.mjs";
 import { displayQuota } from "./invite-quota-policy.mjs";
@@ -151,7 +152,9 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     ? item.feedbackIssueNumber : null;
   const feedbackUrl = new URL("https://github.com/ePlus-DEV/muse-invite-hub/issues" +
     (linkedIssue ? "/" + linkedIssue + "#issuecomment-new" : ""));
-  const feedbackUnavailable = exhausted ? 'role="link" tabindex="0" aria-disabled="true" data-tooltip="This invite code is reported as exhausted. Use Give feedback to report a correction."' : 'href="' + escapeHtml(feedbackUrl.href) + '" target="_blank" rel="noopener noreferrer"';
+  const feedbackHref = (preview && !linkedIssue ? "data-preview-feedback " : "") +
+    'href="' + escapeHtml(feedbackUrl.href) + '"';
+  const feedbackUnavailable = exhausted ? 'role="link" tabindex="0" aria-disabled="true" data-tooltip="This invite code is reported as exhausted. Use Give feedback to report a correction."' : feedbackHref + ' target="_blank" rel="noopener noreferrer"';
   // Retain code-specific context, but avoid reprinting the generic verified-owner
   // disclaimer that is already represented by the badge and redemption metadata.
   const redundantOwnerNote = item.ownerConfirmed &&
@@ -249,9 +252,9 @@ function detailHtml(item, { origin = SITE_ORIGIN, basePath = "/", preview = fals
     '        </details><div class="detail-info-card detail-feedback"><h2>Does this code work?</h2><p>Share your experience to help the community keep listings accurate.</p>' +
     '          <div class="detail-feedback-actions"><a class="detail-quick-feedback" data-feedback-outcome="worked" ' + feedbackUnavailable + '><i class="fa-regular fa-thumbs-up" aria-hidden="true"></i> Worked for me</a>' +
     '            <a class="detail-quick-feedback" data-feedback-outcome="failed" ' + feedbackUnavailable + '><i class="fa-regular fa-thumbs-down" aria-hidden="true"></i> Didn\'t work</a></div>' +
-    '          <a href="' + escapeHtml(feedbackUrl.href) + '" target="_blank" rel="noopener noreferrer"><i class="fa-regular fa-comment" aria-hidden="true"></i> Give feedback</a>' +
+    '          <a ' + feedbackHref + ' target="_blank" rel="noopener noreferrer"><i class="fa-regular fa-comment" aria-hidden="true"></i> Give feedback</a>' +
     (item.submittedBy && !item.sourceUrl ?
-      '          <a class="detail-owner-count" data-feedback-outcome="count" href="' + escapeHtml(feedbackUrl.href) + '" target="_blank" rel="noopener noreferrer">Update owner count</a>' : '') +
+      '          <a class="detail-owner-count" data-feedback-outcome="count" ' + feedbackHref + ' target="_blank" rel="noopener noreferrer">Update owner count</a>' : '') +
     '        </div>' +
     '      </aside>' +
     renderDetailMarketAvailability() +
@@ -286,15 +289,32 @@ export function generateSitemap(items, origin = SITE_ORIGIN) {
   return '<?xml version="1.0" encoding="UTF-8"?>\n' +
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + rows + '\n</urlset>\n';
 }
-export function generateSite(root, { origin = SITE_ORIGIN, basePath = "/", preview = false, lifecycle = null, contributors = null } = {}) {
+export function generateSite(root, { origin = SITE_ORIGIN, basePath = "/", preview = false, downloadable = false, lifecycle = null, contributors = null } = {}) {
   const items = JSON.parse(readFileSync(join(root, "data/invites.json"), "utf8"));
   const errors = validateCatalog(items);
   if (errors.length) throw Error("Invalid catalog for static pages: " + errors.join("; "));
+  const {manifest, byCode, generatedAt} = buildDirectory(root, items, lifecycle, preview, downloadable);
+  const home = join(root, "index.html");
+  if (existsSync(home)) {
+    const html = readFileSync(home, "utf8");
+    const links = manifest.first.slice(0, PAGE_SIZE).map(({code}) =>
+      '<a href="./codes/' + code + '/">Invite code ' + code + '</a>').join(" · ");
+    const loading = '<div class="loading-card">Loading community codes…</div>';
+    const initial = links ? '<div class="loading-card">' + links + '</div>' : loading;
+    writeFileSync(home, html.replace(loading, initial)
+      .replace("</head>", () => dataBlock("directory-v1", manifest) + "\n</head>"));
+  }
   let created = 0;
   for (const item of items) {
     const folder = join(root, DETAIL_PATH, item.code);
     mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, "index.html"), renderDetailPage(item, { origin, basePath, preview, lifecycle }));
+    const row = byCode.get(item.code);
+    const html = renderDetailPage({...item, feedbackIssueNumber:row.feedbackIssueNumber},
+      { origin, basePath, preview, lifecycle });
+    const {code, feedbackIssueNumber, feedback, baseline, quotaUpdateCount, sourceUrl} = row;
+    writeFileSync(join(folder, "index.html"), html.replace("</head>", () =>
+      dataBlock("invite-v1", {preview, code, feedbackIssueNumber, feedback, generatedAt, baseline, quotaUpdateCount, sourceUrl}) +
+      "\n</head>"));
     created++;
   }
   writeContributors(root, contributors ?? {
