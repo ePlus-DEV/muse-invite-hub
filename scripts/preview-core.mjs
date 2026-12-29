@@ -1,5 +1,5 @@
 import { held } from "./catalog-publication.mjs";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { validateCatalog } from "./validate.mjs";
 import { generateSite } from "./site-pages.mjs";
@@ -90,7 +90,7 @@ export function buildPreview({ files, readFile, dest, number, sha, mergeSha = nu
   if (paths.includes("assets/detail.js")) {
     const built = generateSite(dest, {
       origin, basePath: hosted ? "/pr-preview/pr-" + number + "/" : "/",
-      preview: true
+      preview: true, downloadable: !hosted
     });
     detailPages = built.created;
     if (detailPages !== visible.length) throw Error("Incomplete detail preview output");
@@ -105,4 +105,20 @@ export function buildPreview({ files, readFile, dest, number, sha, mergeSha = nu
   };
   writeFileSync(join(dest, "preview-meta.json"), JSON.stringify(metadata, null, 2) + "\n");
   return metadata;
+}
+
+// Hosted artifacts are generated before the publisher knows the final Issue
+// map. Fill only marked static feedback links, without executing PR code.
+export function applyPreviewIssueLinks(dest, issueMap) {
+  const root = join(dest, "codes");
+  const prefix = 'data-preview-feedback href="https://github.com/ePlus-DEV/muse-invite-hub/issues';
+  for (const entry of readdirSync(root, {withFileTypes:true})) {
+    if (!entry.isDirectory() || !/^[A-Z0-9]{6}$/.test(entry.name)) continue;
+    const number = issueMap[entry.name];
+    if (!Number.isSafeInteger(number) || number < 1) continue;
+    const path = join(root, entry.name, "index.html");
+    const html = readFileSync(path, "utf8");
+    const linked = html.replaceAll(prefix + '"', prefix + "/" + number + '#issuecomment-new"');
+    if (linked !== html) writeFileSync(path, linked);
+  }
 }
