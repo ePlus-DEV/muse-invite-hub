@@ -7,6 +7,8 @@
   "submittedBy": "o0zxc0o",
   "note": "Community-submitted in issue #7008; redemption not independently verified.",
   "submittedById": 128336238,
-  "reportedRemaining": 3,
-  "usageReportedAt": "2026-12-30"
+  "reportedCapacity": 3,
+  "reportedUses": 0,
+  "usageReportedAt": "2026-12-30",
+  "quotaUpdateCount": 1
 }
