@@ -229,12 +229,13 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
     const allLive=codes.every(code=>matchingLive(catalog.find(x=>x.code===code),live.find(x=>x.code===code)));
     if(allLive && !humans.length && codes.length===1 &&
       reviewedNormalizedSubmission(issue,catalog.find(x=>x.code===codes[0])))return {kind:"complete",codes};
-    if(allLive && !humans.length && codes.length===1 && isShareCodeIssue(issue) &&
-      meetsInviteChecklistPolicy(issue.body)){
-      const item=catalog.find(x=>x.code===codes[0]);
-      if(item.reporterOnly===true && item.submittedBy===issue.user?.login &&
-        safePlan(issue,catalog).outcome==="already-published")return {kind:"complete",codes};
-    }
+    // Reporter-only PRs may merge without a separate acceptance comment.
+    if(allLive && !humans.length && isShareCodeIssue(issue) &&
+      ((codes.length===1 && meetsInviteChecklistPolicy(issue.body)) || reporterDraftOnly(issue)) &&
+      codes.every(code=>{
+        const item=catalog.find(x=>x.code===code);
+        return item.reporterOnly===true && item.submittedBy===issue.user?.login;
+      }) && safePlan(issue,catalog).outcome==="already-published")return {kind:"complete",codes};
     if(allLive && !humans.length && codes.length===1 &&
       reviewedFreeformInviteCode(issue)===codes[0]){
       const item=catalog.find(x=>x.code===codes[0]);

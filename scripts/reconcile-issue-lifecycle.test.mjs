@@ -431,3 +431,19 @@ test("owner updates enforce numeric identity, source, arithmetic and live public
   assert.equal(check([item]),"pending-publication");
   assert.equal(check(proposal.data),"complete");
 });
+
+test("published reporter-only submissions close only after every matching record is live",()=>{
+  for(const codes of [["ABC123"],["ABC123","XYZ789"]]){
+    const source={...issue,user:{...issue.user,type:"User"},body:[
+      "### Invite code",codes.join(", "),"### Code source","_No response_",
+      "### Contributor checklist","- [ ] Unconfirmed"].join("\n\n")};
+    const records=codes.map(code=>({id:"community-issue-192"+(codes.length>1?"-"+code.toLowerCase():""),
+      code,status:"unverified",addedAt:"2026-12-01",feedbackIssueNumber:192,submittedBy:"owner",reporterOnly:true}));
+    const check=(catalog,live)=>decide({issue:source,comments:[],catalog,live}).kind;
+    assert.equal(check(records,records),"complete");
+    assert.notEqual(check(records,records.slice(1)),"complete");
+    const other=records.map((x,i)=>i?x:{...x,submittedBy:"someone-else"});
+    assert.notEqual(check(other,other),"complete");
+    assert.notEqual(check(records,other),"complete");
+  }
+});
