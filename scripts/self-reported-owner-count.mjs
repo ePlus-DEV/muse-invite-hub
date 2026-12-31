@@ -48,6 +48,7 @@ export function eligibleSelfReportedOwnerIssue(issue, record, comment) {
 }
 
 function isAdditionalOwnerFormat(body){
+  if (String(body??"").includes("Owner-reported on ")) return true;
   return /^(?:Update from owner: remaining invites are now |Remaining invites: \d+\r?\n\r?\nOwner update \(|Update \d{4}-\d{2}-\d{2}: code \*\*|Update \(\w{3} \d{1,2}\): code )/.test(String(body??"").trim());
 }
 const count = /^(0|[1-9]\d?)$/;
@@ -112,6 +113,12 @@ export function parseSelfReportedOwnerCount(comment, code) {
     if(hit&&rows.length===4){
       if(rows[3]==="Owner confirmation: I confirm this report." ||
          (rows[3].startsWith("Owner confirmation: ") && confirmsOwnerScreen(rows[3].slice("Owner confirmation: ".length))))return result(hit[1]);
+      // #6826: validate the local disclosure date, retaining the UTC snapshot.
+      const disclosure=/^Owner-reported on (\d{1,2}) ([A-Z][a-z]{2}) (\d{4}); submitted by the owner[’']s AI assistant with permission\.$/.exec(rows[3]);
+      if(disclosure){
+        const day=englishDate(disclosure[2]+" "+disclosure[1]+", "+disclosure[3]);
+        if(day && (day===date || reportDate(comment.created_at,day,8)))return result(hit[1]);
+      }
       const bilingual=/^Owner confirmation: I confirm this report\. Muse邀请码([A-Z0-9]{6})还剩(0|[1-9]\d?)次，需要的自取。$/.exec(rows[3]);
       if(bilingual&&bilingual[1]===code&&Number(bilingual[2])===Number(hit[1]))return result(hit[1]);
     }

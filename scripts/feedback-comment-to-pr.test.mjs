@@ -465,3 +465,18 @@ test("optional same-owner canonical reports keep actual counts and dates, no syn
   assert.equal(exhausted.action,"update quota");
   assert.deepEqual([exhausted.data[0].reportedCapacity,exhausted.data[0].reportedUses],[3,3]);
 });
+
+test("#6826 owner count permits a dated assistant disclosure only on a bound owner issue",()=>{
+  const user={login:community.submittedBy,id:community.submittedById,type:"User"};
+  const source={number:55,state:"open",title:"[Invite] IY56PP",user,
+    body:"### Invite code\n\nIY56PP\n\n### Code source\n\nGitHub (my own code)"};
+  const report=member("Code: IY56PP\nUpdate type: Owner count\nRemaining invites: 3\nOwner-reported on 30 Dec 2026; submitted by the owner’s AI assistant with permission.",
+    {user,created_at:"2026-12-29T23:43:01Z"});
+  const plan=planCommentProposal(source,report,[community]);
+  assert.equal(plan.outcome,"proposal");
+  assert.equal(plan.data[0].reportedRemaining,3);
+  assert.equal(plan.data[0].usageReportedAt,"2026-12-29");
+  for(const edit of [{user:{...user,id:123}}, {body:report.body.replace("30 Dec","31 Dec")}, {body:report.body+"\nRemaining invites: 5"}])
+    assert.notEqual(planCommentProposal(source,{...report,...edit},[community]).outcome,"proposal");
+  assert.notEqual(planCommentProposal({...source,body:source.body.replace("GitHub (my own code)","_No response_")},report,[community]).outcome,"proposal");
+});
