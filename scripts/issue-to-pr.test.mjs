@@ -1,9 +1,9 @@
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { withCurrentMain, resolveRepeatBeforeProposal, wasIssueReopened, planIssueChange, earlierRepeatedInvite, isRepeatedPendingInvite, resolvedInviteComment, readIssueFields, hasRequiredInviteConfirmations, inviteNeedsConfirmationReview, missingInviteConfirmationGuidance, isAutoPublishableNewSocialInvite, isAutoPublishableNewGithubInvite, isAutoPublishableNewTelegramInvite } from "./issue-to-pr.mjs";
+import { matchesReporterDraft, withCurrentMain, resolveRepeatBeforeProposal, wasIssueReopened, planIssueChange, earlierRepeatedInvite, isRepeatedPendingInvite, resolvedInviteComment, readIssueFields, hasRequiredInviteConfirmations, inviteNeedsConfirmationReview, missingInviteConfirmationGuidance, isAutoPublishableNewSocialInvite, isAutoPublishableNewGithubInvite, isAutoPublishableNewTelegramInvite } from "./issue-to-pr.mjs";
 import { validateCatalog } from "./validate.mjs";
-import { changedRecords } from "./catalog.mjs";
+import { changedRecord, changedRecords } from "./catalog.mjs";
 
 const date="2026-11-11T10:00:00Z";
 const share = [
@@ -1219,4 +1219,50 @@ test("authorized family share is credited only to the reporter",()=>{
   assert.equal(plan.data[0].submittedById,undefined);
   assert.equal(isAutoPublishableNewGithubInvite(issue,plan),false);
   assert.throws(()=>planIssueChange({...issue,body:body.replaceAll("[x]","[ ]")},[]),/confirmations/);
+});
+
+test("blank-source structured reports produce human-review drafts without owner rights",()=>{
+  for(const codes of ["ABC123","ABC123, XYZ789"]){
+    const body="### Invite code\n\n"+codes+"\n\n### Code source\n\n_No response_\n\n### Contributor checklist\n\n- [ ] I am authorized to share this code publicly";
+    const report={...issue(6442,"Community codes",body),user:{login:"reporter",type:"User",id:42}};
+    assert.equal(inviteNeedsConfirmationReview(report),false);
+    const plan=planIssueChange(report,[item]);
+    assert.equal(plan.outcome,"proposal");
+    assert.equal(isAutoPublishableNewGithubInvite(report,plan),false);
+    for(const row of plan.data.filter(row=>row.feedbackIssueNumber===6442)){
+      assert.equal(row.reporterOnly,true);
+      assert.equal(row.submittedById,undefined);
+      assert.equal(row.reportedRemaining,undefined);
+    }
+    for(const extra of ["### Remaining invites (optional; self-reported)\n\n3","### Code source\n\nGitHub (my own code)","### Social post or profile URL (optional)\n\nhttps://x.com/example/status/1"]){
+      assert.equal(inviteNeedsConfirmationReview({...report,body:body+"\n\n"+extra}),true);
+    }
+    assert.equal(inviteNeedsConfirmationReview({...report,user:{type:"Bot"}}),true);
+  }
+});
+
+test("copied forms and corrected reporter drafts preserve exact author, codes and files",()=>{
+  for(const codes of [["ABC123"],["ABC123","XYZ789"]]){
+    const body=["Invite code",codes.join(", "),"Code source","_No response_",
+      "Social post or profile URL (optional)","_No response_","Public confirmation or context (optional)",
+      "_No response_","Remaining invites (optional; self-reported)","_No response_",
+      "Notes (optional)","_No response_","Contributor checklist","- [ ] I am authorized to share this code publicly"].join("\n\n");
+    const source={...issue(6442,"Share",body),user:{login:"reporter",type:"User",id:42}};
+    const draft=planIssueChange(source,[item]);
+    const owner={...source,body:body.replace("_No response_","GitHub (my own code)")};
+    const corrected=planIssueChange(owner,[item]);
+    assert.equal(isAutoPublishableNewGithubInvite(owner,corrected),true);
+    const records=codes.length===1?[changedRecord([item],draft.data,codes[0])]:changedRecords([item],draft.data,codes);
+    const files=records.map(r=>({filename:r.path,status:"added"}));
+    const read=path=>records.find(r=>r.path===path).content;
+    const pr={draft:true,user:{login:"eplus-bot"},base:{ref:"main"},
+      head:{repo:{full_name:"ePlus-DEV/muse-invite-hub"},ref:draft.branch},
+      title:"data: review "+codes.join(", ")+" invite (issue #6442)",
+      body:"<!-- muse-reporter-draft:6442:42 -->\n## Automated draft proposal"};
+    assert.equal(matchesReporterDraft(owner,[item],pr,files,read),true);
+    assert.equal(matchesReporterDraft(owner,[item],{...pr,draft:false},files,read),false);
+    assert.equal(matchesReporterDraft({...owner,user:{...owner.user,id:43}},[item],pr,files,read),false);
+    assert.equal(matchesReporterDraft(owner,[item],pr,[...files,{}],read),false);
+    assert.equal(matchesReporterDraft(owner,[item],pr,files,path=>read(path)+" "),false);
+  }
 });
