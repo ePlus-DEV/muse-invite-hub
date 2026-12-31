@@ -325,7 +325,7 @@ test("narrative owner updates reject totals, remaining and usage above the 30-sl
 test("trusted Issue action never posts an unverified result directly to the catalog",()=>{
   const code=readFileSync(new URL("./feedback-comment-to-pr.mjs",import.meta.url),"utf8");
   const flow=readFileSync(new URL("../.github/workflows/reopen-code-feedback.yml",import.meta.url),"utf8");
-  assert.match(code,/draft:true/);
+  assert.match(code,/draft:false/);
   assert.match(code,/mainSha/);
   assert.match(code,/planIssueChange\(synthetic,catalog,\{commentReport:true\}\)/);
   assert.match(code,/auto\/comment-/);

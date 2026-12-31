@@ -1,4 +1,4 @@
-/* Issue-comment -> review-only Draft PR. Never treat a public comment as Muse verification.
+/* Issue-comment -> review-only PR. Never treat a public comment as Muse verification.
  * Only a human-submitted, strictly formatted comment on the single mapped Issue is eligible.
  */
 import { readFileSync } from "node:fs";
@@ -36,7 +36,7 @@ function lines(body) {
 
 // Recognize one narrow, owner-authored count-summary format without rewriting
 // their comment or forging a Muse-screen confirmation. Such reports create
-// REVIEW-ONLY Draft PRs; an explicit screen confirmation remains a review task.
+// REVIEW-ONLY PRs; an explicit screen confirmation remains a review task.
 function narrativeOwnerCount(issue, comment, catalog, code, item) {
   const rows = comment.body.trim().split(/\r?\n/).map(row => row.trim());
   const header = /^Owner count update\s*[—–:-]\s*([A-Z0-9]{6})\s*$/i.exec(rows[0] || "");
@@ -309,7 +309,7 @@ async function notifyReviewRequired(issueNumber,commentId,reason,token) {
       "Only do this if you actually checked the numbers in your own Muse account."
     : "Please edit your original comment to correct the report or ask a maintainer to review it.";
   await api("POST","issues/"+issueNumber+"/comments",token,{
-    body:marker+"\n⚠️ **No Draft PR created for comment #"+commentId+"**: "+
+    body:marker+"\n⚠️ **No PR created for comment #"+commentId+"**: "+
       String(reason||"Requires maintainer review.").slice(0,250)+"\n\n"+
       instructions+"\n\nNo public catalog data was changed."
   });
@@ -390,7 +390,7 @@ export async function proposeCommentDraft({
     const grouped=title ? title[1].split(", ") : [];
     if (grouped.includes(code) ||
         String(pr.title||"").startsWith("data: review "+code+" ")) {
-      return {outcome:"needs-review",code,kind,reason:"A Draft PR already changes this code: "+pr.html_url};
+      return {outcome:"needs-review",code,kind,reason:"A PR already changes this code: "+pr.html_url};
     }
   }
   // Existing leftover branches are never modified. Repeated event delivery is idempotent.
@@ -403,7 +403,7 @@ export async function proposeCommentDraft({
     entriesToCommit.push({path,mode:"100644",type:"blob",sha:blob.sha});
   };
   if(kind==="feedback") {
-    // This JSON update is part of the exact Draft PR reviewed by a maintainer.
+    // This JSON update is part of the exact PR reviewed by a maintainer.
     // The count only changes after merge; a page build never recounts comments.
     if(!mainReport)throw Error("Cannot record an unvalidated feedback comment");
     const path=ledgerPath(code);
@@ -432,7 +432,7 @@ export async function proposeCommentDraft({
   const countCandidate=kind==="count" && current.action==="update quota";
   const pr=await api("POST","pulls",token,{
     title:"data: review "+code+" "+kind+" from comment #"+commentId,
-    head:branch,base:"main",draft:true,maintainer_can_modify:true,
+    head:branch,base:"main",draft:false,maintainer_can_modify:true,
     body:[
       countCandidate ? "## Owner count — pending automated validation" : "## Community feedback — requires human review","",
       "Original Issue: #"+issueNumber,
@@ -452,7 +452,7 @@ export async function proposeCommentDraft({
     ].join("\n")
   });
   await api("POST","issues/"+issueNumber+"/comments",token,{
-    body:"<!-- muse-comment-draft-pr:"+commentId+" -->\nPrepared [Draft PR #"+pr.number+"]("+pr.html_url+
+    body:"<!-- muse-comment-draft-pr:"+commentId+" -->\nPrepared [PR #"+pr.number+"]("+pr.html_url+
       ") for the report on **"+code+"**. "+(countCandidate ? "Automatic review requires matching owner, source, record and CI." :
         "A maintainer must approve it before any website status changes.")
   });
@@ -461,7 +461,7 @@ export async function proposeCommentDraft({
   } catch(error) {
     console.warn("Validation dispatch needs manual retry: "+error.message);
   }
-  console.log("Created Draft PR #"+pr.number+" from comment "+commentId+" on Issue #"+issueNumber);
+  console.log("Created PR #"+pr.number+" from comment "+commentId+" on Issue #"+issueNumber);
   return {outcome:"created",number:pr.number,url:pr.html_url,code};
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
