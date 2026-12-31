@@ -82,7 +82,6 @@ test("never requeue ambiguous source claims, owner quotas, incomplete consent or
       "### Social post or profile URL (required for Threads, X or Facebook)\n\n_No response_",
       "### Social post or profile URL (required for Threads, X or Facebook)\n\nhttps://t.me/Other"
     )}),
-    issue({body:body.replace("- [x] I am authorized","- [ ] I am authorized")}),
     issue({body:body.replace(code,"ANOTHER")}),
     issue({number:297})
   ];
@@ -202,4 +201,10 @@ test("post-deploy replays blocked Telegram #363 through existing safe Issue work
   });
   assert.deepEqual(summary,{scanned:1,eligible:1,dispatched:1});
   assert.equal(writes.length,1);
+});
+
+test("requeue a blocked GitHub self-report without requiring optional checks",()=>{
+  const unchecked=body.replaceAll("[x]","[ ]");
+  assert.deepEqual(retryableDuplicate(issue({body:unchecked}),catalog),retryableDuplicate(issue(),catalog));
+  assert.equal(retryableDuplicate(issue({body:unchecked.replace("GitHub (my own code)","_No response_")}),catalog),null);
 });

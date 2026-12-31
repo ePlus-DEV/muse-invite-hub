@@ -401,7 +401,8 @@ test("recover copied forms and authorized shares without granting ownership",()=
     assert.equal(classify(body.replace("ABC123",code)),"recover-issue");
   assert.equal(classify(body.replace("ABC123","ABC123，2026.02.30")),"contributor");
   assert.equal(classify(body.replace("ABC123","邀请码 / Code：ABC123\nDEF456")),"contributor");
-  assert.equal(classify(body.replaceAll("[x]","[ ]")),"contributor");
+  assert.equal(classify(body.replaceAll("[x]","[ ]")),"recover-issue");
+  assert.equal(classify(body.replaceAll("[x]","[ ]").replace("GitHub (my own code)","Threads (public code I found)")),"contributor");
   const published={...item,reportedRemaining:3};
   const check=(record,live)=>decide({issue:{...issue,body},comments:[],catalog:[record],live}).kind;
   const missing={...item};

@@ -114,17 +114,32 @@ export function missingInviteConfirmationGuidance() {
 // Checklist eligibility is separate from evidence of explicit confirmation.
 export function meetsInviteChecklistPolicy(body) {
   const fields = readIssueFields(body);
-  const sources = String(body ?? "").match(/^### Code source[ \t]*\r?$/gm) || [];
+  const sources = normalizeShareForm(body).match(/^### Code source[ \t]*\r?$/gm) || [];
   if (!field(fields,SOCIAL_FIELD).trim() && !field(fields,THREADS_FIELD).trim() && sources.length === 1 && field(fields, "Code source") === GITHUB_OWN &&
       field(fields, "Invite code").trim()) return true;
   return hasRequiredInviteConfirmations(body);
+}
+
+// A structured, unassigned GitHub submission can reach a human reviewer.
+// Keep this separate from meetsInviteChecklistPolicy: the merge verifier must
+// still reject unconfirmed drafts, including multi-code submissions.
+export function reporterDraftOnly(issue) {
+  if (issue?.user?.type !== "User" || !isShareCodeIssue(issue) ||
+      meetsInviteChecklistPolicy(issue.body)) return false;
+  const fields=readIssueFields(issue.body);
+  return (normalizeShareForm(issue.body).match(/^### Code source[ \t]*\r?$/gm)||[]).length===1 &&
+    !field(fields,"Code source") && !field(fields,SOCIAL_FIELD) &&
+    !field(fields,THREADS_FIELD) && !field(fields,"Public confirmation or context (optional)") &&
+    !/muse-telegram-submission:/.test(issue.body) &&
+    !["Remaining invites (optional; self-reported)","Uses so far (optional; self-reported)",
+      "Invite limit (optional; self-reported)"].some(key=>field(fields,key));
 }
 
 export function inviteNeedsConfirmationReview(issue) {
   if (issue?.state !== "open" || issue.pull_request) return false;
   if (!String(issue.title || "").startsWith("[Invite]") && !isShareCodeIssue(issue)) return false;
   if (!Object.hasOwn(readIssueFields(issue.body), "Invite code")) return false;
-  return !meetsInviteChecklistPolicy(issue.body);
+  return !meetsInviteChecklistPolicy(issue.body) && !reporterDraftOnly(issue);
 }
 // Optional form fields are sometimes filled with explicit "unknown" prose.
 // Treat only known no-data statements as absent; malformed numeric claims
@@ -246,7 +261,7 @@ function planMultiInvite(issue, current, codes, fields) {
   const remainingLabel = "Remaining invites (optional; self-reported)";
   const rawRemaining = field(fields,remainingLabel).trim();
   const needsReview = reason => ({outcome:"needs-review",kind:"invite",code:codes.join(", "),reason});
-  if (!meetsInviteChecklistPolicy(issue.body)) {
+  if (!meetsInviteChecklistPolicy(issue.body) && !reporterDraftOnly(issue)) {
     throw Error("Contributor permission and privacy confirmations are required.");
   }
   // Never apply one shared quota, including a legacy quota embedded in notes,
@@ -298,7 +313,7 @@ function planMultiInvite(issue, current, codes, fields) {
     return {outcome:"needs-review",kind:"invite",code:codes.join(", "),
       reason:"Invite code "+existing[0]+" is already in the catalog. Multi-code Issues must contain only new, distinct codes."};
   }
-  const parts = String(issue.body || "").split(/^### /m);
+  const parts = normalizeShareForm(issue.body).split(/^### /m);
   const index = parts.findIndex(part => /^Invite code\r?\n/.test(part));
   if (index < 0) throw Error("Invite code field is missing.");
   let data = current;
@@ -489,7 +504,7 @@ export function planIssueChange(issue, current, {deferValidation=false,commentRe
     }
   }
   if (kind === "invite") {
-    if (!meetsInviteChecklistPolicy(issue.body)) {
+    if (!meetsInviteChecklistPolicy(issue.body) && !reporterDraftOnly(issue)) {
       throw Error("Contributor permission and privacy confirmations are required.");
     }
     const selectedSource = field(f,"Code source").trim();
@@ -506,7 +521,7 @@ export function planIssueChange(issue, current, {deferValidation=false,commentRe
     const socialFallback = publicPlatform && (!suppliedSocial ||
       suppliedSocial.platform !== requestedPlatform ||
       (!suppliedSocial.post && suppliedSocial.platform !== "Facebook"));
-    const githubFallback = selectedSource===GITHUB_SHARED || telegramFallback || socialFallback ||
+    const githubFallback = reporterDraftOnly(issue) || selectedSource===GITHUB_SHARED || telegramFallback || socialFallback ||
       (requestedPlatform === "GitHub" && hasSocialClaim);
     const sourcePlatform = githubFallback ? "GitHub" : requestedPlatform;
     if (sourcePlatform === "Telegram") {
@@ -1177,6 +1192,29 @@ export function plainDuplicate(issue,catalog,prs) {
   return {outcome:"already-listed",code,canonicalIssueNumber:root,plain:true};
 }
 
+function reporterMarker(issue) {
+  return "<!-- muse-reporter-draft:"+issue.number+":"+issue.user.id+" -->";
+}
+
+// Rebuild the original reporter records. Never replace unrelated edits, even
+// on a bot branch with a matching title. Check the immutable head, not main.
+export function matchesReporterDraft(issue,catalog,pr,files,read) {
+  const codes=issueCodes(issue);
+  if(!codes.length || !pr?.draft || pr.user?.login!=="eplus-bot" ||
+     pr.head?.repo?.full_name!==REPO || pr.base?.ref!=="main" ||
+     pr.head.ref!=="auto/issue-"+issue.number+"-invite" ||
+     !Number.isSafeInteger(issue.user?.id) || issue.user.id<=0 ||
+     !pr.body?.startsWith(reporterMarker(issue)+"\n") ||
+     pr.title!=="data: review "+codes.join(", ")+" invite (issue #"+issue.number+")" ||
+     files.length!==codes.length)return false;
+  const body=["### Invite code",codes.join(", "),"### Code source","_No response_","### Contributor checklist","_No response_"].join("\n\n");
+  const prior=planIssueChange({...issue,body},catalog);
+  if(prior.outcome!=="proposal")return false;
+  const records=codes.length===1?[changedRecord(catalog,prior.data,codes[0])]:changedRecords(catalog,prior.data,codes);
+  return records.every(({path,content})=>files.some(f=>f.filename===path && f.status==="added" &&
+    !f.previous_filename && read(path)===content));
+}
+
 async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   if(issue.state!=="open" || issue.pull_request) return {outcome:"skipped",reason:"Issue not open."};
   const committed=getCatalog(mainSHA);
@@ -1186,7 +1224,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   const pending=prs.find(pr=>pr.head.ref==="auto/issue-"+issue.number+"-invite" &&
     pr.user?.login==="eplus-bot" && pr.base?.ref==="main");
   const stale=pending && (pending.title!=="data: review "+issueCodes(issue).join(", ")+" invite (issue #"+issue.number+")" ||
-    !meetsInviteChecklistPolicy(issue.body));
+    (!meetsInviteChecklistPolicy(issue.body) && !(pending.draft && reporterDraftOnly(issue))));
   if(stale&&!pending.draft){
     const fresh=await api("GET","issues/"+issue.number,token);
     if(fresh.state!=="open"||fresh.body!==issue.body||fresh.title!==issue.title)return {outcome:"deferred"};
@@ -1228,8 +1266,10 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
     catch { throw Error("Invite registry unavailable or busy"); }
   }
   const matching=prs.find(pr=>pr.head.ref===proposed.branch);
-  const refresh=stale && matching===pending && matching.body?.includes(AUTO_PUBLISH_NEW_INVITE_MARKER) &&
-    isAutoPublishableNewGithubInvite(issue,proposed) && codes.length===1;
+  const promote=Boolean(pending?.draft && matching===pending && pending.body?.startsWith("<!-- muse-reporter-draft:") &&
+    isAutoPublishableNewGithubInvite(issue,proposed));
+  const refresh=promote || (stale && matching===pending && matching.body?.includes(AUTO_PUBLISH_NEW_INVITE_MARKER) &&
+    isAutoPublishableNewGithubInvite(issue,proposed) && codes.length===1);
   if(stale&&!refresh)return {outcome:"needs-review",reason:"The edited form needs independent review. The old proposal is held as a draft."};
   if(matching&&!refresh)return {outcome:"already-open",url:matching.html_url,code:codesLabel};
   if(proposed.kind==="invite"&&!refresh){
@@ -1259,15 +1299,23 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   if(refresh){
     if(!existing || existing.object.sha!==matching.head.sha)return {outcome:"deferred"};
     const files=await api("GET","pulls/"+matching.number+"/files?per_page=100",token);
-    if(files.length!==1 || files[0].status!=="added" ||
-        files[0].filename!=="data/invite-records/community-issue-"+issue.number+".json")
-      return {outcome:"needs-review",reason:"The previous proposal has unrelated changes."};
-    const prior=getCatalog(existing.object.sha).find(row=>row.id==="community-issue-"+issue.number);
-    if(!prior || !Number.isSafeInteger(issue.user.id) || prior.submittedById!==issue.user.id ||
-        prior.feedbackIssueNumber!==issue.number || prior.status!=="unverified")
-      return {outcome:"needs-review",reason:"Previous proposal attribution changed."};
-    parent=existing.object.sha;
-    superseded=prior.code;
+    if(promote){
+      getCatalog(existing.object.sha); // Ensure the exact PR head is locally available.
+      if(!matchesReporterDraft(issue,catalog,matching,files,path=>
+          execFileSync("git",["show",existing.object.sha+":"+path],{encoding:"utf8"})))
+        return {outcome:"needs-review",reason:"Reporter draft attribution or files changed."};
+      parent=existing.object.sha;
+    }else{
+      if(files.length!==1 || files[0].status!=="added" ||
+          files[0].filename!=="data/invite-records/community-issue-"+issue.number+".json")
+        return {outcome:"needs-review",reason:"The previous proposal has unrelated changes."};
+      const prior=getCatalog(existing.object.sha).find(row=>row.id==="community-issue-"+issue.number);
+      if(!prior || !Number.isSafeInteger(issue.user.id) || prior.submittedById!==issue.user.id ||
+          prior.feedbackIssueNumber!==issue.number || prior.status!=="unverified")
+        return {outcome:"needs-review",reason:"Previous proposal attribution changed."};
+      parent=existing.object.sha;
+      superseded=prior.code;
+    }
   } else if(existing && proposed.previousCode){
     const comparison=await api("GET","compare/"+existing.object.sha+"..."+mainSHA,token);
     if(comparison.behind_by===0)parent=mainSHA;
@@ -1312,12 +1360,12 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   const telegramAttribution=telegramSource?.platform==="Telegram"
     ? "@"+telegramSource.handle
     : sourceFields["Telegram contributor"]?.split(" ")[0]||"unknown";
-  const reviewCandidate=Boolean(proposed.previousCode)||proposed.data.some(row=>codes.includes(row.code) && row.reporterOnly) ||
-    codes.length>1 || ["update quota","update owner report"].includes(proposed.action);
+  const reviewCandidate=!reporterDraftOnly(issue) && (Boolean(proposed.previousCode)||proposed.data.some(row=>codes.includes(row.code) && row.reporterOnly) ||
+    codes.length>1 || ["update quota","update owner report"].includes(proposed.action));
   const body=[
     autoPublish ? (telegramAutoPublish ? AUTO_PUBLISH_NEW_TELEGRAM_INVITE_MARKER
       : socialAutoPublish ? AUTO_PUBLISH_NEW_SOCIAL_INVITE_MARKER
-      : AUTO_PUBLISH_NEW_INVITE_MARKER) : "",
+      : AUTO_PUBLISH_NEW_INVITE_MARKER) : reporterDraftOnly(issue) ? reporterMarker(issue) : "",
     autoPublish ? "## Automated community submission — automatic publication after validation" :
       "## Automated draft proposal",
     "",
@@ -1334,7 +1382,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
            ? "- [x] Bot-issued Telegram marker, consented public @username and matching t.me profile; this is not ownership proof"
            : socialAutoPublish
              ? "- [x] Reporter selected a syntactically valid public post URL and checked both confirmations"
-             : "- [x] Contributor selected GitHub (my own code) and checked both confirmations",
+             : "- [x] Contributor selected GitHub (my own code). Both checklist items are optional without a social link.",
          "- [x] New code only; data generated by the trusted Issue bot",
          "- [ ] Re-check Issue content, exact per-code records, duplicates and current main",
          "- [ ] Full CI must pass for the current PR head",
@@ -1372,7 +1420,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
     throw error;
   }
   if(latestIssue.state!=="open" ||
-      latestIssue.title!==issue.title || latestIssue.body!==issue.body){
+      latestIssue.title!==issue.title || latestIssue.body!==issue.body || latestIssue.user?.id!==issue.user?.id){
     return {outcome:"skipped",reason:"Source Issue changed or closed before PR creation."};
   }
   // Discard only unreferenced Git objects. Never retry with a live reservation.
@@ -1394,6 +1442,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
     if(parent){
       if(refresh){
         const live=await api("GET","pulls/"+matching.number,token);
+        if(promote && (live.body!==matching.body || live.title!==matching.title))return {outcome:"deferred"};
         if(live.state!=="open"||live.head.sha!==parent||live.merged||!live.draft)return {outcome:"deferred"};
       }
       await api("PATCH","git/refs/heads/"+encoded,token,{sha:preparedSHA,force:false});

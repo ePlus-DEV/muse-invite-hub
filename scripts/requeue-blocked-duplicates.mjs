@@ -6,7 +6,7 @@
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { readCatalog } from "./catalog.mjs";
-import { hasRequiredInviteConfirmations, planTelegramIssue, readIssueFields } from "./issue-to-pr.mjs";
+import { meetsInviteChecklistPolicy, planTelegramIssue, readIssueFields } from "./issue-to-pr.mjs";
 import { isShareCodeIssue, issueCodes, originalIssueNumber } from "./code-issue-map.mjs";
 
 const REPO="ePlus-DEV/muse-invite-hub";
@@ -18,7 +18,7 @@ const BOT_USERS=new Set(["eplus-bot","github-actions[bot]"]);
 export function retryableDuplicate(issue,records){
   if(!issue || issue.pull_request || issue.state!=="open" ||
       !Number.isSafeInteger(issue.number) || issue.number<=0 ||
-      !isShareCodeIssue(issue) || !hasRequiredInviteConfirmations(issue.body) ||
+      !isShareCodeIssue(issue) || !meetsInviteChecklistPolicy(issue.body) ||
       !Array.isArray(records)) return null;
   const codes=issueCodes(issue);
   if(codes.length!==1)return null;

@@ -8,7 +8,7 @@ import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {REPO,normalizeShareForm,issueCodes,isShareCodeIssue,reviewedFreeformInviteCode,originalIssueNumber,withCanonicalIssueRefs} from "./code-issue-map.mjs";
 import {readCatalog} from "./catalog.mjs";
-import {readIssueFields,inviteNeedsConfirmationReview,existingInviteForReview,planIssueChange,runIssueAutomation,meetsInviteChecklistPolicy} from "./issue-to-pr.mjs";
+import {reporterDraftOnly,readIssueFields,inviteNeedsConfirmationReview,existingInviteForReview,planIssueChange,runIssueAutomation,meetsInviteChecklistPolicy} from "./issue-to-pr.mjs";
 import {planCommentProposal,proposeCommentDraft} from "./feedback-comment-to-pr.mjs";
 import {parseSelfReportedOwnerCount,eligibleSelfReportedOwnerIssue} from "./self-reported-owner-count.mjs";
 import {isRepeatedOwnerConfirmation} from "./owner-screen-confirmation.mjs";
@@ -257,7 +257,7 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
     existingInviteForReview(issue,catalog))return {kind:"maintainer-review"};
   // Recover abandoned submission PRs through the original trusted planner.
   if(isShareCodeIssue(issue)||/^\[(?:Invite|Count update|Code feedback)\]/.test(issue.title||"")) {
-    if(isShareCodeIssue(issue)&&!meetsInviteChecklistPolicy(issue.body))return {kind:"contributor",reason:"issue-format"};
+    if(isShareCodeIssue(issue)&&!meetsInviteChecklistPolicy(issue.body)&&!reporterDraftOnly(issue))return {kind:"contributor",reason:"issue-format"};
     const planned=safePlan(issue,catalog);
     // A quota-free repeat by the original GitHub contributor needs no second
     // PR. The post-deploy closure pass can resolve it as soon as it is live.
@@ -302,7 +302,7 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
   return {kind:"skip"};
 }
 function guidance(reason) {
-  if(reason==="issue-format")return "Please edit your original Issue using the official Share Code / Count update / Code feedback form: https://github.com/"+REPO+"/issues/new/choose . Complete the required source and consent fields yourself; do not create duplicate submissions.";
+  if(reason==="issue-format")return "Please edit your original Issue using the official Share Code / Count update / Code feedback form: https://github.com/"+REPO+"/issues/new/choose . Select the source. Both checks are optional for GitHub (my own code) without a social link and required for other sources; do not create duplicate submissions.";
   return "Please edit your original comment (or post a corrected report) using this format:\n\n"+
     "~~~text\nCode: YOUR_CODE\nUpdate type: Owner count\nRemaining invites: NUMBER\n~~~\n\n"+
     "Report only actual figures for a code you originally submitted. Muse-screen confirmation is optional when your GitHub ID matches the original submission. For a redemption experience use:\n\n"+
