@@ -1221,7 +1221,7 @@ test("authorized family share is credited only to the reporter",()=>{
   assert.throws(()=>planIssueChange({...issue,body:body.replaceAll("[x]","[ ]")},[]),/confirmations/);
 });
 
-test("blank-source structured reports produce human-review drafts without owner rights",()=>{
+test("blank-source structured reports produce human-review proposals without owner rights",()=>{
   for(const codes of ["ABC123","ABC123, XYZ789"]){
     const body="### Invite code\n\n"+codes+"\n\n### Code source\n\n_No response_\n\n### Contributor checklist\n\n- [ ] I am authorized to share this code publicly";
     const report={...issue(6442,"Community codes",body),user:{login:"reporter",type:"User",id:42}};
@@ -1260,9 +1260,15 @@ test("copied forms and corrected reporter drafts preserve exact author, codes an
       title:"data: review "+codes.join(", ")+" invite (issue #6442)",
       body:"<!-- muse-reporter-draft:6442:42 -->\n## Automated draft proposal"};
     assert.equal(matchesReporterDraft(owner,[item],pr,files,read),true);
-    assert.equal(matchesReporterDraft(owner,[item],{...pr,draft:false},files,read),false);
+    assert.equal(matchesReporterDraft(owner,[item],{...pr,draft:false},files,read),true);
     assert.equal(matchesReporterDraft({...owner,user:{...owner.user,id:43}},[item],pr,files,read),false);
     assert.equal(matchesReporterDraft(owner,[item],pr,[...files,{}],read),false);
     assert.equal(matchesReporterDraft(owner,[item],pr,files,path=>read(path)+" "),false);
   }
+});
+
+test("new Issue PRs are ready even when publication requires human review",()=>{
+  const code=readFileSync(new URL("./issue-to-pr.mjs",import.meta.url),"utf8");
+  assert.match(code,/head:proposed.branch,base:"main",body,draft:false/);
+  assert.doesNotMatch(code,/Created \[Draft PR/);
 });

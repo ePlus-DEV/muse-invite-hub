@@ -106,5 +106,5 @@ test("trusted builds read local persisted JSON, never recount GitHub comments",(
   assert.doesNotMatch(builder,/issues\/comments\?per_page=100/);
   assert.match(proposer,/const updated=addReviewedFeedback\(previous,mainReport\)/);
   assert.match(proposer,/await addFile\(path,JSON\.stringify\(updated\.ledger/);
-  assert.match(proposer,/draft:true/);
+  assert.match(proposer,/draft:false/);
 });

@@ -1200,7 +1200,7 @@ function reporterMarker(issue) {
 // on a bot branch with a matching title. Check the immutable head, not main.
 export function matchesReporterDraft(issue,catalog,pr,files,read) {
   const codes=issueCodes(issue);
-  if(!codes.length || !pr?.draft || pr.user?.login!=="eplus-bot" ||
+  if(!codes.length || !pr || pr.user?.login!=="eplus-bot" ||
      pr.head?.repo?.full_name!==REPO || pr.base?.ref!=="main" ||
      pr.head.ref!=="auto/issue-"+issue.number+"-invite" ||
      !Number.isSafeInteger(issue.user?.id) || issue.user.id<=0 ||
@@ -1224,7 +1224,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   const pending=prs.find(pr=>pr.head.ref==="auto/issue-"+issue.number+"-invite" &&
     pr.user?.login==="eplus-bot" && pr.base?.ref==="main");
   const stale=pending && (pending.title!=="data: review "+issueCodes(issue).join(", ")+" invite (issue #"+issue.number+")" ||
-    (!meetsInviteChecklistPolicy(issue.body) && !(pending.draft && reporterDraftOnly(issue))));
+    (!meetsInviteChecklistPolicy(issue.body) && !(reporterDraftOnly(issue) && pending.body?.startsWith(reporterMarker(issue)+"\n"))));
   if(stale&&!pending.draft){
     const fresh=await api("GET","issues/"+issue.number,token);
     if(fresh.state!=="open"||fresh.body!==issue.body||fresh.title!==issue.title)return {outcome:"deferred"};
@@ -1255,7 +1255,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
       reason:"Existing publication or discussion requires review before changing the code."};
   }
 
-  // Multi-code Issues create one Draft PR but independent JSON records.
+  // Multi-code Issues create one PR but independent JSON records.
   // Disallow overlap with other active automated proposals, even when those
   // proposals contain multiple codes.
   const codes=proposed.codes || [proposed.code];
@@ -1266,7 +1266,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
     catch { throw Error("Invite registry unavailable or busy"); }
   }
   const matching=prs.find(pr=>pr.head.ref===proposed.branch);
-  const promote=Boolean(pending?.draft && matching===pending && pending.body?.startsWith("<!-- muse-reporter-draft:") &&
+  const promote=Boolean(pending && matching===pending && pending.body?.startsWith("<!-- muse-reporter-draft:") &&
     isAutoPublishableNewGithubInvite(issue,proposed));
   const refresh=promote || (stale && matching===pending && matching.body?.includes(AUTO_PUBLISH_NEW_INVITE_MARKER) &&
     isAutoPublishableNewGithubInvite(issue,proposed) && codes.length===1);
@@ -1303,7 +1303,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
       getCatalog(existing.object.sha); // Ensure the exact PR head is locally available.
       if(!matchesReporterDraft(issue,catalog,matching,files,path=>
           execFileSync("git",["show",existing.object.sha+":"+path],{encoding:"utf8"})))
-        return {outcome:"needs-review",reason:"Reporter draft attribution or files changed."};
+        return {outcome:"needs-review",reason:"Reporter proposal attribution or files changed."};
       parent=existing.object.sha;
     }else{
       if(files.length!==1 || files[0].status!=="added" ||
@@ -1367,7 +1367,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
       : socialAutoPublish ? AUTO_PUBLISH_NEW_SOCIAL_INVITE_MARKER
       : AUTO_PUBLISH_NEW_INVITE_MARKER) : reporterDraftOnly(issue) ? reporterMarker(issue) : "",
     autoPublish ? "## Automated community submission — automatic publication after validation" :
-      "## Automated draft proposal",
+      "## Automated proposal for review",
     "",
     proposed.action==="add Telegram source"
       ? "Prepared from consented Telegram contributor "+telegramAttribution+" in public Issue #"+issue.number+". GitHub Issue author @"+issue.user.login+" is the bot credential, not the code owner."
@@ -1400,7 +1400,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
              : "- [ ] Confirm the original GitHub owner attribution and any account-reported quota",
          "- [ ] Review catalog diff, duplicates and contributor attribution",
          "- [ ] CI and security checks pass",
-         "- [ ] Confirm website preview after marking the draft ready",
+         "- [ ] Confirm website preview",
          "",
          "**Do not auto-merge without maintainer authorization.** This is not Muse redemption verification."]),
     "",
@@ -1443,7 +1443,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
       if(refresh){
         const live=await api("GET","pulls/"+matching.number,token);
         if(promote && (live.body!==matching.body || live.title!==matching.title))return {outcome:"deferred"};
-        if(live.state!=="open"||live.head.sha!==parent||live.merged||!live.draft)return {outcome:"deferred"};
+        if(live.state!=="open"||live.head.sha!==parent||live.merged||(promote ? live.draft!==matching.draft : !live.draft))return {outcome:"deferred"};
       }
       await api("PATCH","git/refs/heads/"+encoded,token,{sha:preparedSHA,force:false});
     }else await api("POST","git/refs",token,{ref:"refs/heads/"+proposed.branch,sha:preparedSHA});
@@ -1461,7 +1461,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   try {
     pr=refresh?await api("PATCH","pulls/"+matching.number,token,{title,body}):
       await api("POST","pulls",token,{
-      title,head:proposed.branch,base:"main",body,draft:!autoPublish,
+      title,head:proposed.branch,base:"main",body,draft:false,
       maintainer_can_modify:true
     });
     if(refresh&&cache)delete cache.openPrs;
@@ -1485,7 +1485,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
       " code is eligible for automatic publication "+
       "as **unverified** after CI, source/consent checks and duplicate checks pass. "+
       "The Issue stays open until successful deployment."
-    : "Created [Draft PR #"+pr.number+"]("+pr.html_url+") for **"+codesLabel+
+    : "Created [PR #"+pr.number+"]("+pr.html_url+") for **"+codesLabel+
       "**. "+(readIssueFields(issue.body)["Code source"]===TELEGRAM_COMMUNITY &&
         proposed.action!=="add Telegram source"
           ? "No Telegram sender/source was supplied, so the proposal is credited to your GitHub account rather than Telegram. "
@@ -1497,7 +1497,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   try {
     await api("POST","actions/workflows/validate.yml/dispatches",token,{ref:proposed.branch});
   } catch(error) {
-    await comment(issue,token,"Created ["+(autoPublish?"PR":"Draft PR")+" #"+pr.number+"]("+pr.html_url+
+    await comment(issue,token,"Created [PR #"+pr.number+"]("+pr.html_url+
       ") for **"+codesLabel+"**, but explicit validation dispatch failed: "+
       error.message.slice(0,220)+". A maintainer must run CI before review.");
   }
