@@ -1220,3 +1220,23 @@ test("authorized family share is credited only to the reporter",()=>{
   assert.equal(isAutoPublishableNewGithubInvite(issue,plan),false);
   assert.throws(()=>planIssueChange({...issue,body:body.replaceAll("[x]","[ ]")},[]),/confirmations/);
 });
+
+test("blank-source structured reports produce human-review drafts without owner rights",()=>{
+  for(const codes of ["ABC123","ABC123, XYZ789"]){
+    const body="### Invite code\n\n"+codes+"\n\n### Code source\n\n_No response_\n\n### Contributor checklist\n\n- [ ] I am authorized to share this code publicly";
+    const report={...issue(6442,"Community codes",body),user:{login:"reporter",type:"User",id:42}};
+    assert.equal(inviteNeedsConfirmationReview(report),false);
+    const plan=planIssueChange(report,[item]);
+    assert.equal(plan.outcome,"proposal");
+    assert.equal(isAutoPublishableNewGithubInvite(report,plan),false);
+    for(const row of plan.data.filter(row=>row.feedbackIssueNumber===6442)){
+      assert.equal(row.reporterOnly,true);
+      assert.equal(row.submittedById,undefined);
+      assert.equal(row.reportedRemaining,undefined);
+    }
+    for(const extra of ["### Remaining invites (optional; self-reported)\n\n3","### Code source\n\nGitHub (my own code)","### Social post or profile URL (optional)\n\nhttps://x.com/example/status/1"]){
+      assert.equal(inviteNeedsConfirmationReview({...report,body:body+"\n\n"+extra}),true);
+    }
+    assert.equal(inviteNeedsConfirmationReview({...report,user:{type:"Bot"}}),true);
+  }
+});

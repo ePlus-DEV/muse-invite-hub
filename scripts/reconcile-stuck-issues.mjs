@@ -6,7 +6,7 @@
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { isShareCodeIssue, issueCodes } from "./code-issue-map.mjs";
-import { plainInviteCode, runIssueAutomation } from "./issue-to-pr.mjs";
+import { meetsInviteChecklistPolicy, reporterDraftOnly, plainInviteCode, runIssueAutomation } from "./issue-to-pr.mjs";
 
 const REPO = "ePlus-DEV/muse-invite-hub";
 const MARKER = "<!-- muse-issue-draft-pr -->";
@@ -70,6 +70,10 @@ export function stuckReason(issue, comments, now = Date.now(), wake = {}) {
   }
   if (TRANSIENT.test(body)) {
     return now - botAt >= HOUR ? "transient-error" : null;
+  }
+  if (body.includes("The Contributor checklist was missing or incomplete") &&
+      isShareCodeIssue(issue) && (meetsInviteChecklistPolicy(issue.body) || reporterDraftOnly(issue))) {
+    return "obsolete-checklist-verdict";
   }
   if (body.includes("⚠️")) {
     // A hard automation error may have been fixed by a later deploy of

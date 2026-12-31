@@ -287,3 +287,12 @@ test("plain duplicate requires a confirmed root, no new discussion and unchanged
   assert.match(writes[0].body,/Issue #123/);
   assert.deepEqual(writes[1],{state:"closed",state_reason:"duplicate"});
 });
+
+test("retry obsolete checklist verdict immediately for eligible submissions",()=>{
+  const warning={user:{login:"eplus-bot"},updated_at:iso(NOW),body:"<!-- muse-issue-draft-pr -->\n⚠️ The Contributor checklist was missing or incomplete"};
+  const body=inviteIssue().body.replaceAll("[x]","[ ]");
+  for(const source of ["GitHub (my own code)","_No response_","Threads (public code I found)"]){
+    const issue=inviteIssue({user:{type:"User"},body:body.replace("GitHub (my own code)",source)});
+    assert.equal(stuckReason(issue,[warning],NOW),source.startsWith("Threads")?null:"obsolete-checklist-verdict");
+  }
+});

@@ -120,11 +120,26 @@ export function meetsInviteChecklistPolicy(body) {
   return hasRequiredInviteConfirmations(body);
 }
 
+// A structured, unassigned GitHub submission can reach a human reviewer.
+// Keep this separate from meetsInviteChecklistPolicy: the merge verifier must
+// still reject unconfirmed drafts, including multi-code submissions.
+export function reporterDraftOnly(issue) {
+  if (issue?.user?.type !== "User" || !isShareCodeIssue(issue) ||
+      meetsInviteChecklistPolicy(issue.body)) return false;
+  const fields=readIssueFields(issue.body);
+  return (issue.body.match(/^### Code source[ \t]*\r?$/gm)||[]).length===1 &&
+    !field(fields,"Code source") && !field(fields,SOCIAL_FIELD) &&
+    !field(fields,THREADS_FIELD) && !field(fields,"Public confirmation or context (optional)") &&
+    !/muse-telegram-submission:/.test(issue.body) &&
+    !["Remaining invites (optional; self-reported)","Uses so far (optional; self-reported)",
+      "Invite limit (optional; self-reported)"].some(key=>field(fields,key));
+}
+
 export function inviteNeedsConfirmationReview(issue) {
   if (issue?.state !== "open" || issue.pull_request) return false;
   if (!String(issue.title || "").startsWith("[Invite]") && !isShareCodeIssue(issue)) return false;
   if (!Object.hasOwn(readIssueFields(issue.body), "Invite code")) return false;
-  return !meetsInviteChecklistPolicy(issue.body);
+  return !meetsInviteChecklistPolicy(issue.body) && !reporterDraftOnly(issue);
 }
 // Optional form fields are sometimes filled with explicit "unknown" prose.
 // Treat only known no-data statements as absent; malformed numeric claims
@@ -246,7 +261,7 @@ function planMultiInvite(issue, current, codes, fields) {
   const remainingLabel = "Remaining invites (optional; self-reported)";
   const rawRemaining = field(fields,remainingLabel).trim();
   const needsReview = reason => ({outcome:"needs-review",kind:"invite",code:codes.join(", "),reason});
-  if (!meetsInviteChecklistPolicy(issue.body)) {
+  if (!meetsInviteChecklistPolicy(issue.body) && !reporterDraftOnly(issue)) {
     throw Error("Contributor permission and privacy confirmations are required.");
   }
   // Never apply one shared quota, including a legacy quota embedded in notes,
@@ -489,7 +504,7 @@ export function planIssueChange(issue, current, {deferValidation=false,commentRe
     }
   }
   if (kind === "invite") {
-    if (!meetsInviteChecklistPolicy(issue.body)) {
+    if (!meetsInviteChecklistPolicy(issue.body) && !reporterDraftOnly(issue)) {
       throw Error("Contributor permission and privacy confirmations are required.");
     }
     const selectedSource = field(f,"Code source").trim();
@@ -506,7 +521,7 @@ export function planIssueChange(issue, current, {deferValidation=false,commentRe
     const socialFallback = publicPlatform && (!suppliedSocial ||
       suppliedSocial.platform !== requestedPlatform ||
       (!suppliedSocial.post && suppliedSocial.platform !== "Facebook"));
-    const githubFallback = selectedSource===GITHUB_SHARED || telegramFallback || socialFallback ||
+    const githubFallback = reporterDraftOnly(issue) || selectedSource===GITHUB_SHARED || telegramFallback || socialFallback ||
       (requestedPlatform === "GitHub" && hasSocialClaim);
     const sourcePlatform = githubFallback ? "GitHub" : requestedPlatform;
     if (sourcePlatform === "Telegram") {
@@ -1186,7 +1201,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   const pending=prs.find(pr=>pr.head.ref==="auto/issue-"+issue.number+"-invite" &&
     pr.user?.login==="eplus-bot" && pr.base?.ref==="main");
   const stale=pending && (pending.title!=="data: review "+issueCodes(issue).join(", ")+" invite (issue #"+issue.number+")" ||
-    !meetsInviteChecklistPolicy(issue.body));
+    (!meetsInviteChecklistPolicy(issue.body) && !(pending.draft && reporterDraftOnly(issue))));
   if(stale&&!pending.draft){
     const fresh=await api("GET","issues/"+issue.number,token);
     if(fresh.state!=="open"||fresh.body!==issue.body||fresh.title!==issue.title)return {outcome:"deferred"};
@@ -1312,8 +1327,8 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
   const telegramAttribution=telegramSource?.platform==="Telegram"
     ? "@"+telegramSource.handle
     : sourceFields["Telegram contributor"]?.split(" ")[0]||"unknown";
-  const reviewCandidate=Boolean(proposed.previousCode)||proposed.data.some(row=>codes.includes(row.code) && row.reporterOnly) ||
-    codes.length>1 || ["update quota","update owner report"].includes(proposed.action);
+  const reviewCandidate=!reporterDraftOnly(issue) && (Boolean(proposed.previousCode)||proposed.data.some(row=>codes.includes(row.code) && row.reporterOnly) ||
+    codes.length>1 || ["update quota","update owner report"].includes(proposed.action));
   const body=[
     autoPublish ? (telegramAutoPublish ? AUTO_PUBLISH_NEW_TELEGRAM_INVITE_MARKER
       : socialAutoPublish ? AUTO_PUBLISH_NEW_SOCIAL_INVITE_MARKER
@@ -1334,7 +1349,7 @@ async function propose(issue,token,{openIssues=null,cache=null},mainSHA) {
            ? "- [x] Bot-issued Telegram marker, consented public @username and matching t.me profile; this is not ownership proof"
            : socialAutoPublish
              ? "- [x] Reporter selected a syntactically valid public post URL and checked both confirmations"
-             : "- [x] Contributor selected GitHub (my own code) and checked both confirmations",
+             : "- [x] Contributor selected GitHub (my own code). Both checklist items are optional without a social link.",
          "- [x] New code only; data generated by the trusted Issue bot",
          "- [ ] Re-check Issue content, exact per-code records, duplicates and current main",
          "- [ ] Full CI must pass for the current PR head",
