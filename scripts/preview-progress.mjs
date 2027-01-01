@@ -42,6 +42,7 @@ export function shouldUpdate(previous, head, stage) {
   // must not replace it. Older ready comments predate the machine marker.
   if (previous?.includes("Published PR head: " + head.slice(0, 12) + ".") &&
       previous.includes("**[Open live preview](")) return false;
+  if (previous?.includes("<!-- muse-preview-failed: " + head + " -->") && stage !== "validating") return false;
   const match = previous?.match(/<!-- muse-preview-progress: ([a-f0-9]{40}) ([a-z_]+) -->/);
   if (!match || match[1] !== head || !Object.hasOwn(STAGES, match[2])) return true;
   // A new validation attempt may retry a previously interrupted CI run.
@@ -100,6 +101,17 @@ export async function reportProgress({api, event, eventName, runId, reportStatus
 
 // A deployment completion is only evidence for the PRs in its exact live
 // manifest. Never infer PR identity from the main workflow's head SHA.
+export async function readPublishedManifest(runId, read, sleep = ms => new Promise(resolve => setTimeout(resolve, ms))) {
+  for (const delay of [0, 2000, 5000, 10000]) {
+    if (delay) await sleep(delay);
+    try {
+      const manifest = await read("manifest.json", runId);
+      if (String(manifest?.run_id) === String(runId)) return manifest;
+    } catch { /* Retry transient failures only within this deployment window. */ }
+  }
+  throw Error("Could not verify live Pages manifest for run " + runId);
+}
+
 export async function reportPublished({api, event, eventName, readManifest, readMeta}) {
   const run = event.workflow_run;
   if (eventName !== "workflow_run" || event.action !== "completed" ||
@@ -171,8 +183,10 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     return response.json();
   }
   if (event.workflow_run?.name === "Deploy website to GitHub Pages") {
+    // Pages CDN propagation can lag workflow completion. Never report a
+    // different run's manifest against the current PR.
     await reportPublished({api,event,eventName:process.env.GITHUB_EVENT_NAME,
-      readManifest:runId=>liveJSON("manifest.json",runId),
+      readManifest:runId=>readPublishedManifest(runId, liveJSON),
       readMeta:(number,runId)=>liveJSON("pr-"+number+"/preview-meta.json",runId)});
   } else await reportProgress({api, event, eventName:process.env.GITHUB_EVENT_NAME,
     runId:Number(process.env.GITHUB_RUN_ID), reportStatus:async({head,stage,runId})=>{

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, lstatSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { buildPreview, isSafeSiteFile } from "./preview-core.mjs";
+import { buildPreview, isSafeSiteFile, publishedCodes } from "./preview-core.mjs";
 import { packHostedPreview } from "./preview-artifact.mjs";
 import { stampSiteAssets } from "./asset-version.mjs";
 
@@ -29,6 +29,7 @@ const dest = hosted ? resolve("_hosted-preview", "pr-preview", "pr-" + number) :
 rmSync(dest, { recursive: true, force: true });
 mkdirSync(dest, { recursive: true });
 buildPreview({ files: paths, readFile: readFileSync, dest,
+  published: hosted ? await publishedCodes() : null,
   number, sha, mergeSha, origin: "https://muse.eplus.dev", hosted });
 if (hosted) {
   stampSiteAssets(dest);
