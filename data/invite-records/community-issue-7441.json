@@ -1,10 +1,11 @@
 {
   "id": "community-issue-7441",
   "code": "JYZAT1",
-  "status": "unverified",
+  "status": "reported-not-working",
   "addedAt": "2026-12-31",
   "feedbackIssueNumber": 7441,
   "submittedBy": "keshizuoye999-beep",
   "note": "Community-submitted in issue #7441; redemption not independently verified.",
-  "submittedById": 288993490
+  "submittedById": 288993490,
+  "checkedAt": "2027-01-01"
 }
