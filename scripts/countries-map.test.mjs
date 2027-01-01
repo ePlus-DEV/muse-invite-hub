@@ -274,3 +274,26 @@ test("Israel rollout uses two launch reports and has a map location",()=>{
   assert.match(js,/IL: .*label: "Israel"/);
   assert.ok(JSON.parse(read("data/world-countries.json")).features.some(f=>f.code==="IL"&&f.geometry));
 });
+
+test("country search resolves exact ISO codes and keeps EU coverage regional", () => {
+  const members = [...page.matchAll(/data-member="([A-Z]{2})"><b>\1<\/b> ([^<]+)/g)]
+    .map(([,member,name]) => ({dataset:{member}, textContent:member+" "+name}));
+  assert.deepEqual(members.map(node => node.dataset.member), page.match(/data-members="([^"]+)"/)[1].split(" "));
+  assert.equal(members.length, 27);
+  const cards = expected.map(code => ({dataset:{code}, querySelector:() => ({
+    textContent:code === "EU" ? "European Union" : new Intl.DisplayNames("en",{type:"region"}).of(code)
+  })}));
+  const search = {}, searchCount = {}, searchEmpty = {};
+  const filter = new Function("document","cards","search","searchCount","searchEmpty","euSection",
+    js.slice(js.indexOf("  const normalize ="), js.indexOf("  const project =")) + "return filterMarkets;")(
+      {querySelectorAll:()=>members}, cards, search, searchCount, searchEmpty, {});
+  for (const [value, code] of [["IN","IN"],["de","EU"],["Germany","EU"],["EU","EU"],["VN",null]]) {
+    search.value = value;
+    filter();
+    assert.deepEqual(cards.filter(card=>!card.hidden).map(card=>card.dataset.code),code ? [code] : []);
+    assert.equal(members.filter(node=>!node.hidden).length,value==="EU" ? 27 : code==="EU" ? 1 : 0);
+  }
+  search.value = "";
+  filter();
+  assert.match(searchCount.textContent,/^51 markets/);
+});

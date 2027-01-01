@@ -125,3 +125,17 @@ test("deploy completion requires exact live run, head, verified bot marker and m
     if(expected==="success") assert.match(writes[0].target_url,/pr-preview\/pr-5429\/$/);
   }
 });
+
+test("retry stale CDN reads and protect a failed deployment from late queued events", async () => {
+  const {readPublishedManifest} = await import("./preview-progress.mjs");
+  let calls = 0;
+  const result = await readPublishedManifest(42, async () => {
+    if (++calls === 1) throw Error("transient");
+    return {run_id:calls === 2 ? "41" : "42"};
+  }, async()=>{});
+  assert.equal(result.run_id,"42");
+  const sha = "a".repeat(40);
+  const failed = "<!-- muse-preview-failed: " + sha + " -->";
+  assert.equal(shouldUpdate(failed,sha,"queued"),false);
+  assert.equal(shouldUpdate(failed,sha,"validating"),true);
+});

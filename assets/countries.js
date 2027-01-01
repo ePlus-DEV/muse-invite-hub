@@ -106,21 +106,30 @@
     const listLink = document.getElementById("inspector-list-link");
     if (listLink) listLink.href = "#" + card.id;
   }
+  const normalize = value => value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const members = [...document.querySelectorAll("[data-member]")];
+  const index = [...cards, ...members].map(node => ({
+    node,
+    code: (node.dataset.member || node.dataset.code).toLowerCase(),
+    name: normalize(node.dataset.member ? node.textContent.trim().slice(2) :
+      node.querySelector(".country-copy strong")?.textContent || ""),
+    parent: node.dataset.member ? "EU" : node.dataset.code
+  }));
   function filterMarkets() {
-    const q = (search?.value || "").trim().toLocaleLowerCase();
-    let count = 0;
-    for (const card of cards) {
-      const name = card.querySelector(".country-copy strong")?.textContent || "";
-      const haystack = [name, card.dataset.code, card.dataset.members || "",
-        card.dataset.code === "EU" ? card.querySelector(".country-reported-detail")?.textContent || "" : ""].join(" ").toLocaleLowerCase();
-      const visible = !q || haystack.includes(q);
-      card.hidden = !visible;
-      if (visible) count += 1;
-    }
-    if (euSection) euSection.hidden = markets.get("EU")?.hidden === true;
-    if (searchCount) searchCount.textContent = count + " of " + cards.length + " entries";
-    if (searchEmpty) searchEmpty.hidden = count !== 0;
-    return count;
+    const q = normalize(search?.value || "");
+    const exact = index.some(item => item.code === q);
+    const matches = index.filter(item => exact ? item.code === q : item.name.includes(q));
+    const visible = new Set(matches.map(item => item.parent));
+    const wholeEU = matches.some(item => item.code === "eu");
+    const matchedNodes = new Set(matches.map(item => item.node));
+    for (const node of members) node.hidden = !wholeEU && !matchedNodes.has(node);
+    for (const card of cards) card.hidden = !visible.has(card.dataset.code);
+    if (euSection) euSection.hidden = !visible.has("EU");
+    const count = visible.size - Number(visible.has("EU")) + members.filter(node => !node.hidden).length;
+    if (searchCount) searchCount.textContent = count + (count === 1 ? " market" : " markets") +
+      (visible.has("EU") ? " · Includes EU regional coverage" : "");
+    if (searchEmpty) searchEmpty.hidden = visible.size !== 0;
+    return visible.size;
   }
   const project = ([longitude, latitude]) => [
     ((longitude + 180) / 360) * 1000,

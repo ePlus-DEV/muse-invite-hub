@@ -113,6 +113,12 @@ for (const record of manifest.previews) {
         "**[Open live preview](" + ORIGIN + "/pr-preview/pr-" + record.number + "/)**\n\n" +
         "Published PR head: " + record.head_sha.slice(0, 12) + ". Preview pages are noindex and isolated from production."
       : "⚠️ **Preview build succeeded, but the public URL was not verified yet.** No live link is posted until homepage, data and nested detail routes (where present) respond correctly.";
+  } else if (record.status === "unavailable") {
+    status = "<!-- muse-preview-failed: " + record.head_sha + " -->\n" +
+      "❌ **Preview publication failed.** " +
+      (record.reason?.includes("publication hold")
+        ? "A listing was withdrawn or held. Rebuild the preview against the current public catalog."
+        : "Check the Pages build log for this deployment.");
   } else {
     status = "⏳ **Preview unavailable until this PR passes the validate check and can be merged cleanly into main.**" +
       (record.reason ? "\n\nBuild reason: " + record.reason.replace(/[\r\n]/g, " ") : "");

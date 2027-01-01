@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyPreviewIssueLinks, buildPreview, cleanPreviewHtml, isSafeSiteFile } from "./preview-core.mjs";
+import { publishedCodes, applyPreviewIssueLinks, buildPreview, cleanPreviewHtml, isSafeSiteFile } from "./preview-core.mjs";
 
 const head = "a".repeat(40);
 const source = new Map([
@@ -146,4 +146,25 @@ test("hosted static feedback links use only the final Pages map, even before Jav
   assert.equal(detail("TEST01").split("/issues/222#issuecomment-new").length-1,4);
   assert.doesNotMatch(detail("TEST02"),/issues\/[0-9]/);
   assert.match(detail("TEST01"),/noindex,nofollow,noarchive/);
+});
+
+test("hosted preview omits unpublished records, mappings and detail pages", async t => {
+  const dest = mkdtempSync(join(tmpdir(), "preview-public-"));
+  t.after(() => rmSync(dest, {recursive:true,force:true}));
+  const files = new Map(source);
+  const live = {id:"test-1",code:"TEST01",status:"unverified",addedAt:"2026-12-01"};
+  const raw = "data/invite-records/community-issue-42.json";
+  files.set(raw,Buffer.from(JSON.stringify({...live,id:"community-issue-42",code:"TEST02"})));
+  files.set("data/invites.json",Buffer.from(JSON.stringify([live])));
+  files.set("data/code-issues.json",Buffer.from(JSON.stringify({TEST01:1,TEST02:42})));
+  files.set("assets/detail.js",Buffer.from("// preview"));
+  const published = await publishedCodes(async()=>({ok:true,json:()=>[live]}));
+  const meta = buildPreview({files:[...files.keys()],readFile:p=>files.get(p),dest,
+    number:42,sha:head,origin:"https://muse.eplus.dev",published});
+  assert.equal(meta.detail_pages,1);
+  assert.deepEqual(JSON.parse(readFileSync(join(dest,"data/code-issues.json"))),{TEST01:1});
+  for (const path of [raw,"codes/TEST02/index.html"])
+    assert.throws(()=>readFileSync(join(dest,path)),{code:"ENOENT"});
+  await assert.rejects(publishedCodes(async()=>({ok:false,status:503})),/503/);
+  await assert.rejects(publishedCodes(async()=>({ok:true,json:()=>[]})),/Invalid/);
 });

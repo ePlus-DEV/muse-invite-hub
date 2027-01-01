@@ -42,7 +42,20 @@ export function cleanPreviewHtml(html, { number, sha, origin, hosted = true, pag
   return result;
 }
 
-export function buildPreview({ files, readFile, dest, number, sha, mergeSha = null, origin, hosted = true, excluded = new Set() }) {
+// A public preview can narrow the live catalog, never expand its visibility.
+// Trusted Pages still checks current withdrawals at deployment time.
+export async function publishedCodes(request = fetch) {
+  const response = await request("https://muse.eplus.dev/data/invites.json", {
+    redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) throw Error("Public preview catalog HTTP " + response.status);
+  const rows = await response.json();
+  if (!Array.isArray(rows) || !rows.length || validateCatalog(rows).length)
+    throw Error("Invalid public preview catalog");
+  return new Set(rows.map(row => row.code));
+}
+
+export function buildPreview({ files, readFile, dest, number, sha, mergeSha = null, origin, hosted = true, published = null, excluded = new Set() }) {
   const paths = files.filter(isSafeSiteFile);
   for (const needed of REQUIRED_FILES) {
     if (!paths.includes(needed)) throw Error("Missing preview source: " + needed);
@@ -50,13 +63,18 @@ export function buildPreview({ files, readFile, dest, number, sha, mergeSha = nu
   const dataset = assembleCatalog(paths,readFile);
   const problems = validateCatalog(dataset);
   if (problems.length) throw Error("Invalid PR invite catalog: " + problems.join("; "));
-  const hidden=dataset.filter(item=>excluded.has(item.code)||held(item.code));
+  const hidden=dataset.filter(item=>excluded.has(item.code)||held(item.code)||(published && !published.has(item.code)));
   const hiddenPaths=new Set(hidden.map(recordPath));
   const visible=dataset.filter(item=>!hiddenPaths.has(recordPath(item)));
   let budget = 0;
   for (const path of paths) {
     if(hiddenPaths.has(path))continue;
-    const buffer = readFile(path);
+    let buffer = readFile(path);
+    if (path === "data/code-issues.json" && hidden.length) {
+      const mapping = JSON.parse(buffer.toString("utf8"));
+      for (const item of hidden) delete mapping[item.code];
+      buffer = Buffer.from(JSON.stringify(mapping));
+    }
     budget += buffer.length;
     if (buffer.length > 5 * 1024 * 1024 || budget > 16 * 1024 * 1024) {
       throw Error("Preview source exceeds allowed size");
