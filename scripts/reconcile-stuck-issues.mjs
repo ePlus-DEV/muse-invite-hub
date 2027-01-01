@@ -166,6 +166,26 @@ export async function reconcileStuckIssues({
     }
   });
 
+  // Bound speculative reads by remaining slots. Await the whole window
+  // before selecting candidates so no read overlaps a proposal write.
+  async function* readWindows(source, candidates) {
+    let window = [];
+    async function read() {
+      const results = await Promise.allSettled(window.map(async issue =>
+        issue.comments === 0 ? [] : fetchComments(issue.number)));
+      return window.map((issue, i) => ({ issue, result: results[i] }));
+    }
+    for await (const issue of source) {
+      if (!isQueueIssue(issue)) continue;
+      window.push(issue);
+      if (window.length >= Math.min(4, maxPerRun - candidates.length)) {
+        yield* await read();
+        window = [];
+      }
+    }
+    if (window.length) yield* await read();
+  }
+
   const summary = { scanned: 0, reprocessed: 0, failed: 0, reasons: {} };
   // Select the complete bounded batch before any writes: closing Issues
   // while paging the live list would shift subsequent page offsets.
@@ -180,19 +200,16 @@ export async function reconcileStuckIssues({
     } else {
       source = fetchIssues();
     }
-    for await (const issue of source) {
-      if (!isQueueIssue(issue)) continue;
+    for await (const { issue, result } of readWindows(source, candidates)) {
       summary.scanned++;
-      let comments;
-      try {
-        comments = issue.comments === 0 ? [] : await fetchComments(issue.number);
-      } catch (error) {
+      if (result.status === "rejected") {
+        const error = result.reason;
         if (apiBlocked(error)) throw error;
         // Do not leapfrog an older Issue whose eligibility is unknown.
         summary.deferred = "Could not read Issue #" + issue.number + ": " + error.message;
         break;
       }
-      const reason = stuckReason(issue, comments, now, wake);
+      const reason = stuckReason(issue, result.value, now, wake);
       if (reason) candidates.push({number:issue.number, issue, reason});
       if (candidates.length >= maxPerRun) break;
     }

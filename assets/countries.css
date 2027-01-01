@@ -279,3 +279,22 @@
 :where(html[data-theme="dark"]) .map-marker-reported .map-marker-text,
 :where(html[data-theme="dark"]) .map-marker-reported.is-selected .map-marker-text{fill:var(--amber)}
 :where(html[data-theme="dark"]) .map-legend-reported{background:#c9904b;border-color:#f4ca81}
+
+.member-grid {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 6px;
+  margin: 12px 16px;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  color: var(--ink);
+}
+.member-grid li {
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--blue) 7%, transparent);
+}
+.member-grid b { display: inline-block; width: 26px; color: var(--blue); font-size: 12px; }
+.member-grid li[hidden] { display: none; }

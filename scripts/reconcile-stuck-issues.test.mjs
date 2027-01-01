@@ -296,3 +296,23 @@ test("retry obsolete checklist verdict immediately for eligible submissions",()=
     assert.equal(stuckReason(issue,[warning],NOW),source.startsWith("Threads")?null:"obsolete-checklist-verdict");
   }
 });
+
+test("bounded concurrent reads preserve FIFO and stop at an unreadable issue", async () => {
+  let active = 0, peak = 0;
+  const writes = [];
+  const result = await reconcileStuckIssues({
+    repository: "ePlus-DEV/muse-invite-hub", token: "test", now: NOW,
+    listOpenIssues: async () => [5,4,3,2,1].map(number => inviteIssue({number, comments: 1})),
+    listComments: async number => {
+      peak = Math.max(peak, ++active);
+      await new Promise(resolve => setTimeout(resolve, 6 - number));
+      active--;
+      if (number === 3) throw Error("read failed");
+      return [];
+    },
+    run: async ({number}) => { assert.equal(active, 0); writes.push(number); }
+  });
+  assert.equal(peak, 4);
+  assert.deepEqual(writes, [1,2]);
+  assert.match(result.deferred, /#3/);
+});
