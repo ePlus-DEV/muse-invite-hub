@@ -216,7 +216,21 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
       if(planned.outcome==="needs-review" || hasFeedbackIntent(c.body))correction=true;
     }
     if(pendingPublication)return {kind:"pending-publication"};
-    if(correction)return {kind:"contributor",reason:"feedback-format"};
+    if(correction){
+      // Only restore a previously published thread after the bot asked for
+      // correction. A pending PR, ledger entry or valid proposal wins above.
+      const acknowledged=comments.some(c=>BOT.has(c.user?.login) &&
+        String(c.body).startsWith("<!-- muse-accepted-contribution -->"));
+      const reopened=comments.some(c=>BOT.has(c.user?.login) &&
+        String(c.body).startsWith("<!-- muse-code-feedback-reopened -->"));
+      if(acknowledged && reopened && humans.length){
+        if(!codes.every(code=>matchingLive(catalog.find(x=>x.code===code),live.find(x=>x.code===code))))
+          return {kind:"pending-publication"};
+        if(["waiting","expire"].includes(waitDecision(issue,comments,now).kind))
+          return {kind:"complete",codes,correctionOnly:true};
+      }
+      return {kind:"contributor",reason:"feedback-format"};
+    }
     // A copied form can refer to a live code whose count was never published.
     // Replay it before treating the listing itself as proof of completion.
     if(!humans.length && codes.length===1 && normalizeShareForm(issue.body)!==String(issue.body??"")){
@@ -306,7 +320,7 @@ function guidance(reason) {
   if(reason==="issue-format")return "Please edit your original Issue using the official Share Code / Count update / Code feedback form: https://github.com/"+REPO+"/issues/new/choose . Select the source. Both checks are optional for GitHub (my own code) without a social link and required for other sources; do not create duplicate submissions.";
   return "Please edit your original comment (or post a corrected report) using this format:\n\n"+
     "~~~text\nCode: YOUR_CODE\nUpdate type: Owner count\nRemaining invites: NUMBER\n~~~\n\n"+
-    "Report only actual figures for a code you originally submitted. Muse-screen confirmation is optional when your GitHub ID matches the original submission. For a redemption experience use:\n\n"+
+    "Use exactly these three lines without extra prose. Report only actual figures for a code you originally submitted. Muse-screen confirmation is optional when your GitHub ID matches the original submission. For a redemption experience use:\n\n"+
     "~~~text\nCode: YOUR_CODE\nResult: Muse accepted my code\n~~~\n\n"+
     "Or use Result: Muse rejected or could not redeem my code. Unrelated invite promotions are not feedback.";
 }
@@ -329,6 +343,15 @@ async function pages(api,path) {
   }
   throw Error("Pagination limit reached; refusing partial reconciliation");
 }
+// Reminders must never consume the retry slots for valid proposals.
+export function reserveAction(summary,kind,closing) {
+  const bucket=closing?"closures":kind==="remind"?"reminders":"recoveries";
+  const limit={closures:30,reminders:20,recoveries:10}[bucket];
+  if(summary[bucket]>=limit)return false;
+  summary[bucket]++;
+  return true;
+}
+
 export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITORY,token=process.env.GH_TOKEN,proposalToken=process.env.EPLUS_BOT_TOKEN,now=Date.now(),dryRun=process.env.DRY_RUN==="true",closureOnly=process.env.CLOSURE_ONLY==="true"}={}) {
   if(repository!==REPO||!token)throw Error("Trusted repository and token required");
   await ensureCoreCapacity(token);
@@ -381,7 +404,7 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
     const changed=await reconcileRegistry({...registry,issues,prs,catalog,plan:planIssueChange});
     console.log("Reconciled invite registry rows: "+changed);
   } catch { console.warn("::warning::Invite registry changed or unavailable. Retry on next lifecycle run."); }
-  const summary={scanned:0,actions:0,closures:0,recoveries:0,reasons:{},failed:0};
+  const summary={scanned:0,actions:0,closures:0,reminders:0,recoveries:0,reasons:{},failed:0};
   const retryPrefix="<!-- muse-lifecycle-retry:v1:";
   const catalogCodes=new Set(catalog.map(item=>item.code));
   // Process closures and contributor reminders first. Expensive proposal
@@ -423,8 +446,7 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
       // Closure gets a separate budget; an old backlog of malformed comments
       // or branch recovery cannot prevent newer published Issues from closing.
       const closing=["expire","complete","no-new-report","withdrawal","duplicate"].includes(kind);
-      if(closing?summary.closures>=30:summary.recoveries>=10)continue;
-      if(closing)summary.closures++;else summary.recoveries++;
+      if(!reserveAction(summary,kind,closing))continue;
       summary.actions++;
       if(dryRun)continue;
       // Read both the latest Issue and all comments immediately before mutation.
@@ -495,6 +517,8 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
         if(!freshComments.some(c=>BOT.has(c.user?.login)&&String(c.body||"").startsWith(marker))){
           await api("POST","issues/"+issue.number+"/comments",{body:marker+"\n"+(kind==="withdrawal"?
             "✅ **Owner withdrawal completed.** The reviewed record is absent from the current catalog, public catalog, live canonical map and detail page. Closing this removal request. The code is not eligible for republication.":kind==="complete"?
+            decision.correctionOnly?
+            "✅ The original listing is live. "+links+" No change was applied from the incomplete feedback. You can edit the comment or submit a corrected report here even while closed.\n\n"+guidance("feedback-format"):
             "✅ **Published report reconciled.** The reviewed catalog entry and live detail match. "+links+
             "\n\nClosing this completed discussion; new valid feedback can reopen it. Publication is not verification by Muse.":kind==="duplicate"?
             "ℹ️ **Duplicate invite submission — already published.** "+links+" · Original discussion: #"+decision.canonicalIssueNumber+

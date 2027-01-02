@@ -258,6 +258,10 @@ test("unrelated code promotions are removed automatically, never converted into 
   const oldOpened=mock({issueState:"open"});
   assert.equal((await run(oldOpened)).outcome,"deleted");
 
+  const invalid=mock({comment:{...promotion,body:"Code: IY56PP\nUpdate type: Owner count\nRemaining invites: 2\nOwner confirmation: ok"}});
+  assert.equal((await run(invalid)).outcome,"ignored");
+  assert.ok(invalid.events.every(event=>event.startsWith("GET ")));
+
   // Real feedback on the tracked code must never be deleted.
   const legit=mock({comment:{...promotion,body:"Code: IY56PP\nResult: Muse rejected this code"}});
   assert.equal((await run(legit)).outcome,"reopened");
