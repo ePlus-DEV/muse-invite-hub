@@ -4,7 +4,7 @@ import {validateCatalog} from "./validate.mjs";
 import {planCommentProposal} from "./feedback-comment-to-pr.mjs";
 import {matchesPublishedQuota} from "./close-published-comment-counts.mjs";
 import {hasFeedbackIntent,shouldReopen,isNonActionableFeedback} from "./reopen-code-feedback.mjs";
-import {classifyIssue,fingerprint,relevantPR,waitDecision,WAIT_DAYS,unchangedOwnerCount,reviewedWithdrawal} from "./reconcile-issue-lifecycle.mjs";
+import {reserveAction,classifyIssue,fingerprint,relevantPR,waitDecision,WAIT_DAYS,unchangedOwnerCount,reviewedWithdrawal} from "./reconcile-issue-lifecycle.mjs";
 const date="2026-12-01T00:00:00Z", now=Date.parse(date);
 const issue={number:192,title:"[Invite] ABC123",body:"### Invite code\n\nABC123",state:"open",user:{login:"owner",id:4},created_at:date,updated_at:date};
 const item={id:"community-issue-192",code:"ABC123",status:"unverified",addedAt:"2026-12-01",feedbackIssueNumber:192,submittedBy:"owner",submittedById:4,reportedRemaining:23,usageReportedAt:"2026-12-01"};
@@ -446,4 +446,29 @@ test("published reporter-only submissions close only after every matching record
     assert.notEqual(check(other,other),"complete");
     assert.notEqual(check(records,other),"complete");
   }
+});
+
+test("published correction backlog requires bot provenance, current reminder and live quota",()=>{
+  const bot=(id,body,created_at=date)=>({id,body,created_at,user:{login:"github-actions[bot]"}});
+  const accepted=bot(80,"<!-- muse-accepted-contribution -->","2026-11-30T00:00:00Z");
+  const reopened=bot(81,"<!-- muse-code-feedback-reopened -->");
+  const invalid={...comment,body:"Code: ABC123\nUpdate type: Owner count\nRemaining invites: 1\nExtra prose"};
+  const rows=[accepted,reopened,invalid];
+  const reminder=bot(102,"<!-- muse-lifecycle-wait:v1:"+fingerprint(issue,rows)+" -->");
+  const comments=[...rows,reminder];
+  assert.equal(decide({comments}).correctionOnly,true);
+  assert.equal(decide({comments:rows}).kind,"contributor");
+  assert.equal(decide({comments:comments.slice(1)}).kind,"contributor");
+  assert.equal(decide({comments,live:[]}).kind,"pending-publication");
+  assert.equal(decide({comments,prs:[{state:"open",base:{ref:"main"},head:{repo:{full_name:"ePlus-DEV/muse-invite-hub"},ref:"auto/comment-192-101-count"}}]}).kind,"pending-pr");
+  const fixed={...invalid,body:invalid.body.split("\nExtra")[0]};
+  assert.equal(decide({comments:[accepted,reopened,fixed,reminder]}).kind,"recover-comment");
+});
+
+test("a full reminder queue leaves proposal and closure slots available",()=>{
+  const summary={closures:0,reminders:0,recoveries:0};
+  for(let i=0;i<84;i++)assert.equal(reserveAction(summary,"remind",false),i<20);
+  assert.equal(reserveAction(summary,"recover-issue",false),true);
+  assert.equal(reserveAction(summary,"complete",true),true);
+  assert.deepEqual(summary,{closures:1,reminders:20,recoveries:1});
 });

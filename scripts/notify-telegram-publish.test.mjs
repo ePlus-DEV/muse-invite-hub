@@ -174,3 +174,20 @@ test("delivery summary counts only acknowledged pages and reports missing metada
     assert.doesNotMatch(summary,/private/);
   }
 });
+
+test("Pages reconciles Issues independently of Telegram and confirms both jobs",async()=>{
+  const {readFileSync}=await import("node:fs");
+  const flow=readFileSync(new URL("../.github/workflows/pages.yml",import.meta.url),"utf8");
+  const [deploy,rest]=flow.split("\n  notification_health:");
+  const [notify,remaining]=rest.split("\n  reconcile_issues:");
+  const [issues,finish]=remaining.split("\n  follow_up:");
+  assert.doesNotMatch(deploy,/notify-telegram-publish/);
+  for(const job of [notify,issues]){
+    assert.match(job,/needs: deploy\n/);
+    assert.match(job,/ref: \$\{\{ needs.deploy.outputs.verified_sha \}\}/);
+  }
+  assert.match(notify,/notify-telegram-publish/);
+  assert.match(issues,/recheck-published-issues/);
+  assert.match(finish,/needs: \[deploy, reconcile_issues, notification_health\]/);
+  assert.match(finish,/needs.reconcile_issues.outputs.settled == 'true'/);
+});

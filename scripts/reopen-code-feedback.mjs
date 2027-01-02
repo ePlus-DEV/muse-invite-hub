@@ -7,6 +7,9 @@ import { readCatalog } from "./catalog.mjs";
 import { fetchGitHubJson, GitHubRateLimitError, GitHubRequestDeadlineError, githubRequestTimeout } from "./github-api.mjs";
 import { isRateLimited } from "./lifecycle-api-capacity.mjs";
 
+import {planCommentProposal} from "./feedback-comment-to-pr.mjs";
+import {parseReviewableFeedback} from "./feedback-ledger.mjs";
+
 const ACK_MARKER = "<!-- muse-code-feedback-reopened -->";
 // Reserve the rest of the five-minute job for reporting and the proposal step.
 const MODERATION_BUDGET_MS = 90_000;
@@ -244,6 +247,14 @@ export async function reopenOnFeedback({
     return { outcome:"ignored" };
   }
   const code = feedbackCodeForIssue(issue, entries, comment.body);
+  // The proposal step still runs on closed Issues and posts correction advice.
+  // Never suppress a reviewable redemption or a valid quota change.
+  const plan=planCommentProposal(issue,comment,entries);
+  if (!parseReviewableFeedback(issue,comment,entries) &&
+      (plan.outcome==="duplicate" ||
+       (plan.outcome==="needs-review" && /^(Owner confirmation is required|Duplicate owner-count field|Provide an actual quota figure)/.test(plan.reason)))) {
+    return {outcome:"ignored",reason:plan.reason};
+  }
   // Marker prevents the older accepted-Issue reconciler from closing the
   // reopened feedback thread during the next Pages deployment.
   const note = ACK_MARKER + "\nNew community feedback for **" + code +

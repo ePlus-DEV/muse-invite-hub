@@ -304,7 +304,7 @@ async function notifyReviewRequired(issueNumber,commentId,reason,token) {
     if(page===10)throw Error("Too many comments to deduplicate feedback notices.");
   }
   const instructions=reason==="Owner confirmation is required for quota updates."
-    ? "Edit your original comment and enter the exact confirmation line: " +
+    ? "If you are the original GitHub owner, edit your comment to contain only the three lines Code, Update type: Owner count, and Remaining invites (no extra prose). For the legacy form enter the exact confirmation line: " +
       "\`Owner confirmation: I confirm these figures came from my own Muse invite screen.\` " +
       "Only do this if you actually checked the numbers in your own Muse account."
     : "Please edit your original comment to correct the report or ask a maintainer to review it.";

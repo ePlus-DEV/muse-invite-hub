@@ -120,7 +120,6 @@ jobs:
     timeout-minutes: 30
     outputs:
       sync_ok: ${{ steps.registry.outcome == 'success' && steps.previews.outcome == 'success' }}
-      notification_status: ${{ steps.telegram_notify.outcome }}
       verified_sha: ${{ steps.live_verify.outputs.sha }}
       map_hash: ${{ steps.live_verify.outputs.map_hash }}
     environment:
@@ -353,12 +352,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/post-preview-status.mjs
+
+  notification_health:
+    name: Telegram delivery status
+    needs: deploy
+    if: ${{ !cancelled() && needs.deploy.outputs.verified_sha != '' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.deploy.outputs.verified_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
       - name: Notify opted-in Telegram users after verified production publication
         id: telegram_notify
         timeout-minutes: 12
         # A Telegram/Worker outage must not turn an already-live Pages release red.
         continue-on-error: true
-        if: ${{ !cancelled() && steps.live_verify.outcome == 'success' }}
         env:
           TELEGRAM_NOTIFY_URL: ${{ vars.TELEGRAM_NOTIFY_URL }}
           TELEGRAM_NOTIFY_SECRET: ${{ secrets.TELEGRAM_NOTIFY_SECRET }}
@@ -371,25 +387,19 @@ jobs:
           echo "### Telegram notifications pending" >> "$GITHUB_STEP_SUMMARY"
           echo "GitHub Pages deployment succeeded; Telegram notification reconciliation failed. Review the Worker logs and retry the workflow after fixing the upstream service. Previously sent notifications are deduplicated in private bot state." >> "$GITHUB_STEP_SUMMARY"
 
-  notification_health:
-    name: Telegram delivery status
-    needs: deploy
-    if: ${{ !cancelled() && needs.deploy.outputs.verified_sha != '' }}
-    permissions: {}
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
       - name: Surface missing configuration, skipped delivery or exhausted retries
         env:
-          DELIVERY_STATUS: ${{ needs.deploy.outputs.notification_status }}
+          DELIVERY_STATUS: ${{ steps.telegram_notify.outcome }}
         run: |
           if [ "$DELIVERY_STATUS" != success ]; then
-            echo "::error::Telegram delivery incomplete. Review the notify step in deploy. Pages is live and Issue reconciliation runs independently."
+            echo "::error::Telegram delivery incomplete. Review the notify step in this job. Pages is live and Issue reconciliation runs independently."
             exit 1
           fi
 
   reconcile_issues:
     name: Recheck published Issues
+    outputs:
+      settled: ${{ steps.recheck.outputs.settled }}
     needs: deploy
     if: >-
       !cancelled() && needs.deploy.outputs.verified_sha != '' &&
@@ -436,9 +446,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run issue-lifecycle.yml --repo "$GITHUB_REPOSITORY" --ref main -f dry_run=false -f closure_only=true
+
+  follow_up:
+    needs: [deploy, reconcile_issues, notification_health]
+    if: >-
+      success() && needs.reconcile_issues.outputs.settled == 'true' &&
+      needs.deploy.outputs.sync_ok == 'true'
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
       - name: Confirm Pages follow-up completed
-        if: >-
-          success() && steps.recheck.outputs.settled == 'true' && needs.deploy.result == 'success' &&
-          needs.deploy.outputs.notification_status == 'success' &&
-          needs.deploy.outputs.sync_ok == 'true'
         run: echo "Pages follow-up completed"
