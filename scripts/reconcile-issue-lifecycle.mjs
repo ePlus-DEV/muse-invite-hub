@@ -274,6 +274,25 @@ export function classifyIssue({issue,comments,prs,catalog,live=[],now=Date.now()
   if(isShareCodeIssue(issue)||/^\[(?:Invite|Count update|Code feedback)\]/.test(issue.title||"")) {
     if(isShareCodeIssue(issue)&&!meetsInviteChecklistPolicy(issue.body)&&!reporterDraftOnly(issue))return {kind:"contributor",reason:"issue-format"};
     const planned=safePlan(issue,catalog);
+    // Older standalone forms can be superseded by a later verified snapshot.
+    // Never infer submission order from two reports on the same UTC date.
+    if(planned.outcome==="needs-review" && planned.reason==="Newer usage data is already published." &&
+       isShareCodeIssue(issue) && codes.length===1 && comments.every(c=>BOT.has(c.user?.login))){
+      const item=catalog.find(x=>x.code===codes[0]);
+      const original=originalIssueNumber(item);
+      const fields=readIssueFields(issue.body);
+      const day=Date.parse(item?.usageReportedAt);
+      if(Number.isSafeInteger(original) && original>0 && original!==issue.number &&
+         Number.isSafeInteger(item?.submittedById) && item.submittedById>0 &&
+         item.submittedById===issue.user?.id && item.submittedBy===issue.user?.login &&
+         !item.sourceUrl && !item.reporterOnly && fields["Code source"]==="GitHub (my own code)" &&
+         fields["Invite code"]===item.code && Number.isInteger(item.reportedRemaining) &&
+         Date.parse(issue.created_at)<day && Date.parse(issue.updated_at)<day){
+        const online=live.find(x=>x.code===item.code);
+        if(!matchingLive(item,online) || originalIssueNumber(online)!==original)return {kind:"pending-publication"};
+        return {kind:"duplicate",codes,canonicalIssueNumber:original,supersededBy:item.usageReportedAt};
+      }
+    }
     // A quota-free repeat by the original GitHub contributor needs no second
     // PR. The post-deploy closure pass can resolve it as soon as it is live.
     if(planned.outcome==="already-listed" && isShareCodeIssue(issue) &&
@@ -407,14 +426,12 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
   const summary={scanned:0,actions:0,closures:0,reminders:0,recoveries:0,reasons:{},failed:0};
   const retryPrefix="<!-- muse-lifecycle-retry:v1:";
   const catalogCodes=new Set(catalog.map(item=>item.code));
-  // Process closures and contributor reminders first. Expensive proposal
-  // recovery is deferred so a failed PR cannot strand later completed Issues.
-  const queue=issues.map(issue=>({issue,recovery:false}));
-  for(const task of queue) {
-    const {issue,recovery}=task;
-    if(!recovery)summary.scanned++;
+  // Keep the API's creation order across action types. Independent budgets
+  // let the scan continue after any one type has exhausted its slots.
+  for(const issue of issues) {
+    summary.scanned++;
     try{
-      if(closureOnly && !recovery){
+      if(closureOnly){
         const codes=issueCodes(issue);
         const maybeCanonical=codes.length>0 && codes.every(code=>originalIssueNumber(catalog.find(x=>x.code===code))===issue.number);
         const maybeSingleCatalog=isShareCodeIssue(issue) && codes.length===1 && catalogCodes.has(codes[0]);
@@ -433,11 +450,6 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
       }
       const retryMarker=retryPrefix+fingerprint(issue,comments)+" -->";
       if(["recover-comment","recover-issue"].includes(kind)&&comments.some(c=>BOT.has(c.user?.login)&&String(c.body||"").startsWith(retryMarker)&&now-time(c)<6*HOUR))kind="retry-cooldown";
-      if(!recovery&&["recover-comment","recover-issue"].includes(kind)) {
-        queue.push({issue,recovery:true});
-        continue;
-      }
-      if(recovery&&!["recover-comment","recover-issue"].includes(kind))continue;
       let wait;
       if(kind==="contributor"){wait=waitDecision(issue,comments,now);kind=wait.kind;}
       summary.reasons[kind]=(summary.reasons[kind]||0)+1;
@@ -452,7 +464,7 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
       // Read both the latest Issue and all comments immediately before mutation.
       const latest=await api("GET","issues/"+issue.number);
       const freshComments=latest.comments===0&&issue.comments===0?[]:await pages(api,"issues/"+issue.number+"/comments");
-      const currentPrs=await refreshOpenPrs(closing);
+      const currentPrs=await refreshOpenPrs(closing || kind.startsWith("recover-"));
       if(latest.state!=="open"||latest.locked||latest.updated_at!==issue.updated_at||
         fingerprint(latest,freshComments)!==fingerprint(issue,comments)||currentPrs.some(pr=>relevantPR(latest,pr)))continue;
       if(wait){
@@ -521,6 +533,8 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
             "✅ The original listing is live. "+links+" No change was applied from the incomplete feedback. You can edit the comment or submit a corrected report here even while closed.\n\n"+guidance("feedback-format"):
             "✅ **Published report reconciled.** The reviewed catalog entry and live detail match. "+links+
             "\n\nClosing this completed discussion; new valid feedback can reopen it. Publication is not verification by Muse.":kind==="duplicate"?
+            decision.supersededBy?
+            "A newer count from the same contributor is live ("+decision.supersededBy+"). "+links+" · Original discussion: #"+decision.canonicalIssueNumber+". Closing the older report without changing the current count.":
             "ℹ️ **Duplicate invite submission — already published.** "+links+" · Original discussion: #"+decision.canonicalIssueNumber+
             ". Closing this repeat; no attribution, quota or catalog data changed. Publication is not verification by Muse.":kind==="no-new-report"?
             "ℹ️ **No new actionable feedback.** The code is already published: "+links+

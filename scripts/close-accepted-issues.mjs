@@ -263,7 +263,8 @@ export async function closeAcceptedIssues({
   let openProposals;
   // Finish canonical submissions before checking duplicates in this deployment.
   const priority = ({candidate:c}) =>
-    c.kind === "invite" && mapping?.[c.code] && mapping[c.code] !== c.issueNumber ? 1 : 0;
+    c.kind === "invite" && mapping?.[c.code] && mapping[c.code] !== c.issueNumber &&
+    (!openIssueNumbers || openIssueNumbers.has(mapping[c.code])) ? 1 : 0;
   queue.sort((a,b) => priority(a) - priority(b));
   for (const {candidate,pr} of queue) {
     if (seen.has(candidate.issueNumber)) continue;
