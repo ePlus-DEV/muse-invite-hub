@@ -472,3 +472,19 @@ test("a full reminder queue leaves proposal and closure slots available",()=>{
   assert.equal(reserveAction(summary,"complete",true),true);
   assert.deepEqual(summary,{closures:1,reminders:20,recoveries:1});
 });
+
+test("a later live owner snapshot supersedes an older standalone count, never a same-day conflict",()=>{
+  const older={...issue,number:200,body:[
+    "### Invite code","ABC123","### Code source","GitHub (my own code)",
+    "### Remaining invites (optional; self-reported)","27","### Contributor checklist",
+    "- [x] I am authorized to share this code publicly; I understand this Issue is public.\n- [x] This code is not a password, 2FA code, session token or private credential."
+  ].join("\n\n")};
+  const current={...item,usageReportedAt:"2026-12-02",reportedRemaining:19};
+  const check=(overrides={})=>decide({issue:older,comments:[],catalog:[current],live:[current],...overrides});
+  assert.deepEqual(check(),{kind:"duplicate",codes:["ABC123"],canonicalIssueNumber:192,supersededBy:"2026-12-02"});
+  assert.equal(check({live:[item]}).kind,"pending-publication");
+  assert.notEqual(check({issue:{...older,user:{login:"owner",id:42}}}).kind,"duplicate");
+  assert.notEqual(check({issue:{...older,updated_at:"2026-12-02T00:00:00Z"}}).kind,"duplicate");
+  assert.notEqual(check({comments:[comment]}).kind,"duplicate");
+  assert.notEqual(check({catalog:[item],live:[item]}).kind,"duplicate");
+});
