@@ -23,6 +23,29 @@ export async function liveMapping(hash, request = fetch) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
+// The inventory is paginated oldest first. PR history is newest first,
+// which must remain true within each issue to avoid replaying stale reports.
+export function publicationBatches(selected,open,mapping) {
+  const rank=new Map(Array.from(open,(number,index)=>[number,index]));
+  const rows=selected.flatMap(([label,run,items])=>items.map(row=>{
+    const {issueNumber,kind,code}=row.candidate;
+    const canonical=kind==="invite" && mapping?.[code];
+    // An open canonical issue must finish before its duplicate. Historical
+    // Telegram notifications should never delay work on an open issue.
+    const tier=!rank.has(issueNumber)?2:
+      canonical && canonical!==issueNumber && rank.has(canonical)?1:0;
+    return {label,run,row,tier,position:rank.get(issueNumber)??Infinity};
+  }));
+  rows.sort((a,b)=>a.tier-b.tier || a.position-b.position);
+  const batches=[];
+  for(const {label,run,row,tier} of rows){
+    const last=batches.at(-1);
+    if(!last || last[1]!==run || last[3]!==tier)batches.push([label,run,[row],tier]);
+    else last[2].push(row);
+  }
+  return batches;
+}
+
 // The deployed ancestry is immutable. Read the PR history once, then refresh
 // open Issues, source comments, delivery markers and live pages on each pass.
 export async function reconcilePublished({
@@ -86,7 +109,7 @@ export async function reconcilePublished({
     }
     const failures = [];
     const verifiedClosedPrs = new Set();
-    for (const [label,run,candidates] of selected) {
+    for (const [label,run,candidates] of publicationBatches(selected,open,mapping)) {
       if (!candidates.length) continue;
       try {
         // Cached PRs identify candidates only. Re-fetch live PRs for open

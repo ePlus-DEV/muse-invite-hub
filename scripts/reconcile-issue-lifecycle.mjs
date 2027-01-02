@@ -407,14 +407,12 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
   const summary={scanned:0,actions:0,closures:0,reminders:0,recoveries:0,reasons:{},failed:0};
   const retryPrefix="<!-- muse-lifecycle-retry:v1:";
   const catalogCodes=new Set(catalog.map(item=>item.code));
-  // Process closures and contributor reminders first. Expensive proposal
-  // recovery is deferred so a failed PR cannot strand later completed Issues.
-  const queue=issues.map(issue=>({issue,recovery:false}));
-  for(const task of queue) {
-    const {issue,recovery}=task;
-    if(!recovery)summary.scanned++;
+  // Keep the API's creation order across action types. Independent budgets
+  // let the scan continue after any one type has exhausted its slots.
+  for(const issue of issues) {
+    summary.scanned++;
     try{
-      if(closureOnly && !recovery){
+      if(closureOnly){
         const codes=issueCodes(issue);
         const maybeCanonical=codes.length>0 && codes.every(code=>originalIssueNumber(catalog.find(x=>x.code===code))===issue.number);
         const maybeSingleCatalog=isShareCodeIssue(issue) && codes.length===1 && catalogCodes.has(codes[0]);
@@ -433,11 +431,6 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
       }
       const retryMarker=retryPrefix+fingerprint(issue,comments)+" -->";
       if(["recover-comment","recover-issue"].includes(kind)&&comments.some(c=>BOT.has(c.user?.login)&&String(c.body||"").startsWith(retryMarker)&&now-time(c)<6*HOUR))kind="retry-cooldown";
-      if(!recovery&&["recover-comment","recover-issue"].includes(kind)) {
-        queue.push({issue,recovery:true});
-        continue;
-      }
-      if(recovery&&!["recover-comment","recover-issue"].includes(kind))continue;
       let wait;
       if(kind==="contributor"){wait=waitDecision(issue,comments,now);kind=wait.kind;}
       summary.reasons[kind]=(summary.reasons[kind]||0)+1;
@@ -452,7 +445,7 @@ export async function reconcileLifecycle({repository=process.env.GITHUB_REPOSITO
       // Read both the latest Issue and all comments immediately before mutation.
       const latest=await api("GET","issues/"+issue.number);
       const freshComments=latest.comments===0&&issue.comments===0?[]:await pages(api,"issues/"+issue.number+"/comments");
-      const currentPrs=await refreshOpenPrs(closing);
+      const currentPrs=await refreshOpenPrs(closing || kind.startsWith("recover-"));
       if(latest.state!=="open"||latest.locked||latest.updated_at!==issue.updated_at||
         fingerprint(latest,freshComments)!==fingerprint(issue,comments)||currentPrs.some(pr=>relevantPR(latest,pr)))continue;
       if(wait){

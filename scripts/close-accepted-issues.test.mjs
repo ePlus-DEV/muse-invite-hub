@@ -5,7 +5,7 @@ import {
   acceptedCandidate, acceptanceComment, closeAcceptedIssues
 } from "./close-accepted-issues.mjs";
 
-import { reconcilePublished, liveMapping } from "./recheck-published-issues.mjs";
+import { reconcilePublished, liveMapping, publicationBatches } from "./recheck-published-issues.mjs";
 import { createHash } from "node:crypto";
 
 const repo="ePlus-DEV/muse-invite-hub", code="ALFA12";
@@ -686,4 +686,16 @@ test("GitHub outage retries GET with bounded backoff and never repeats writes",a
   assert.deepEqual(waits.map(ms=>Math.floor(ms/1000)),[1,2,4,8]);
   await assert.rejects(api("POST","issues/1/comments",{}),/503/);
   assert.equal(calls,6);
+});
+
+test("creation order spans count and invite jobs, preserving PR freshness and dependencies",()=>{
+  const invite=()=>{}, count=()=>{};
+  const row=(issueNumber,number,code)=>({candidate:{issueNumber,code,kind:code?"invite":"count"},pr:{number}});
+  const selected=[
+    ["invite",invite,[row(99,200,"OLD123"),row(40,150,"CAN123"),row(20,130,"CAN123"),row(30,110,"ABC123")]],
+    ["count",count,[row(50,190),row(10,185),row(10,101)]]
+  ];
+  const batches=publicationBatches(selected,new Set([10,20,30,40,50]),{CAN123:40});
+  assert.deepEqual(batches.flatMap(([, ,rows])=>rows.map(r=>r.pr.number)),[185,101,110,150,190,130,200]);
+  assert.deepEqual(batches.map(([,run])=>run),[count,invite,count,invite,invite]);
 });
